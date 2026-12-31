@@ -1,9 +1,9 @@
 # koichao-line-bot
 Line bot for managing operations for koichao digicam rentals
 
-## v0.1 — test-only booking preview
+## v0.2 — test-only booking preview
 
-The signed LINE webhook implements the Thai wake word `ค่อยเช่า`, 12 quick-reply menu actions, help, and a synthetic booking extraction preview with Gemma 4 31B. Other menu actions are explicitly labeled as planned. It does not read or write Notion, calculate prices, check availability, post unsolicited messages or confirm bookings.
+The signed LINE webhook implements the Thai wake word `ค่อยเช่า`, 12 quick-reply menu actions, help, and a synthetic booking extraction preview with Gemma 4 31B. The extraction uses five validated fields with a conservative local parser for explicitly labelled forms. Other menu actions are explicitly labeled as planned. It does not read or write Notion, calculate prices, check availability, post unsolicited messages or confirm bookings.
 
 ### First-time setup (Node.js 22+)
 
@@ -30,7 +30,19 @@ If already cloned, use `git pull --ff-only`; don't overwrite a populated .env. O
 
 ### LLM and privacy
 
-Use the Google AI Studio API key in LLM_API_KEY, with the OpenAI-compatible base URL `https://generativelanguage.googleapis.com/v1beta/openai/` and model `gemma-4-31b-it`. The default test sends a fixed fictional rental message only. Custom input is disabled. For explicit redacted test inputs only, setting LLM_REDACTED_TEST_INPUT=true enables `ค่อยเช่า จอง <synthetic or redacted text>`. Never paste real customer data into that mode; the regex guard only detects some identifiers. Before production, establish data-use terms, redaction and staff approval. No customer identifiers or business account IDs belong in this public repository.
+Use the Google AI Studio API key in LLM_API_KEY, with the OpenAI-compatible base URL `https://generativelanguage.googleapis.com/v1beta/openai/` and model `gemma-4-31b-it`. The built-in tests use only fictional messages. Custom input is disabled. For explicit synthetic/redacted test inputs only, setting LLM_REDACTED_TEST_INPUT=true enables `#จอง <synthetic or redacted text>` (the existing wake-word command works too). Never paste real customer data into that mode; the regex guard only detects some identifiers. Before production, establish data-use terms, redaction and staff approval. No customer identifiers or business account IDs belong in this public repository.
+
+From a permitted staff DM or test group, open `#จองกล้อง` and choose a fixture:
+
+| Command | What it tests |
+| --- | --- |
+| `#ทดสอบ` | Complete, explicitly labelled Thai form |
+| `#ทดสอบสั้น` | Thai digits, abbreviated month and Buddhist year |
+| `#ทดสอบขาดข้อมูล` | Ambiguous date and missing required fields |
+| `#ทดสอบแชท` | Unstructured Thai message requiring live LLM inference |
+| `#ทดสอบออฟไลน์` | Complete local form parser without any LLM request |
+
+Preview fields: camera, start/end date, pickup method, return method. Local validation accepts Gregorian or Buddhist four-digit years, Thai digits, explicit Thai months and DD/MM/YYYY. It does not guess a two-digit/missing year, relative date, ambiguous alternative, unknown method, or missing field. A reverse rental range is flagged for staff correction. A model failure or invalid response triggers a clearly labelled local fallback only when explicit field labels exist, for example `กล้อง: DemoCam`, `วันรับ: 5/1/2570`, `วันคืน: 7/1/2570`, `วิธีรับ: นัดรับ`, `วิธีคืน: ส่งพัสดุ` on separate lines. Unstructured chat needs the LLM. No preview confirms a booking.
 
 ### Notion
 
@@ -42,7 +54,7 @@ LINE staff group → signature-verified HTTPS webhook → staff/group allowlist 
 
 ### Testing and next steps
 
-`npm test` runs the local test suite including signature verification, authorization, menu routing, input validation, mocked LLM responses and signed HTTP requests. The live LINE and Gemma endpoints still require a test on OCI with your own credentials. Configure process supervision, HTTPS and deployment before production.
+`npm test` runs the local test suite including signature verification, authorization, menu routing, explicit date normalization, input validation, simulated model outage/malformed output, structured fallback, mocked LLM responses and signed HTTP requests. The live LINE and Gemma inference paths still require testing with your own credentials. Configure process supervision, HTTPS and deployment before production.
 
 1. Bring up the test group and verify the menu and synthetic previews.
 2. Agree on booking fields and test Thai extraction with redacted fixtures.
