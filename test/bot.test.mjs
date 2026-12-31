@@ -1,0 +1,60 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {verifySignature,authorized,matchCommand,menu,validateExtraction,extractBooking,createHandler} from '../src/bot.mjs';
+import {createServer,readConfig} from '../src/server.mjs';
+const config={groupId:'test-group',staffIds:['test-staff'],channelSecret:'fake-secret',channelToken:'fake-token',llmKey:'fake-key',llmBase:'https://example.invalid/v1/',llmModel:'test-model',redactedTest:false};
+const source={type:'group',groupId:'test-group',userId:'test-staff'};
+const event=(value,from=source)=>({type:'message',source:from,replyToken:'fake-reply',message:{type:'text',text:value}});
+const booking={camera:'DemoCam',start_date:'2027-01-05',end_date:'2027-01-07',pickup_method:'meetup',return_method:'shipping'};
+test('HMAC signs the original bytes',()=>{
+  const raw=Buffer.from('{"events":[]}');
+  const sig=createHmac('sha256',config.channelSecret).update(raw).digest('base64');
+  assert(verifySignature(raw,sig,config.channelSecret));assert(!verifySignature(Buffer.from('other'),sig,config.channelSecret));assert(!verifySignature(raw,'bad',config.channelSecret));
+});
+test('allowlist fails closed',()=>{
+  assert(authorized(source,config));assert(!authorized({...source,userId:'other'},config));
+  assert(!authorized({...source,groupId:'other'},config));assert(!authorized({...source,type:'user'},config));assert(!authorized(source,{...config,staffIds:[]}));
+});
+test('menu contains 12 quick reply actions and ignores ordinary chat',()=>{
+  assert.equal(menu().quickReply.items.length,12);assert.equal(matchCommand('ค่อยเช่า').action,'menu');
+  assert.equal(matchCommand('ค่อยเช่า วันนี้').action,'today');assert.equal(matchCommand('ค่อยเช่า จอง test').input,'test');
+  assert.equal(matchCommand('วันนี้กินไร'),null);
+});
+test('validation rejects invalid dates, picks out fields, flags conflict',()=>{
+  assert.deepEqual(validateExtraction(booking),{...booking,issues:[]});
+  const invalid=validateExtraction({...booking,start_date:'2027-02-30',end_date:'2026-12-10',return_method:'xyz',secret:'not displayed'});
+  assert.equal(invalid.start_date,null);assert.equal(invalid.return_method,null);assert(!('secret' in invalid));
+  assert(validateExtraction({...booking,end_date:'2027-01-01'}).issues.length);
+});
+test('Gemma extraction validates a simulated OpenAI response',async()=>{
+  const result=await extractBooking('synthetic example',config,async(url,opts)=>{
+    assert.equal(url,'https://example.invalid/v1/chat/completions');assert.equal(JSON.parse(opts.body).model,'test-model');
+    return {ok:true,json:async()=>({choices:[{message:{content:JSON.stringify(booking)}}]})};
+  });
+  assert.deepEqual(result,{...booking,issues:[]});
+});
+test('webhook handler returns menu and synthetic preview; custom input disabled',async()=>{
+  const replies=[];let count=0;
+  const handle=createHandler(config,{reply:async(_,messages)=>replies.push(messages[0]),extract:async()=>{count++;return validateExtraction(booking);}});
+  assert.equal(await handle(event('ค่อยเช่า',{...source,userId:'other'})),false);
+  assert.equal(await handle(event('random chat')),false);
+  await handle(event('ค่อยเช่า'));assert.equal(replies[0].quickReply.items.length,12);
+  await handle(event('ค่อยเช่า จอง test'));assert.equal(count,0);
+  await handle(event('ค่อยเช่า ทดสอบ'));assert.equal(replies.at(-1).type,'flex');assert.equal(count,1);
+});
+test('signed HTTP requests, unsigned rejection and health endpoint',async(t)=>{
+  let received=0;
+  const server=createServer(config,{handler:async()=>{received++;}});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  assert.equal((await fetch(base+'/healthz')).status,200);
+  const raw=JSON.stringify({events:[{webhookEventId:'test-event'}]});
+  const headers={'x-line-signature':createHmac('sha256',config.channelSecret).update(raw).digest('base64')};
+  assert.equal((await fetch(base+'/line/webhook',{method:'POST',body:raw})).status,401);
+  assert.equal((await fetch(base+'/line/webhook',{method:'POST',body:raw,headers})).status,200);
+  assert.equal((await fetch(base+'/line/webhook',{method:'POST',body:raw,headers})).status,200);
+  assert.equal(received,1);
+});
+test('safe defaults',()=>{const c=readConfig({});assert.equal(c.port,3100);assert.equal(c.redactedTest,false);assert.equal(c.discovery,false);assert.equal(c.llmModel,'gemma-4-31b-it');});
