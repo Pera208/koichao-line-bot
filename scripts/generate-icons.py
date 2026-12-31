@@ -12,7 +12,8 @@ SCALE = 4
 # A neutral mid-gray remains visible on both light and dark LINE themes.
 STROKE = '#777777'
 NAMES = ['book','available','calendar','quote','pickup','return','edit','payment',
-         'today','revenue','stock','help','menu','incomplete','chat','offline']
+         'today','revenue','stock','help','menu','incomplete','chat','offline',
+         'calendar-plus','calendar-plus-light','calendar-search','camera','brand-camera','arrow-up-right','arrow-down-left','wallet','clock']
 
 
 def make(name):
@@ -21,14 +22,26 @@ def make(name):
     s=4.5*SCALE
     o=SIZE*SCALE/2 - 12*s
     w=round(s*1.85)
+    color='#FFFFFF' if name=='calendar-plus-light' else '#876B49' if name=='brand-camera' else STROKE
     def p(pt): return (round(o+pt[0]*s),round(o+pt[1]*s))
     def line(*pts):
-        coords=[p(pt) for pt in pts]; d.line(coords,fill=STROKE,width=w,joint='curve')
+        coords=[p(pt) for pt in pts]; d.line(coords,fill=color,width=w,joint='curve')
         r=w/2
-        for x,y in (coords[0],coords[-1]):d.ellipse((round(x-r),round(y-r),round(x+r),round(y+r)),fill=STROKE)
-    def rect(a,b,r=2):d.rounded_rectangle((*p(a),*p(b)),radius=round(r*s),outline=STROKE,width=w)
-    def circle(x,y,r):d.ellipse((*p((x-r,y-r)),*p((x+r,y+r))),outline=STROKE,width=w)
+        for x,y in (coords[0],coords[-1]):d.ellipse((round(x-r),round(y-r),round(x+r),round(y+r)),fill=color)
+    def rect(a,b,r=2):d.rounded_rectangle((*p(a),*p(b)),radius=round(r*s),outline=color,width=w)
+    def circle(x,y,r):d.ellipse((*p((x-r,y-r)),*p((x+r,y+r))),outline=color,width=w)
     if name=='book':rect((3,6),(21,20));line((6,6),(8,3),(16,3),(18,6));circle(12,13,3.6)
+    elif name in ('calendar-plus','calendar-plus-light','calendar-search'):
+        rect((3,5),(20,21),2);line((3,10),(20,10));line((8,3),(8,7));line((15,3),(15,7))
+        # cover the lower right of the calendar to give the glyph independent space.
+        d.rectangle((*p((12,12)),*p((23,23))),fill=(0,0,0,0))
+        if name=='calendar-search':circle(16,16,4);line((19,19),(22,22))
+        else:line((17,12),(17,22));line((12,17),(22,17))
+    elif name in ('camera','brand-camera'):rect((3,7),(21,20));line((6,7),(8,4),(16,4),(18,7));circle(12,13.5,3.6)
+    elif name=='arrow-up-right':line((6,18),(18,6));line((9,6),(18,6),(18,15))
+    elif name=='arrow-down-left':line((18,6),(6,18));line((6,9),(6,18),(15,18))
+    elif name=='wallet':rect((3,5),(21,20));rect((14,10),(22,15),1);line((17,12.5),(17.1,12.5))
+    elif name=='clock':circle(12,12,9);line((12,6),(12,12),(16,14))
     elif name=='available':circle(10.2,10.2,6);line((14.5,14.5),(20,20))
     elif name=='calendar':rect((3,5),(21,21));line((3,10),(21,10));line((8,3),(8,7));line((16,3),(16,7));line((8,14),(8.1,14));line((13,14),(13.1,14));line((8,18),(8.1,18))
     elif name=='quote':rect((5,2.5),(19,21.5));rect((8,5.5),(16,9),0.8);[(line((x,y),(x+.2,y))) for x in (9,15) for y in (13,17)]
