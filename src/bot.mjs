@@ -2,14 +2,19 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const WAKE = 'ค่อยเช่า';
 export const COMMANDS = [
-  ['book', 'จองกล้อง'], ['available', 'เช็กกล้องว่าง'], ['calendar', 'ตารางเช่า'],
-  ['quote', 'คำนวณราคา'], ['pickup', 'รับกล้อง'], ['return', 'คืนกล้อง'],
-  ['edit', 'แก้ไขการจอง'], ['payment', 'ชำระเงิน'], ['today', 'สรุปวันนี้'],
-  ['revenue', 'สรุปรายได้'], ['stock', 'สต็อกกล้อง'], ['help', 'ช่วยเหลือ']
+  ['book', 'จองกล้อง', '📝'], ['available', 'เช็กกล้องว่าง', '🔍'], ['calendar', 'ตารางเช่า', '📅'],
+  ['quote', 'คำนวณราคา', '🧮'], ['pickup', 'รับกล้อง', '📦'], ['return', 'คืนกล้อง', '↩️'],
+  ['edit', 'แก้ไขการจอง', '✏️'], ['payment', 'ชำระเงิน', '💳'], ['today', 'สรุปวันนี้', '📋'],
+  ['revenue', 'สรุปรายได้', '📈'], ['stock', 'สต็อกกล้อง', '📷'], ['help', 'ช่วยเหลือ', '❔']
 ];
 const fixture = 'ข้อมูลจำลอง: เช่ากล้อง DemoCam วันที่ 5 มกราคม 2570 คืน 7 มกราคม 2570 รับเองที่จุดนัดหมาย คืนด้วยการส่งพัสดุ';
 const text = (value) => ({ type: 'text', text: value });
-const button = (label, action) => ({ type: 'action', action: { type: 'postback', label, data: 'action=' + action } });
+const hashtag = (action) => '#' + (COMMANDS.find(([key])=>key===action)?.[1] ??
+  ({menu:'เมนู',fixture:'ทดสอบ'})[action] ?? action);
+const button = (label, action, icon='') => ({
+  type: 'action',
+  action: { type: 'message', label: icon ? icon + ' ' + label : label, text: hashtag(action) }
+});
 export function verifySignature(raw, signature, secret) {
   if (typeof signature !== 'string' || !secret) return false;
   const expected = createHmac('sha256', secret).update(raw).digest();
@@ -25,24 +30,31 @@ export function matchCommand(input) {
   if (typeof input !== 'string') return null;
   const value = input.normalize('NFC').trim();
   if (value === WAKE) return { action: 'menu' };
-  if (!value.startsWith(WAKE + ' ')) return null;
-  const remainder = value.slice(WAKE.length).trim();
+  const tagged = value.startsWith('#');
+  if (!tagged && !value.startsWith(WAKE + ' ')) return null;
+  const remainder = value.slice(tagged ? 1 : WAKE.length).trim();
   if (remainder.startsWith('จอง ')) return { action: 'input', input: remainder.slice('จอง '.length).trim() };
   if (remainder === 'จอง' || remainder === 'จองกล้อง') return { action: 'book' };
   if (remainder === 'ทดสอบ') return { action: 'fixture' };
-  if (remainder === 'เมนู') return { action: 'menu' };
+  if (remainder === 'เมนู' || remainder === 'กลับเมนู') return { action: 'menu' };
   if (remainder === 'วันนี้') return { action: 'today' };
   if (remainder === 'ว่าง') return { action: 'available' };
   if (remainder === 'ราคา') return { action: 'quote' };
   const found = COMMANDS.find(([,label]) => label === remainder);
-  return { action: found?.[0] ?? 'unknown' };
+  // Ordinary hashtags in the staff group are not bot commands.
+  return found ? {action:found[0]} : tagged ? null : {action:'unknown'};
 }
 export function menu() {
   return {
-    ...text('ค่อยเช่า 📷\nเลือกเมนูด้านล่าง หรือพิมพ์ ค่อยเช่า ตามด้วยคำสั่ง:\n' +
-      COMMANDS.map(([,label]) => '• ' + label).join('\n') +
-      '\n\nเวอร์ชันทดสอบ: จองกล้องและช่วยเหลือพร้อมใช้งาน เมนูอื่นอยู่ระหว่างพัฒนา'),
-    quickReply: { items: COMMANDS.map(([action,label]) => button(label, action)) }
+    ...text('ค่อยเช่า 📷 เลือกเมนูได้เลย'),
+    quickReply: { items: COMMANDS.map(([action,label,icon]) => button(label, action, icon)) }
+  };
+}
+function help() {
+  return {
+    ...text('คำสั่งค่อยเช่า 📷\n'+COMMANDS.map(([,label])=>'#'+label).join('\n')+
+      '\n\nพิมพ์ #เมนู เพื่อเปิดเมนูอีกครั้ง\nโหมดทดสอบ: จองกล้องและช่วยเหลือพร้อมใช้งาน เมนูอื่นอยู่ระหว่างพัฒนา'),
+    quickReply:{items:[button('กลับเมนู','menu','🏠')]}
   };
 }
 const fields = ['camera', 'start_date', 'end_date', 'pickup_method', 'return_method'];
@@ -105,7 +117,7 @@ function preview(booking) {
     type:'flex', altText:'ร่างการจอง (ทดลองเท่านั้น)',
     contents:{type:'bubble',header:{type:'box',layout:'vertical',backgroundColor:'#F0E9DF',contents:[{type:'text',text:'ร่างการจอง · TEST',weight:'bold',size:'lg'}]},
       body:{type:'box',layout:'vertical',spacing:'md',contents},
-      footer:{type:'box',layout:'vertical',contents:[{type:'text',text:'ยังไม่ตรวจสต็อก ราคา หรือบันทึกใน Notion',wrap:true,size:'xs',color:'#666666'},{type:'button',style:'secondary',action:{type:'postback',label:'กลับเมนู',data:'action=menu'}}]}}
+      footer:{type:'box',layout:'vertical',contents:[{type:'text',text:'ยังไม่ตรวจสต็อก ราคา หรือบันทึกใน Notion',wrap:true,size:'xs',color:'#666666'},{type:'button',style:'secondary',action:{type:'message',label:'กลับเมนู',text:'#เมนู'}}]}}
   };
 }
 export function createHandler(config, {reply, extract = extractBooking, log = console.log} = {}) {
@@ -121,15 +133,16 @@ export function createHandler(config, {reply, extract = extractBooking, log = co
     if (!command || !event.replyToken) return false;
     let response;
     switch (command.action) {
-      case 'menu': case 'help': response = menu(); break;
+      case 'menu': response = menu(); break;
+      case 'help': response = help(); break;
       case 'book':
         response = {...text('ทดลองสร้างร่างการจองด้วยข้อมูลจำลองเท่านั้น ไม่มีการบันทึก Notion.' +
-          (config.redactedTest ? '\nพิมพ์ ค่อยเช่า จอง ตามด้วยข้อความจำลอง/ที่ลบข้อมูลส่วนบุคคลแล้ว' : '')),
+          (config.redactedTest ? '\nพิมพ์ #จอง ตามด้วยข้อความจำลอง/ที่ลบข้อมูลส่วนบุคคลแล้ว' : '')),
           quickReply:{items:[button('ทดสอบด้วยข้อมูลจำลอง','fixture'),button('กลับเมนู','menu')]}};
         break;
       case 'input':
         if (!config.redactedTest || !command.input || command.input.length>2000) {
-          response = text('การรับข้อความกำหนดเองยังไม่เปิดใช้งาน ใช้ ค่อยเช่า ทดสอบ เพื่อทดลองข้อมูลจำลอง'); break;
+          response = text('การรับข้อความกำหนดเองยังไม่เปิดใช้งาน ใช้ #ทดสอบ เพื่อทดลองข้อมูลจำลอง'); break;
         }
         // Additional guard for common identifiers; this does not replace staff redaction.
         if (/\b0(?:[\s-]?\d){8,9}\b|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.test(command.input)) {
@@ -145,7 +158,7 @@ export function createHandler(config, {reply, extract = extractBooking, log = co
       default:
         response = COMMANDS.some(([action])=>action===command.action)
           ? {...text('เมนูนี้อยู่ระหว่างพัฒนา ยังไม่มีการเรียก Notion'),quickReply:{items:[button('กลับเมนู','menu')]}}
-          : {...text('ไม่พบคำสั่ง พิมพ์ ค่อยเช่า เพื่อเปิดเมนู'),quickReply:{items:[button('กลับเมนู','menu')]}};
+          : {...text('ไม่พบคำสั่ง พิมพ์ #ช่วยเหลือ เพื่อดูคำสั่ง'),quickReply:{items:[button('กลับเมนู','menu')]}};
     }
     await reply(event.replyToken, [response]);
     return true;
