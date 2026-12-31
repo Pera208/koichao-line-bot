@@ -60,7 +60,7 @@ export function matchCommand(input) {
 }
 export function menu() {
   return {
-    ...text('ค่อยเช่า เลือกเมนูได้เลย'),
+    ...text('ค่อยเช่า 📷 เลือกเมนูได้เลย'),
     quickReply: { items: COMMANDS.map(([action,label]) => button(label, action)) }
   };
 }

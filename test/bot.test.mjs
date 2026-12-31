@@ -27,7 +27,7 @@ test('staff DMs require explicit opt-in and existing staff membership',()=>{
 });
 test('menu contains 11 quick reply actions and ignores ordinary chat',()=>{
   assert.equal(menu().quickReply.items.length,11);assert.equal(matchCommand('ค่อยเช่า').action,'menu');
-  assert(menu().text.length<60);
+  assert.equal(menu().text,'ค่อยเช่า 📷 เลือกเมนูได้เลย');assert(menu().text.length<60);
   for (const item of menu().quickReply.items) {
     assert.equal(item.action.type,'message');assert(item.action.text.startsWith('#'));
     assert(matchCommand(item.action.text));
