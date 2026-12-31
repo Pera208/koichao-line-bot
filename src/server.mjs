@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import {createNotionStore} from './notion-store.mjs';
 import {createStaffState} from './staff-state.mjs';
 import {createOperations} from './operations.mjs';
+import {planIntent} from './intent-provider.mjs';
 
 export function readConfig(env = process.env) {
   return {
@@ -40,7 +41,7 @@ export function createServer(config, {fetchImpl = fetch, handler, log = console.
   };
   if (config.notionWriteEnabled && (!config.notionReadEnabled || !config.stateFile)) throw new Error('Live booking writes require Notion read access and a private durable state file');
   const state = !handler && config.notionReadEnabled ? createStaffState({filePath:config.stateFile}) : null;
-  const operations = state ? createOperations(config,{store:createNotionStore(config,{fetchImpl}),state}) : null;
+  const operations = state ? createOperations(config,{store:createNotionStore(config,{fetchImpl}),state,plan:(task,payload)=>planIntent(task,payload,config,fetchImpl)}) : null;
   const handle = handler ?? createHandler(config,{reply,log,operations});
   const seen = new Map();
   const inflight=new Set();

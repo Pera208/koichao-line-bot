@@ -43,8 +43,10 @@ export function matchCommand(input) {
   const tagged = value.startsWith('#');
   if (!tagged && !value.startsWith(WAKE + ' ')) return null;
   const remainder = value.slice(tagged ? 1 : WAKE.length).trim();
-  if (remainder.startsWith('จอง ') || remainder.startsWith('จอง\n')) return { action: 'input', input: remainder.slice('จอง'.length).trim() };
-  if (remainder === 'จอง' || remainder === 'จองกล้อง') return { action: 'book' };
+  for(const alias of ['จองกล้อง','จองคิว','จอง']) {
+    if(remainder===alias)return {action:'book'};
+    if(remainder.startsWith(alias+' ')||remainder.startsWith(alias+'\n'))return {action:'input',input:remainder.slice(alias.length).trim()};
+  }
   if (remainder === 'ทดสอบ') return { action: 'fixture' };
   if (remainder === 'ทดสอบสั้น') return { action: 'shorthand' };
   if (remainder === 'ทดสอบขาดข้อมูล') return { action: 'incomplete' };
@@ -52,7 +54,7 @@ export function matchCommand(input) {
   if (remainder === 'ทดสอบออฟไลน์') return { action: 'offline' };
   if (remainder === 'เมนู' || remainder === 'กลับเมนู') return { action: 'menu' };
   if (remainder === 'วันนี้' || remainder === 'สรุปวันนี้') return null;
-  const aliases = [['available','ว่าง'],['quote','ราคา'],['bookform','แบบฟอร์มจอง'],['createbooking','สร้างการจอง'],['editdraft','แก้ร่าง'],['bookingdetails','ดูการจอง'],['availabilityhelp','วิธีเช็กว่าง'],['allbookings','ดูบิลทั้งหมด'],['cancelbooking','ยกเลิกการจอง'],['confirm','ยืนยัน'],['canceldraft','ยกเลิกร่าง']];
+  const aliases = [['available','ว่าง'],['quote','ราคา'],['bookform','แบบฟอร์มจอง'],['createbooking','สร้างการจอง'],['editdraft','แก้ร่าง'],['bookingdetails','ดูการจอง'],['availabilityhelp','วิธีเช็กว่าง'],['allbookings','ดูบิลทั้งหมด'],['cancelbooking','ยกเลิกการจอง'],['amendment','แก้คิว'],['businessquery','ถามร้าน'],['businessquery','ถาม'],['confirm','ยืนยัน'],['canceldraft','ยกเลิกร่าง']];
   const found = [...COMMANDS,...aliases].find(([,label]) => label === remainder || remainder.startsWith(label+' ') || remainder.startsWith(label+'\n'));
   // Ordinary hashtags in the staff group are not bot commands.
   if (found) { const input=remainder.slice(found[1].length).trim(); return input?{action:found[0],input}:{action:found[0]}; }
@@ -67,8 +69,8 @@ export function menu() {
 function help(live=false) {
   return {
     ...text('คำสั่งค่อยเช่า\n'+COMMANDS.map(([,label])=>'#'+label).join('\n')+
-      '\n\nพิมพ์ #เมนู เพื่อเปิดเมนูอีกครั้ง\n'+(live?'จองกล้องในแชทส่วนตัว ตรวจร่างก่อนยืนยันทุกครั้ง':'โหมดทดสอบ: จองกล้องและช่วยเหลือพร้อมใช้งาน เมนูอื่นอยู่ระหว่างพัฒนา')),
-    quickReply:{items:[button('กลับเมนู','menu')]}
+      '\n\nพิมพ์ #เมนู เพื่อเปิดเมนูอีกครั้ง\n'+(live?'จองกล้องในแชทส่วนตัว ตรวจร่างก่อนยืนยันทุกครั้ง\n\n#แก้คิว รหัส ข้อความแก้ไข — แก้ร่างด้วย AI\n#ถามร้าน คำถาม — ค้นข้อมูลร้านด้วย AI':'โหมดทดสอบ: จองกล้องและช่วยเหลือพร้อมใช้งาน เมนูอื่นอยู่ระหว่างพัฒนา')),
+    quickReply:{items:live?[{type:'action',imageUrl:iconBase+'help.png',action:{type:'message',label:'ถามร้าน',text:'#ถามร้าน'}},button('กลับเมนู','menu')]:[button('กลับเมนู','menu')]}
   };
 }
 function preview(booking) {

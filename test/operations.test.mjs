@@ -14,7 +14,7 @@ const staff={type:'user',userId:'fake-staff'}, other={type:'user',userId:'other-
 const config={staffIds:['fake-staff','other-staff'],groupId:'fake-group',allowStaffDm:true,notionReadEnabled:true,notionWriteEnabled:true,redactedTest:false};
 const form='#สร้างการจอง\nลูกค้า: Fictional Person\nกล้อง: DemoCam\nวันรับ: ๕/๑/๒๕๗๐\nวันคืน: ๗ ม.ค. ๒๕๗๐\nวิธีรับ: นัดรับ\nวิธีคืน: EMS\nติดต่อ: fictional@example.invalid\nที่อยู่: Fictional Address';
 const clone=x=>structuredClone(x);
-function harness(overrides={}){
+function harness(overrides={},plan){
   const inventory=Array.from({length:12},(_,i)=>({id:`00000000-0000-0000-0000-${String(i+1).padStart(12,'0')}`,name:i===0?'DemoCam':`OtherCam ${i}`,status:'Available',condition:'Good',pricePerDay:100+i}));
   const bookings=[];const writes=[];let reads=0,refCount=0,tokens=0,modelCalls=0;
   const store={
@@ -22,7 +22,7 @@ function harness(overrides={}){
     async createBooking(draft){writes.push({kind:'create',draft:clone(draft)});const {customer,customerContact,address,...rest}=draft;const b={...rest,id:`10000000-0000-0000-0000-${String(bookings.length+1).padStart(12,'0')}`,status:'Pending',paymentStatus:'Unpaid',amountPaid:null,pickedUpAt:null,returnedAt:null,totalRevenueEstimate:null};bookings.push(b);return clone(b);},
     async updateBooking(id,patch){writes.push({kind:'update',patch:clone(patch)});let b=bookings.find(b=>b.id===id);Object.assign(b,patch);return clone(b);},
   };
-  const cfg={...config,...overrides};const ops=createOperations(cfg,{store,state:createStaffState({now:()=>now().getTime(),tokenFactory:()=>`token-${++tokens}`}),now,refFactory:()=>`KC-TEST${++refCount}`});
+  const cfg={...config,...overrides};const ops=createOperations(cfg,{store,plan,state:createStaffState({now:()=>now().getTime(),tokenFactory:()=>`token-${++tokens}`}),now,refFactory:()=>`KC-TEST${++refCount}`});
   const replies=new Map();let sequence=0;const handler=createHandler(cfg,{operations:ops,reply:async(token,messages)=>replies.set(token,messages.at(-1)),extract:async()=>{modelCalls++;throw new Error('mock');}});
   const send=async(text,source=staff)=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'message',source,replyToken,message:{type:'text',text}});return replies.get(replyToken)??null;};
   const postback=async(action,date,source=staff)=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'postback',source,replyToken,postback:{data:'action='+action,params:{date}}});return replies.get(replyToken)??null;};
@@ -155,4 +155,60 @@ test('durable live-mode signed webhook stages and confirms a fake Notion booking
   const draft=await dispatch(form);const command=token(draft);assert.equal(writes,0);assert(!json(draft).includes('Fictional Person'));
   const confirmed=await dispatch(command);assert.equal(writes,1);assert(json(confirmed).includes('บันทึกใน Notion แล้ว'));
   const duplicate=await dispatch(command);assert.equal(writes,1);assert(json(duplicate).includes('บันทึกแล้ว'));
+});
+
+test('booking feedback reports independent missing, invalid, duplicated and availability errors with no PII',async()=>{
+  const h=harness();
+  h.inventory[0].status='Maintenance';
+  const m=await h.send('#จองคิว\nลูกค้า: Fictional Secret\nกล้อง: DemoCam\nวันรับ: 5/1/2570\nวันคืน: 7/1/2570\nวิธีรับ: unsure\nราคา: abc\nติดต่อ: 0801234567');
+  const out=json(m);
+  for(const field of ['วิธีรับ:','วิธีคืน: ยังไม่ระบุ','ราคา:','กล้องไม่พร้อมให้เช่า'])assert(out.includes(field),field);
+  assert(!out.includes('Fictional Secret'));assert(!out.includes('0801234567'));assert(!out.includes('#ยืนยัน '));
+  assert.equal(h.modelCalls(),0);assert.equal(h.writes.length,0);
+  const dup=json(await h.send('#สร้างการจอง\nลูกค้า: \nลูกค้า: Fictional\nกล้อง: Unknown\nวันรับ: 31/2/2570\nวันคืน: 7/1/2570'));
+  for(const hint of ['ลูกค้า: พบช่องซ้ำ','ไม่พบกล้องในคลัง','วันรับ: วันที่ไม่ชัดเจน','วิธีรับ: ยังไม่ระบุ'])assert(dup.includes(hint),hint);
+});
+test('booking feedback identifies range order and lists safe conflicts while no write occurs',async()=>{
+  const h=harness();let m=await h.send(form.replace('๗ ม.ค. ๒๕๗๐','4/1/2570'));
+  assert(json(m).includes('วันคืนต้องไม่ก่อน'));assert(!json(m).includes('#ยืนยัน '));
+  await h.send(token(await h.send(form)));
+  m=await h.send(form.replace('วิธีคืน: EMS','วิธีคืน:'));
+  assert(json(m).includes('ช่วงที่จองแล้ว: 2027-01-05 – 2027-01-07'));assert(json(m).includes('วิธีคืน: ยังไม่ระบุ'));
+  assert.equal(h.writes.length,1);
+});
+
+test('AI amendment is staff DM only, opaque planner input, live availability and same-staff confirmation',async()=>{
+  let calls=0;
+  const h=harness({},async(task,payload)=>{
+    calls++;assert.equal(task,'amendment');assert(!json(payload).includes('2027'));assert(!json(payload).includes('KC-TEST'));
+    return {endDate:payload.candidates.endDate[0]};
+  });
+  const ref=refFrom(await h.send(form)); // staging another draft is fine; confirm only one.
+  const m=await h.send(form);await h.send(token(m));const saved=refFrom(m);
+  const denied=await h.send(`#แก้คิว ${saved} เลื่อนวันคืนเป็น 8 มกราคม 2570`,group);assert(json(denied).includes('แชทส่วนตัว'));assert.equal(calls,0);
+  const draft=await h.send(`#แก้คิว ${saved} เลื่อนวันคืนเป็น 8 มกราคม 2570`);assert.equal(calls,1);
+  assert(json(draft).includes('2027-01-08'));assert(json(draft).includes('ยอดตกลงเดิม'));
+  assert.equal(h.writes.length,1);await h.send(token(draft),other);assert.equal(h.writes.length,1);
+  await h.send(token(draft));assert.equal(h.writes.length,2);assert.equal(h.bookings[0].endDate,'2027-01-08');
+  assert.equal(h.bookings[0].startDate,'2027-01-05');assert(h.bookings[0].ref!==ref);
+});
+test('AI query is read only, local data report and no raw PII crosses provider boundary',async()=>{
+  let calls=0;
+  const h=harness({},async(task,payload)=>{
+    calls++;assert.equal(task,'business-query');assert(!json(payload).includes('DemoCam'));assert(!json(payload).includes('2027'));assert(!json(payload).includes('350'));
+    if(payload.tokens.includes('RANK'))return {intent:'rank_revenue',period:'PERIOD_1'};
+    return {intent:'available',start:'DATE_1'};
+  });
+  let m=await h.send(form);await h.send(token(m));
+  m=await h.send('#ถามร้าน เดือนนี้กล้องตัวไหนทำรายได้เยอะสุด',group);
+  const text=json(m);assert(text.includes('DemoCam'));assert(text.includes('300 บาท'));assert(text.includes('ไม่ถือเป็นศูนย์'));assert.equal(h.writes.length,1);
+  m=await h.send('#ถาม กล้องว่างพรุ่งนี้',group);assert(json(m).includes('2027-01-06'));
+  const first=calls;await h.send('#ถามร้าน Jane 0812345678');assert.equal(calls,first);assert.equal(h.writes.length,1);
+});
+test('AI amendment rejects stale booking changed while planner runs',async()=>{
+  let h;
+  h=harness({},async(_,payload)=>{h.bookings[0].quotedAmount=275;return {endDate:payload.candidates.endDate[0]};});
+  const m=await h.send(form);await h.send(token(m));
+  const draft=await h.send(`#แก้คิว ${refFrom(m)} เลื่อนวันคืนเป็น 8 มกราคม 2570`);
+  assert(json(draft).includes('เปลี่ยนระหว่างตีความ'));assert(!json(draft).includes('#ยืนยัน '));assert.equal(h.writes.length,1);
 });

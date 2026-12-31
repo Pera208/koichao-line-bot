@@ -112,14 +112,14 @@ test('signed staff DM webhook yields an offline Flex draft through the real HTTP
 const googleConfig={...config,llmBase:'https://generativelanguage.googleapis.com/v1beta/openai/',llmModel:'gemma-4-26b-a4b-it',llmFallbackModel:'gemma-4-31b-it'};
 const nativeResponse=(parts,finishReason='STOP')=>({ok:true,json:async()=>({candidates:[{finishReason,content:{parts}}]})});
 
-test('native hosted Gemma uses minimal thinking, separate prompt, and only final text',async()=>{
+test('native 26B hosted Gemma uses high thinking, separate prompt, and only final text',async()=>{
   const input='ข้อมูลจำลอง เช่า DemoCam รับเองที่ร้าน คืนส่งพัสดุ';
   const draft=await extractBooking(input,googleConfig,async(url,opts)=>{
     assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent');
     assert.equal(opts.headers['x-goog-api-key'],'fake-key');
     assert(!opts.headers.authorization);
     const body=JSON.parse(opts.body);
-    assert.equal(body.generationConfig.thinkingConfig.thinkingLevel,'MINIMAL');
+    assert.equal(body.generationConfig.thinkingConfig.thinkingLevel,'HIGH');assert.equal(body.generationConfig.maxOutputTokens,2048);
     assert.equal(body.contents[0].parts[0].text,input);
     assert(body.systemInstruction.parts[0].text.includes('รับเองที่ร้าน'));
     return nativeResponse([{thought:true,text:'not valid JSON'},{text:JSON.stringify(good)}]);

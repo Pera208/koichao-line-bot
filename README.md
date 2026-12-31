@@ -9,7 +9,7 @@ Manage camera rentals without leaving the LINE conversation.
 ![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![LINE Messaging API](https://img.shields.io/badge/LINE-Messaging%20API-06C755?logo=line&logoColor=white)
 ![Notion](https://img.shields.io/badge/Notion-data%20store-000000?logo=notion&logoColor=white)
-![Status](https://img.shields.io/badge/status-v0.3.1%20operations-blue)
+![Status](https://img.shields.io/badge/status-v0.4%20operations-blue)
 
 [Overview](#overview) · [Staff guide](#staff-guide) · [Architecture](#architecture) · [Setup](#setup) · [Safety](#security-and-privacy)
 
@@ -97,11 +97,33 @@ Select a booking from the calendar or use the reference shown on its card.
 | `#ยืนยัน <token>` | Confirm exactly the staged operation |
 | `#ยกเลิกร่าง <token>` | Discard the pending draft, without writing to Notion |
 
-Edits support camera selection (before pickup), both dates, pickup/return methods and the agreed quote. Sensitive contact/identity edits remain manual in Notion. Deposit handling and refund transfers are separate manual workflows. Payment status is explicitly staff-recorded, not independently verified against a bank account. A cancellation does not issue a refund.
+Edits support camera selection (before pickup), both dates, pickup/return methods and the agreed quote. Sensitive contact/identity edits remain manual in Notion. Deposit handling and refund transfers are separate manual workflows. Payment status is explicitly staff-recorded, not independently verified against a bank account. A cancellation does not issue a refund. Booking intake reports multiple missing, invalid, conflicting and unavailable fields together, without showing private identity/contact information, and does not offer confirmation until all required checks pass. `#จองคิว` is also a booking menu/structured form alias.
+
+### Ask the shop and amend bookings with natural language
+
+Use `#ถามร้าน` (or `#ถาม`) in an authorized staff chat to interpret read-only business questions. Examples:
+
+- `#ถามร้าน กล้องว่างพรุ่งนี้`
+- `#ถามร้าน รายได้เดือนก่อน`
+- `#ถามร้าน เดือนนี้กล้องตัวไหนทำรายได้เยอะสุด`
+- `#ถามร้าน อันดับกล้องจำนวนวันเช่าเดือนนี้`
+- `#ถามร้าน which camera has highest paid revenue this month`
+
+Ranking uses actual local Notion records; an estimate is not cash received. Multi-camera bookings count toward each camera's rental count and days, but joint booking totals cannot reliably be attributed to individual cameras. Missing payment information stays unknown. The model only interprets the request, never sees the underlying totals or calculates the result.
+
+For natural-language amendments, start with a known booking reference in a staff DM:
+
+- `#แก้คิว KC-EXAMPLE เลื่อนวันคืนเป็น 8 มกราคม 2570`
+- `#แก้คิว KC-EXAMPLE เปลี่ยนวิธีคืนเป็น EMS`
+- `#แก้คิว KC-EXAMPLE ปรับราคาเป็น 350 บาท`
+
+A valid request generates the same staff-confirmed edit draft, with fresh availability and payment checks. No change occurs until confirmation. Changing dates or camera preserves the previously agreed quote unless an explicit new quote is entered. Unsupported, ambiguous or unrecognized text prompts for a standard form; there is no unrestricted chatbot. Camera names must uniquely match inventory; use explicit full dates for unusual expressions. No customer name or contact details are needed.
+
+Both AI commands tokenize only approved intent words and replace actual names, dates, amounts and camera values with opaque request-local placeholders. Unknown fragments are rejected locally. The native Gemma provider receives only the safe token sequence and allowed placeholder labels. Its proposed plan is validated against locally derived constraints; no raw staff messages, actual records, business totals, PII or Notion IDs are sent to the model. Report calculations and actual mutations remain local code.
 
 ### Synthetic model tests
 
-The existing commands `#ทดสอบ`, `#ทดสอบสั้น`, `#ทดสอบขาดข้อมูล`, `#ทดสอบแชท` and `#ทดสอบออฟไลน์` use fictional examples only. The last tests the local labeled-form parser with no model request. `#ทดสอบแชท` uses the configured Gemma model for a fictional unstructured message. Official Google-hosted Gemma requests use the native API with thinking disabled; the default is Gemma 4 26B A4B, with an optional 31B fallback on transient failures. The free-tier API may temporarily return service-unavailable errors; this never blocks the real local structured workflow. Custom redacted LLM tests are off by default and disabled in live mode.
+The existing commands `#ทดสอบ`, `#ทดสอบสั้น`, `#ทดสอบขาดข้อมูล`, `#ทดสอบแชท` and `#ทดสอบออฟไลน์` use fictional examples only. The last tests the local labeled-form parser with no model request. `#ทดสอบแชท` uses the configured Gemma model for a fictional unstructured message. Official Google-hosted Gemma requests use the native API with high thinking for the primary Gemma 4 26B A4B and minimal thinking for an optional 31B fallback on transient failures. The free-tier API may temporarily return service-unavailable errors; this never blocks the real local structured workflow. Custom redacted LLM tests are off by default and disabled in live mode.
 
 ## Business rules
 
@@ -145,10 +167,13 @@ src/
   rental-domain.mjs           Date overlap, camera lookup, pricing and revenue
   operations.mjs              Staff workflows, fields, paged reads and confirmations
   operation-executor.mjs     Serialized, rechecked booking mutations
+  amendment-intent.mjs      Opaque natural-language amendment planning
+  business-query.mjs        Safe reporting intent and local calculations
+  intent-provider.mjs       Strict provider-boundary token checks
   operation-cards.mjs        Compact Thai LINE Flex cards and date pickers
   staff-state.mjs            Durable scoped confirmation/session state
 assets/icons/                Original monochrome PNGs, immutable asset URLs
-scripts/                     Optional icon generator and read-only smoke check
+scripts/                     Icon generator, read-only smoke and fictional AI checks
 test/                        Mocked adapter, domain, routing, state and HTTP tests
 ```
 
@@ -219,6 +244,8 @@ curl --retry 5 --retry-connrefused http://127.0.0.1:3100/healthz
 ## Tests and verification
 
 `npm test` exercises signed HTTP routing, staff authorization, menu/icon and Flex payloads, Thai dates including Buddhist years, model failures, paged Notion query mocks, date pickers, overlap/overdue handling, quotes/revenue, booking creation/edit/pickup/return/cancellation/payment, stale drafts and one-time confirmation, crash recovery, unknown write outcomes and a mocked full HTTP booking workflow. The tests use only fictional data and mock credentials.
+
+`npm run smoke:ai` runs three fictional model checks (booking, amendment, ranking) without Notion access or LINE messages.
 
 The live smoke check validates read access and LINE payload schema without mutating the business database. Actual writes always require a staff confirmation; the integration never tests writes against real bookings automatically.
 
