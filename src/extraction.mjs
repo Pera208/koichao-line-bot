@@ -105,7 +105,7 @@ export function bangkokDate(now = new Date()) {
 
 // Use the native API for Google's hosted Gemma models to control reasoning and
 // exclude thought parts. Other providers keep their existing compatible API.
-const hostedGemma = new Set(['gemma-4-31b-it','gemma-4-26b-a4b-it']);
+const hostedGemma = new Set(['gemma-4-31b-it','gemma-4-26b-a4b-it','gemini-3.5-flash-lite']);
 export function nativeGemma(config) {
   try {
     const url=new URL(config.llmBase);
@@ -128,7 +128,7 @@ export async function nativeGemmaJson(input,systemInstruction,config,fetchImpl=f
   if(!config.llmKey||!nativeGemma(config))throw new Error('Hosted Gemma not configured');
   const start=Date.now(), deadline=start+Math.max(4000,Math.min(42000,budgetMs));
   const models=[config.llmModel];
-  if(hostedGemma.has(config.llmFallbackModel)&&config.llmFallbackModel!==config.llmModel) models.push(config.llmFallbackModel);
+  if(config.llmModel!=='gemini-3.5-flash-lite'&&hostedGemma.has(config.llmFallbackModel)&&config.llmFallbackModel!==config.llmModel) models.push(config.llmFallbackModel);
   let last;
   for(let i=0;i<models.length;i++){
     const remaining=deadline-Date.now();
@@ -140,7 +140,7 @@ export async function nativeGemmaJson(input,systemInstruction,config,fetchImpl=f
         signal:AbortSignal.timeout(timeout),
         body:JSON.stringify({systemInstruction:{parts:[{text:systemInstruction}]},
           contents:[{role:'user',parts:[{text:input}]}],
-          generationConfig:{temperature:0.1,maxOutputTokens:models[i]==='gemma-4-26b-a4b-it'?2048:512,thinkingConfig:{thinkingLevel:models[i]==='gemma-4-26b-a4b-it'?'HIGH':'MINIMAL'}}})
+          generationConfig:{temperature:0.1,...(models[i]==='gemini-3.5-flash-lite'?{responseMimeType:'application/json'}:{}),maxOutputTokens:models[i]==='gemini-3.5-flash-lite'?2048:models[i]==='gemma-4-26b-a4b-it'?2048:512,thinkingConfig:{thinkingLevel:models[i]==='gemma-4-26b-a4b-it'?'HIGH':'MINIMAL'}}})
       });
       if(!response.ok) {
         const error=new Error('LLM HTTP '+response.status);

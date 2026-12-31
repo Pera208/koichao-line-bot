@@ -206,7 +206,6 @@ export async function planAmendment(input,{inventory,booking,now=new Date(),plan
 import {datesIn} from './booking-intake.mjs';
 export async function planNaturalAmendment(input,{inventory,booking,now=new Date(),model}={}){
  if(typeof input!=='string'||!input.trim()||input.length>500||!booking||!Array.isArray(inventory))return issue();
- if(/(?:\+?66[\s-]?|0)(?:[\s-]?\d){8,10}(?!\d)|\S+@\S+\.\S+|https?:\/\/|(?:ชื่อ|เบอร์โทร|ที่อยู่|ข้อมูลติดต่อ|เลขบัตร|customer name|phone number|address)/iu.test(input))return issue('ระบุเฉพาะการเปลี่ยนแปลงการเช่า ไม่ต้องใส่ข้อมูลลูกค้า');
  const ctx={inventory,booking,now};
  const local=await planAmendment(input,ctx);
  try{

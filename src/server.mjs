@@ -18,7 +18,7 @@ export function readConfig(env = process.env) {
     appMode: env.APP_MODE || 'production',
     llmKey: env.LLM_API_KEY || '',
     llmBase: env.LLM_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/',
-    llmModel: env.LLM_MODEL || 'gemma-4-26b-a4b-it',
+    llmModel: env.LLM_MODEL || 'gemini-3.5-flash-lite',
     llmFallbackModel: env.LLM_FALLBACK_MODEL || '',
     notionToken: env.NOTION_TOKEN?.trim() || '',
     inventoryDataSourceId: env.NOTION_INVENTORY_DATA_SOURCE_ID?.trim() || '',

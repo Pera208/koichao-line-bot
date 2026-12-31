@@ -9,7 +9,7 @@ Manage camera rentals without leaving the LINE conversation.
 ![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![LINE Messaging API](https://img.shields.io/badge/LINE-Messaging%20API-06C755?logo=line&logoColor=white)
 ![Notion](https://img.shields.io/badge/Notion-data%20store-000000?logo=notion&logoColor=white)
-![Status](https://img.shields.io/badge/status-v0.5.1%20production-blue)
+![Status](https://img.shields.io/badge/status-v0.6.0%20production-blue)
 
 [Overview](#overview) · [Staff guide](#staff-guide) · [Architecture](#architecture) · [Setup](#setup) · [Safety](#security-and-privacy)
 
@@ -34,7 +34,7 @@ Koichao is a **staff-only LINE bot** for a camera rental business. Send `ค่�
 | สรุปรายได้ | Monthly/all-time rental estimates vs recorded payments, unknown history explicitly indicated |
 | ช่วยเหลือ | Command reference |
 
-> **Mode matters.** The default write gate is disabled until the service is configured. `NOTION_READ_ENABLED` enables data-backed read operations; `NOTION_WRITE_ENABLED` enables staff-confirmed writes and requires a durable private state file. The LINE bot has no synthetic or demo commands; tests run only from the developer CLI. Customer name, phone and location fields are kept local; booking operational text and staff questions can be interpreted by Gemma.
+> **Mode matters.** The default write gate is disabled until the service is configured. `NOTION_READ_ENABLED` enables data-backed read operations; `NOTION_WRITE_ENABLED` enables staff-confirmed writes and requires a durable private state file. The LINE bot has no synthetic or demo commands; tests run only from the developer CLI. Paid Gemini Flash-Lite interprets complete staff-submitted booking messages. Confirm the extracted customer details and rental terms before saving.
 
 ## Staff guide
 
@@ -61,7 +61,7 @@ Use the next/previous buttons to view more result rows. Where supported, select 
 
 ### Booking intake and confirmation
 
-The booking form is available in the **allowlisted staff group and authorized staff DMs**. Do not use unrelated or customer-facing chats. Tap จองกล้อง or use `#แบบฟอร์มจอง` to receive a ready-to-copy template. Paste the existing customer message below #สร้างการจอง; Gemma reads the operational wording. Labelled names, contacts and locations are retained locally and removed from its input; the rest of the booking details remain natural language. The standard form is also supported.
+The booking form is available in the **allowlisted staff group and authorized staff DMs**. Do not use unrelated or customer-facing chats. Tap จองกล้อง or use `#แบบฟอร์มจอง` to receive a ready-to-copy template. Paste the existing customer message below #สร้างการจอง; Paid Flash-Lite reads the entire message, including names, contacts and locations. The standard form is also supported.
 
 Fictional example, assuming write mode, inventory and availability are configured:
 
@@ -97,7 +97,7 @@ Select a booking from the calendar or use the reference shown on its card.
 | `#ยืนยัน <token>` | Confirm exactly the staged operation |
 | `#ยกเลิกร่าง <token>` | Discard the pending draft, without writing to Notion |
 
-Edits support camera selection (before pickup), both dates, pickup/return methods and the agreed quote. Sensitive contact/identity edits remain manual in Notion. Deposit handling and refund transfers are separate manual workflows. Payment status is explicitly staff-recorded, not independently verified against a bank account. A cancellation does not issue a refund. Booking intake reports multiple missing, invalid, conflicting and unavailable fields together, without showing private identity/contact information, and does not offer confirmation until all required checks pass. `#จองคิว` is also a booking menu/structured form alias.
+Edits support camera selection (before pickup), both dates, pickup/return methods and the agreed quote. Sensitive contact/identity edits remain manual in Notion. Deposit handling and refund transfers are separate manual workflows. Payment status is explicitly staff-recorded, not independently verified against a bank account. A cancellation does not issue a refund. Booking intake reports multiple missing, invalid, conflicting and unavailable fields together, and includes the extracted customer fields in the review card. It does not offer confirmation until all required checks pass. `#จองคิว` is also a booking menu/structured form alias.
 
 ### Ask the shop and amend bookings with natural language
 
@@ -119,11 +119,11 @@ For natural-language amendments, start with a known booking reference in a staff
 
 A valid request generates the same staff-confirmed edit draft, with fresh availability and payment checks. No change occurs until confirmation. Changing dates or camera preserves the previously agreed quote unless an explicit new quote is entered. Unsupported, ambiguous or unrecognized text prompts for a standard form; there is no unrestricted chatbot. Camera names must uniquely match inventory; use explicit full dates for unusual expressions. No customer name or contact details are needed.
 
-Gemma receives the natural-language question or amendment wording, not the underlying business records, booking reference, or customer identity. Obvious private identifiers are rejected in queries and amendments. The booking intake removes labelled private customer name/contact/location values while preserving operational prose and validates the model result against the message, current inventory, dates and prices. Clearly supported queries and ordinary customer templates have a local fallback when Gemini is unavailable. Report calculations and actual mutations remain in deterministic code.
+Gemini receives complete booking messages, including customer name, contact and handover locations, and natural staff query/amendment wording. No masking or keyword gate precedes inference. The bot does not send entire Notion records. The model result is validated against the message, current inventory, dates and prices. Clearly supported queries and ordinary customer templates have a local fallback when Gemini is unavailable. Report calculations and actual mutations remain in deterministic code.
 
 ### Operational verification (developer CLI only)
 
-There are no demo or synthetic commands in LINE. Run `npm test`, `npm run smoke:read` and optionally `npm run smoke:ai` on the server separately. The AI smoke checks use fictional examples only. Official Google-hosted Gemma uses the native API with high thinking for the primary 26B A4B model and minimal thinking for the optional 31B fallback. Provider overload does not affect local structured booking intake.
+There are no demo or synthetic commands in LINE. Run `npm test`, `npm run smoke:read` and optionally `npm run smoke:ai` on the server separately. The AI smoke checks use fictional examples only. Flash-Lite uses the native Google API with minimal thinking and JSON output, without a free-tier model fallback. A clear labeled form can still be read locally if the provider is unavailable.
 
 ## Business rules
 
@@ -151,7 +151,7 @@ flowchart TD
     I -- Yes --> K[Recheck and serialize mutation]
     K --> N
     D --> S[Natural-language AI planning]
-    S --> M[Gemma / validated plan]
+    S --> M[Gemini Flash-Lite / validated plan]
     E --> R[Thai Flex cards]
     K --> R
     M --> R
@@ -169,7 +169,7 @@ src/
   operation-executor.mjs     Serialized, rechecked booking mutations
   amendment-intent.mjs      Natural-language amendment planning with local validation
   business-query.mjs        Safe reporting intent and local calculations
-  booking-intake.mjs        Customer message extraction and private-field separation
+  booking-intake.mjs        Full customer message extraction
   operation-cards.mjs        Compact Thai LINE Flex cards and date pickers
   staff-state.mjs            Durable scoped confirmation/session state
 assets/icons/                Original monochrome PNGs, immutable asset URLs
@@ -183,7 +183,7 @@ test/                        Mocked adapter, domain, routing, state and HTTP tes
 
 - Node.js **22+**, Git, LINE Official Account with Messaging API.
 - A dedicated Notion integration shared with only the Inventory and Bookings data sources; grant read capabilities, and insert/update only if enabling staff-confirmed writes.
-- An optional Google AI Studio key for privacy-preserving AI queries and amendments.
+- A paid-tier Google AI Studio key for booking extraction, queries and amendments.
 - An HTTPS reverse proxy for `/line/webhook`.
 
 ```bash
@@ -213,8 +213,8 @@ Use [`.env.example`](.env.example) as the complete configuration template.
 | `NOTION_READ_ENABLED` | Explicit read gate; false by default |
 | `NOTION_WRITE_ENABLED` | Explicit write gate; false by default; requires durable state |
 | `BOT_STATE_FILE` | Absolute file path inside a private owner-only state directory, outside Git |
-| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | AI intent planner config; default model `gemma-4-26b-a4b-it` |
-| `LLM_FALLBACK_MODEL` | Optional second hosted Gemma model; only native Google API and bounded deadline |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | AI intent planner config; default model `gemini-3.5-flash-lite` |
+| `LLM_FALLBACK_MODEL` | Leave empty for paid Flash-Lite; no free-tier fallback |
 | `PORT` / `TZ` | 3100 / Asia/Bangkok |
 
 ### Notion schema
@@ -252,7 +252,7 @@ The live smoke check validates read access and LINE payload schema without mutat
 
 - No secrets, internal data-source IDs, customer records or state files in the public repository.
 - Incoming signatures and staff/chat allowlists are enforced; unrelated group text and unknown hashtags are ignored.
-- Customer identity/contact/location fields stay local and go only to the authorized Notion store. Operational booking text and staff questions are passed to Gemma without these private values. Cards and logs omit names/contact/address. Protect the local state directory; pending drafts expire and are purged, and terminal records contain only safe metadata.
+- Complete customer booking messages are sent to the paid Gemini API. Authorized staff review cards display extracted customer details for verification; logs omit message contents. Do not switch this configuration to a free-tier key. Protect the local state directory; pending drafts expire and are purged, and terminal records contain only safe metadata.
 - No automatic customer contact, unsolicited LINE pushes, banking or refund actions, ID-document handling or inferred historical payments.
 - Notion is not a transactional database; run one bot process and avoid direct concurrent edits during confirmed operations. If an operation's result is uncertain, inspect Notion before retrying.
 

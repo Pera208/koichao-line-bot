@@ -132,3 +132,15 @@ test('native incomplete output never becomes a draft; labelled fallback remains 
   await assert.rejects(extractBooking('synthetic chat',googleConfig,fetcher),/Incomplete/);
   assert.deepEqual(await extractBooking(complete,googleConfig,fetcher),{...good,issues:[],source:'local'});
 });
+
+test('paid Flash-Lite uses original message, JSON output and no Gemma fallback',async()=>{
+  const cfg={...googleConfig,llmModel:'gemini-3.5-flash-lite'};
+  let calls=0;
+  await assert.rejects(extractBooking('synthetic chat',cfg,async(url,opts)=>{
+    calls++;assert(url.endsWith('/gemini-3.5-flash-lite:generateContent'));
+    const body=JSON.parse(opts.body);assert.equal(body.contents[0].parts[0].text,'synthetic chat');
+    assert.equal(body.generationConfig.responseMimeType,'application/json');
+    return {ok:false,status:503};
+  }),/HTTP 503/);
+  assert.equal(calls,1);
+});

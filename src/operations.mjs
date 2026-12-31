@@ -1,4 +1,4 @@
-// Staff-only workflow orchestration. No unredacted customer data is sent to an LLM.
+// Staff-only workflow orchestration. Model extraction is validated before any confirmed write.
 import {createHash,randomBytes} from 'node:crypto';
 import {normalizeDate,bangkokDate} from './extraction.mjs';
 import {dateRange,addDays,resolveCamera,bookingRef,resolveBooking,checkAvailability,quote,calendarBookings,revenueSummary} from './rental-domain.mjs';
@@ -94,7 +94,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   const auth=source=>Boolean(source?.userId&&config.staffIds?.includes(source.userId)&&(source.type==='user'?config.allowStaffDm===true:source.type==='group'&&source.groupId===config.groupId&&config.groupId));
   function stage(src,op,title,rows,warnings=[],oldToken=null){
     const pending=oldToken?state.replacePending(scope(src),oldToken,op):state.stage(scope(src),op);if(!pending)fail('ร่างเดิมเปลี่ยนสถานะหรือหมดอายุ กรุณาสร้างร่างใหม่');
-    const {token,expiresAt}=pending;const card=confirmCard({title,rows,token,warnings,expiresAt:new Date(expiresAt)});
+    const {token,expiresAt}=pending;const card=confirmCard({title,rows,token,warnings,expiresAt:new Date(expiresAt),includeCustomerFields:op.kind==='create'});
     if(op.kind==='create')return withQuick(card,[button('แก้ร่าง',`#แก้ร่าง ${token}`)]);
     return card;
   }
@@ -147,7 +147,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
     if(returnLocation)draft.returnLocation=returnLocation;
     if(pickupScheduledAt)draft.pickupScheduledAt=pickupScheduledAt;
     if(returnScheduledAt)draft.returnScheduledAt=returnScheduledAt;
-    const rows=[{label:'รหัสการจอง',value:ref},{label:'กล้อง',value:nameList(draft.cameraIds,inventory)},...rangeRows(startDate,endDate),{label:'วิธีรับ',value:pickupMethod},{label:'วิธีคืน',value:returnMethod},...(pickupScheduledAt?[{label:'เวลานัดรับ',value:pickupScheduledAt.slice(0,16).replace('T',' ')+' น.'}]:[]),...(returnScheduledAt?[{label:'เวลานัดคืน',value:returnScheduledAt.slice(0,16).replace('T',' ')+' น.'}]:[]),{label:'ราคาเช่าประมาณ',value:formatMoney(estimate.total)},{label:'ยอดตกลง',value:formatMoney(quotedAmount)},{label:'ข้อมูลลูกค้า',value:'ระบุแล้ว (ไม่แสดงในร่าง)'}];
+    const rows=[{label:'รหัสการจอง',value:ref},{label:'กล้อง',value:nameList(draft.cameraIds,inventory)},...rangeRows(startDate,endDate),{label:'วิธีรับ',value:pickupMethod},{label:'วิธีคืน',value:returnMethod},...(pickupScheduledAt?[{label:'เวลานัดรับ',value:pickupScheduledAt.slice(0,16).replace('T',' ')+' น.'}]:[]),...(returnScheduledAt?[{label:'เวลานัดคืน',value:returnScheduledAt.slice(0,16).replace('T',' ')+' น.'}]:[]),{label:'ราคาเช่าประมาณ',value:formatMoney(estimate.total)},{label:'ยอดตกลง',value:formatMoney(quotedAmount)},{label:'ลูกค้า',value:customer},...(customerContact?[{label:'ติดต่อ',value:customerContact}]:[]),...(address?[{label:'ที่อยู่/จุดรับ',value:address}]:[]),...(returnLocation?[{label:'จุดคืน',value:returnLocation}]:[])];
     const warnings=[...intakeWarnings,notes.date,notes.quote,...new Set(availability.flatMap(a=>a.warnings).filter(w=>!String(w).includes('custody/delivery buffer')))];
     return {operation:{kind:'create',draft,expectedRates:cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay}))},rows,warnings};
   }
@@ -155,8 +155,8 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
     if(!input)return msg('วางข้อความการจองจากลูกค้าต่อท้าย #สร้างการจอง ได้เลย ระบบจะอ่านข้อมูลให้ หรือใช้แบบฟอร์มนี้ (ราคา/ติดต่อ/ที่อยู่/เวลานัดเว้นได้)\n\n'+formText,[button('เช็กกล้องว่าง','#เช็กกล้องว่าง'),button('สต็อกกล้อง','#สต็อกกล้อง')]);
     const [inventory,bookings]=await reads();
     let fields,issues=[],intakeWarnings=[];
-    if(canonicalForm(input))fields=parseFields(input,issues);
-    else {const parsed=await parseBookingIntake(input,{inventory,now:now(),model:intakeModel});fields=parsed.fields;issues=parsed.issues;intakeWarnings=parsed.warnings;}
+    if(canonicalForm(input)&&(!intakeModel||old))fields=parseFields(input,issues);
+    else {const parsed=await parseBookingIntake(input,{inventory,now:now(),model:intakeModel});fields=parsed.fields;issues=parsed.issues;intakeWarnings=parsed.warnings;if(!parsed.usedModel&&canonicalForm(input)){issues=[];fields=parseFields(input,issues);}}
     const result=buildDraft(fields,inventory,bookings,old,issues,intakeWarnings);
     if(result.issues){
       const next=cancelToken?'ร่างเดิมยังไม่เปลี่ยน กรุณาแก้ข้อความแล้วส่งคำสั่งแก้ร่างอีกครั้ง':'เพิ่มหรือแก้เฉพาะข้อมูลที่แจ้งในข้อความจองเดิม แล้วส่งใหม่ในแชทนี้';

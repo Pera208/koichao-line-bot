@@ -185,19 +185,20 @@ export function revenueCard(summary = {}) {
 // Confirmation/result rows are explicit operation fields only. Ignore likely PII
 // labels, and do not print raw objects, user identifiers or free-form messages.
 const privateLabel = /(?:customer|client|recipient|contact|address|phone|e-?mail|line.?id|user.?id|staff.?id|identity|ชื่อ.*(?:ลูกค้า|ผู้เช่า|ผู้รับ|ผู้ส่ง)|เบอร์|โทรศัพท์|(?:ที่อยู่|อีเมล|ไอดีไลน์|ชื่อลูกค้า|ข้อมูลส่วนตัว))/i;
-function genericRows(rows) {
-  const entries = asArray(rows).filter(item => typeof item?.label === 'string' && !privateLabel.test(item.label) &&
+const bookingReviewLabels=new Set(['ลูกค้า','ติดต่อ','ที่อยู่/จุดรับ','จุดคืน']);
+function genericRows(rows,includeCustomerFields=false) {
+  const entries = asArray(rows).filter(item => typeof item?.label === 'string' && (!privateLabel.test(item.label)||(includeCustomerFields&&bookingReviewLabels.has(item.label))) &&
     ['number', 'string', 'boolean'].includes(typeof item.value));
-  return listRows(entries, MAX_GENERIC_ROWS, item => row(safe(item.label, 80), safe(item.value, 180)));
+  return listRows(entries, includeCustomerFields?16:MAX_GENERIC_ROWS, item => row(safe(item.label, 80), safe(item.value, 180)));
 }
 
 function button(label, text) {
   return { type: 'button', height: 'sm', style: 'secondary', action: action(label, text) };
 }
-export function confirmCard({ title, rows, token, warnings, expiresAt } = {}) {
+export function confirmCard({ title, rows, token, warnings, expiresAt, includeCustomerFields=false } = {}) {
   if (typeof token !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(token)) throw new Error('Invalid confirmation token');
   const contents = [
-    ...genericRows(rows),
+    ...genericRows(rows,includeCustomerFields),
     ...asArray(warnings).slice(0, 3).map(warning => small(`ควรตรวจ: ${safe(warning, 170)}`)),
     ...(asArray(warnings).length > 3 ? [small(`มีอีก ${warnings.length - 3} ข้อ`)] : []),
     ...(expiresAt ? [small(`ร่างหมดอายุ: ${safe(expiresAt instanceof Date ? expiresAt.toISOString() : expiresAt, 60)}`)] : []),

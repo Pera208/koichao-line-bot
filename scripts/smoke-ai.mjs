@@ -1,4 +1,4 @@
-// Live Gemma verification with fictional data. No Notion or LINE calls.
+// Live Gemini verification with fictional data. No Notion or LINE calls.
 import {readConfig} from '../src/server.mjs';
 import {parseBookingIntake,createIntakeModel} from '../src/booking-intake.mjs';
 import {planNaturalAmendment} from '../src/amendment-intent.mjs';
@@ -12,14 +12,14 @@ async function check(test,fn){const began=Date.now();try{const r=await fn();if(!
 await check('pasted_customer_template',async()=>{
  const input='ฟอร์มรายละเอียดการเช่ากล้อง\nกรุณากรอกข้อมูล\nชื่อ : Fictional Person\nเบอร์โทร : 080-123-4567\nกล้อง : instax mini 12\nวันที่เช่า : 1 jan - 5 jan\nรูปแบบการรับกล้อง : grab\nวัน / เวลารับกล้อง : 1 jan 10 am\nที่อยู่จัดส่ง / สถานที่นัดรับ : Fictional pickup\nรูปแบบการคืนร้าน : grab\nวัน / เวลาส่งคืน : 5 jan 6 pm\nสถานที่นัดคืน : Fictional return';
  const r=await parseBookingIntake(input,{inventory,now,model}),f=r.fields;
- return {ok:r.usedModel===true&&!r.issues.length&&f.camera==='Instax Mini 12'&&f.startDate==='2027-01-01'&&f.endDate==='2027-01-05'&&f.pickupMethod==='Line Man / Grab'&&f.returnMethod==='Line Man / Grab'&&f.pickupScheduledAt==='2027-01-01T10:00:00+07:00'&&f.returnScheduledAt==='2027-01-05T18:00:00+07:00',usedModel:r.usedModel,issueCount:r.issues.length};
+ return {ok:r.usedModel===true&&!r.issues.length&&f.customer==='Fictional Person'&&f.customerContact==='080-123-4567'&&f.address==='Fictional pickup'&&f.returnLocation==='Fictional return'&&f.camera==='Instax Mini 12'&&f.startDate==='2027-01-01'&&f.endDate==='2027-01-05'&&f.pickupMethod==='Line Man / Grab'&&f.returnMethod==='Line Man / Grab'&&f.pickupScheduledAt==='2027-01-01T10:00:00+07:00'&&f.returnScheduledAt==='2027-01-05T18:00:00+07:00',usedModel:r.usedModel,issueCount:r.issues.length};
 });
 await check('natural_availability',async()=>{
  const r=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{inventory,bookings,now,model});
- return {ok:!r.issues.length&&r.action==='available'&&r.input==='2027-01-01 | 2027-01-01',usedModel:!r.localFallback};
+ return {ok:!r.localFallback&&!r.issues.length&&r.action==='available'&&r.input==='2027-01-01 | 2027-01-01',usedModel:!r.localFallback};
 });
 await check('natural_amendment',async()=>{
  const r=await planNaturalAmendment('เลื่อนวันคืนเป็น 8 มกราคม 2570',{inventory,booking,now,model});
- return {ok:!r.issues.length&&r.fields.startDate==='2027-01-05'&&r.fields.endDate==='2027-01-08',usedModel:!r.localFallback};
+ return {ok:!r.localFallback&&!r.issues.length&&r.fields.startDate==='2027-01-05'&&r.fields.endDate==='2027-01-08',usedModel:!r.localFallback};
 });
 if(failures)process.exitCode=1;

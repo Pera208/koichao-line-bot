@@ -113,6 +113,6 @@ test('natural shop query goes directly to Gemma and falls back safely for sugges
  assert.equal(fallback.action,'available');assert.equal(fallback.input,'2027-01-04 | 2027-01-04');assert(fallback.localFallback);
  const unknown=await planNaturalBusinessQuery('ขอทราบหน่อยว่ามีรายได้เท่าไหร่เดือนนี้ครับ',{...ctx,model:async()=>({intent:'revenue',period:'2027-01'})});
  assert.equal(unknown.action,'revenue');assert.equal(unknown.input,'2027-01');
- const privateResult=await planNaturalBusinessQuery('เบอร์โทร 0801234567',{...ctx,model:async()=>assert.fail('private request sent')});
+ const privateResult=await planNaturalBusinessQuery('เบอร์โทร 0801234567',{...ctx,model:async(text)=>{assert.equal(text,'เบอร์โทร 0801234567');return {intent:'clarify'};}});
  assert(privateResult.issues.length);
 });

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import {parseBookingIntake} from '../src/booking-intake.mjs';
 const now=new Date('2026-12-31T14:00:00Z'),inventory=[{name:'Instax Mini 12',id:'fake-id'},{name:'Instax Mini 9',id:'fake-id-2'}];
 const msg='ฟอร์มรายละเอียดการเช่ากล้อง\nรบกวนลูกค้ากรอกข้อมูลให้ครบ\nชื่อ : Fictional Person\nเบอร์โทร : 080-123-4567\nกล้อง : instax mini 12\nวันที่เช่า : 1 jan - 5 jan\nรูปแบบการรับกล้อง : grab\nวัน / เวลารับกล้อง : 1 jan 10 am\nที่อยู่จัดส่ง / สถานที่นัดรับ : Fictional pickup\nรูปแบบการคืนร้าน : grab\nวัน / เวลาส่งคืน : 5 jan 6 pm\nสถานที่นัดคืน ( สำหรับลูกค้านัดรับ ) : Fictional return';
-const expected={cameras:['instax mini 12'],startDate:'2027-01-01',endDate:'2027-01-05',pickupMethod:'Line Man / Grab',returnMethod:'Line Man / Grab',quotedAmount:null,pickupScheduledAt:'2027-01-01T10:00:00+07:00',returnScheduledAt:'2027-01-05T18:00:00+07:00'};
-test('actual-style pasted customer template reaches model as natural Thai with private fields removed',async()=>{
+const expected={customer:'Fictional Person',customerContact:'080-123-4567',address:'Fictional pickup',returnLocation:'Fictional return',cameras:['instax mini 12'],startDate:'2027-01-01',endDate:'2027-01-05',pickupMethod:'Line Man / Grab',returnMethod:'Line Man / Grab',quotedAmount:null,pickupScheduledAt:'2027-01-01T10:00:00+07:00',returnScheduledAt:'2027-01-05T18:00:00+07:00'};
+test('actual-style pasted customer template reaches model as natural Thai without masking',async()=>{
  const r=await parseBookingIntake(msg,{inventory,now,model:async(input,prompt)=>{
-   for(const s of ['Fictional Person','080-123-4567','Fictional pickup','Fictional return','fake-id'])assert(!input.includes(s));
+   assert.equal(input,msg);assert(!input.includes('fake-id'));
    for(const s of ['กล้อง : instax mini 12','วันที่เช่า : 1 jan - 5 jan','รูปแบบการรับกล้อง : grab','วัน / เวลาส่งคืน : 5 jan 6 pm'])assert(input.includes(s));
    assert(prompt.includes('2026-12-31'));assert(prompt.includes('literal camera-model names exactly as written'));assert(!prompt.includes('CAMERA_n'));return expected;
  }});
