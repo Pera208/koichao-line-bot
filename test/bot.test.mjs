@@ -85,3 +85,11 @@ test('signed HTTP requests, unsigned rejection and health endpoint',async(t)=>{
   assert.equal(received,1);
 });
 test('safe defaults',()=>{const c=readConfig({});assert.equal(c.port,3100);assert.equal(c.appMode,'production');assert.equal(c.discovery,false);assert.equal(c.llmModel,'gemini-3.5-flash-lite');});
+
+test('group-wide member authorization is explicit and limited to the configured group',()=>{
+ const cfg={...config,allowGroupMembers:true,allowStaffDm:true},member={...source,userId:'unlisted-group-member'};
+ assert(authorized(member,cfg));assert(!authorized({...member,groupId:'other'},cfg));assert(!authorized({...member,type:'user'},cfg));
+ assert(!authorized({...member,userId:null},cfg));assert(!authorized(member,{...cfg,groupId:''}));
+ assert(!authorized(member,{...cfg,allowGroupMembers:false}));
+ assert.equal(readConfig({LINE_ALLOW_GROUP_MEMBERS:'true'}).allowGroupMembers,true);assert.equal(readConfig({}).allowGroupMembers,false);
+});

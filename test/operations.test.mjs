@@ -287,3 +287,16 @@ test('incomplete raw booking asks for a corrected complete message without anoth
  assert(invalid.text.includes('ส่งข้อความจองทั้งหมดใหม่'));assert(!json(invalid).includes('#ยืนยัน '));
  assert(token(await h.send(raw,group)));assert.equal(h.writes.length,0);
 });
+
+test('members of the explicitly trusted group may use stock and bookings but not other chats',async()=>{
+ const h=harness({allowGroupMembers:true}),member={...group,userId:'unlisted-group-member'};
+ assert.equal(await h.send('#สต็อกกล้อง',{...member,groupId:'other'}),null);
+ assert.equal(await h.send('#สต็อกกล้อง',{...member,type:'user'}),null);
+ assert(json(await h.send('#สต็อกกล้อง',member)).includes('DemoCam'));
+ await h.send('#จองกล้อง',member);
+ const raw=form.slice(form.indexOf('\n')+1);
+ assert.equal(await h.send(raw,group),null);
+ const draft=await h.send(raw,member);assert(token(draft));assert.equal(h.writes.length,0);
+ await h.send(token(draft),group);assert.equal(h.writes.length,0);
+ await h.send(token(draft),member);assert.equal(h.writes.length,1);
+});

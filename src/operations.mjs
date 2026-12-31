@@ -1,5 +1,6 @@
 // Staff-only workflow orchestration. Model extraction is validated before any confirmed write.
 import {createHash,randomBytes} from 'node:crypto';
+import {authorized} from './bot.mjs';
 import {normalizeDate,bangkokDate} from './extraction.mjs';
 import {dateRange,addDays,resolveCamera,bookingRef,resolveBooking,checkAvailability,quote,calendarBookings,revenueSummary} from './rental-domain.mjs';
 import {textMessage,quickAction,dateAction,withQuick,stockCard,availabilityCard,calendarCard,quoteCard,revenueCard,confirmCard,operationResultCard} from './operation-cards.mjs';
@@ -91,7 +92,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   if(!store||!state)throw new Error('Missing operations dependencies');
   const executor=createMutationExecutor({store,now});
   const reads=()=>Promise.all([store.listInventory(),store.listBookings()]);
-  const auth=source=>Boolean(source?.userId&&config.staffIds?.includes(source.userId)&&(source.type==='user'?config.allowStaffDm===true:source.type==='group'&&source.groupId===config.groupId&&config.groupId));
+  const auth=source=>authorized(source,config);
   function stage(src,op,title,rows,warnings=[],oldToken=null){
     const pending=oldToken?state.replacePending(scope(src),oldToken,op):state.stage(scope(src),op);if(!pending)fail('ร่างเดิมเปลี่ยนสถานะหรือหมดอายุ กรุณาสร้างร่างใหม่');
     const {token,expiresAt}=pending;const card=confirmCard({title,rows,token,warnings,expiresAt:new Date(expiresAt),includeCustomerFields:op.kind==='create'});

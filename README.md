@@ -9,7 +9,7 @@ Manage camera rentals without leaving the LINE conversation.
 ![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![LINE Messaging API](https://img.shields.io/badge/LINE-Messaging%20API-06C755?logo=line&logoColor=white)
 ![Notion](https://img.shields.io/badge/Notion-data%20store-000000?logo=notion&logoColor=white)
-![Status](https://img.shields.io/badge/status-v0.6.1%20production-blue)
+![Status](https://img.shields.io/badge/status-v0.6.2%20production-blue)
 
 [Overview](#overview) · [Staff guide](#staff-guide) · [Architecture](#architecture) · [Setup](#setup) · [Safety](#security-and-privacy)
 
@@ -61,7 +61,7 @@ Use the next/previous buttons to view more result rows. Where supported, select 
 
 ### Booking intake and confirmation
 
-The booking form is available in the **allowlisted staff group and authorized staff DMs**. Do not use unrelated or customer-facing chats. Tap จองกล้อง or use `#แบบฟอร์มจอง` to receive a ready-to-copy template. Paste the existing customer message directly as your next message (no hashtag required); paid Flash-Lite reads the entire message, including names, contacts and locations. The standard form and explicit #สร้างการจอง command are also supported. The waiting session is scoped to the same staff member and chat, expires after 15 minutes, and closes when a different bot command is used.
+The booking form is available in the **configured staff group and authorized staff DMs**. When LINE_ALLOW_GROUP_MEMBERS=true, anyone in that exact group can use group commands, but only individually allowlisted staff can use DMs. Do not use unrelated or customer-facing chats. Tap จองกล้อง or use `#แบบฟอร์มจอง` to receive a ready-to-copy template. Paste the existing customer message directly as your next message (no hashtag required); paid Flash-Lite reads the entire message, including names, contacts and locations. The standard form and explicit #สร้างการจอง command are also supported. The waiting session is scoped to the same staff member and chat, expires after 15 minutes, and closes when a different bot command is used.
 
 Fictional example, assuming write mode, inventory and availability are configured:
 
@@ -203,6 +203,7 @@ Use [`.env.example`](.env.example) as the complete configuration template.
 | Variable | Purpose |
 | :--- | :--- |
 | `LINE_CHANNEL_SECRET` / `LINE_CHANNEL_ACCESS_TOKEN` | Verify inbound signatures / authorize replies |
+| `LINE_ALLOW_GROUP_MEMBERS` | Optional group-only authorization for all members of the configured staff group; false by default |
 | `LINE_ALLOWED_GROUP_ID` / `LINE_ALLOWED_STAFF_IDS` | Private group and comma-separated staff allowlist |
 | `LINE_ALLOW_STAFF_DM` | Explicitly permit approved staff DMs; false by default |
 | `LINE_DISCOVERY_MODE` | Temporary signed allowlist discovery; false by default |
