@@ -22,11 +22,12 @@ function harness(overrides={},plan,intakeModel){
     async createBooking(draft){writes.push({kind:'create',draft:clone(draft)});const {customer,customerContact,address,...rest}=draft;const b={...rest,id:`10000000-0000-0000-0000-${String(bookings.length+1).padStart(12,'0')}`,status:'Pending',paymentStatus:'Unpaid',amountPaid:null,pickedUpAt:null,returnedAt:null,totalRevenueEstimate:null};bookings.push(b);return clone(b);},
     async updateBooking(id,patch){writes.push({kind:'update',patch:clone(patch)});let b=bookings.find(b=>b.id===id);Object.assign(b,patch);return clone(b);},
   };
-  const cfg={...config,...overrides};const ops=createOperations(cfg,{store,plan,intakeModel,state:createStaffState({now:()=>now().getTime(),tokenFactory:()=>`token-${++tokens}`}),now,refFactory:()=>`KC-TEST${++refCount}`});
+  let elapsed=0;const testNow=()=>new Date(now().getTime()+elapsed);
+  const cfg={...config,...overrides};const ops=createOperations(cfg,{store,plan,intakeModel,state:createStaffState({now:()=>testNow().getTime(),tokenFactory:()=>`token-${++tokens}`}),now:testNow,refFactory:()=>`KC-TEST${++refCount}`});
   const replies=new Map();let sequence=0;const handler=createHandler(cfg,{operations:ops,reply:async(token,messages)=>replies.set(token,messages.at(-1)),extract:async()=>{modelCalls++;throw new Error('mock');}});
   const send=async(text,source=staff)=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'message',source,replyToken,message:{type:'text',text}});return replies.get(replyToken)??null;};
   const postback=async(action,date,source=staff)=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'postback',source,replyToken,postback:{data:'action='+action,params:{date}}});return replies.get(replyToken)??null;};
-  return {inventory,bookings,writes,store,send,postback,reads:()=>reads,modelCalls:()=>modelCalls};
+  return {inventory,bookings,writes,store,send,postback,advance:ms=>{elapsed+=ms;},reads:()=>reads,modelCalls:()=>modelCalls};
 }
 function json(m){return JSON.stringify(m);}
 function token(m){const confirm=m?.contents?.footer?.contents?.find(x=>x.action?.text?.startsWith('#ยืนยัน '));assert(confirm,`missing confirmation: ${JSON.stringify(m)}`);return confirm.action.text;}
@@ -222,7 +223,7 @@ test('allowlisted staff group can create, revise and confirm bookings with visib
   assert.equal(await h.send(form,{...group,groupId:'other-group'}),null);
   assert.equal(h.reads(),before);
   const formReply=await h.send('#แบบฟอร์มจอง',group);
-  assert(json(formReply).includes('#สร้างการจอง'));
+  assert(formReply.text.includes('ไม่ต้องพิมพ์คำสั่ง'));
   assert(!json(formReply).includes('แชทส่วนตัว'));
   const draft=await h.send(form,group), first=token(draft);
   assert(json(draft).includes('Fictional Person'));assert(json(draft).includes('fictional@example.invalid'));assert(json(draft).includes('Fictional Address'));
@@ -237,7 +238,7 @@ test('production booking menu returns a real form immediately; former demo comma
   const h=harness({appMode:'production',redactedTest:true});
   for(const command of ['#จองกล้อง','#จองคิว','#จอง','#แบบฟอร์มจอง','#สร้างการจอง']){
     const m=await h.send(command,group);
-    assert(m.text.includes('#สร้างการจอง'));assert(!json(m).includes('ทดสอบ'));assert(!json(m).includes('ทดลอง'));
+    assert(m.text.includes('ไม่ต้องพิมพ์คำสั่ง'));assert(!json(m).includes('ทดสอบ'));assert(!json(m).includes('ทดลอง'));
     assert(!json(m).includes('DemoCam'));
   }
   for(const command of ['#ทดสอบ','#ทดสอบสั้น','#ทดสอบขาดข้อมูล','#ทดสอบแชท','#ทดสอบออฟไลน์'])assert.equal(await h.send(command,group),null);
@@ -254,4 +255,35 @@ test('pasted Thai customer form uses real extraction path then scheduled fields 
  assert.equal(calls,1);assert.equal(h.writes.length,0);assert(json(m).includes('2027-01-05 10:00'));assert(json(m).includes('2027-01-07 18:00'));assert(json(m).includes('Fictional Person'));
  await h.send(token(m),group);
  assert.equal(h.writes.length,1);assert.equal(h.writes[0].draft.returnLocation,'Fake return');assert.equal(h.writes[0].draft.pickupScheduledAt,'2027-01-05T10:00:00+07:00');
+});
+
+test('booking menu waits for the next raw message from the same staff member and chat',async()=>{
+ const raw=form.slice(form.indexOf('\n')+1);let calls=0;
+ const h=harness({},undefined,async(text)=>{
+  calls++;assert.equal(text,raw);
+  return {customer:'Fictional Person',customerContact:'fictional@example.invalid',address:'Fictional Address',cameras:['DemoCam'],startDate:'2027-01-05',endDate:'2027-01-07',pickupMethod:'In person pickup',returnMethod:'EMS'};
+ });
+ assert.equal(await h.send(raw,group),null);
+ const waiting=await h.send('#จองกล้อง',group);
+ assert(waiting.text.includes('ไม่ต้องพิมพ์คำสั่ง'));assert(!waiting.text.includes('#สร้างการจอง'));
+ assert.equal(await h.send(raw,staff),null);
+ assert.equal(await h.send(raw,{...group,userId:'other-staff'}),null);
+ assert.equal(await h.send('#ทดสอบ',group),null);assert.equal(calls,0);
+ const draft=await h.send(raw,group);assert(token(draft));assert.equal(calls,1);assert.equal(h.writes.length,0);
+ assert.equal(await h.send(raw,group),null);assert.equal(calls,1);
+ await h.send(token(draft),group);assert.equal(h.writes.length,1);
+});
+test('waiting mode cancels on menu/command, explicit cancellation, and expiration',async()=>{
+ const h=harness(),raw=form.slice(form.indexOf('\n')+1);
+ for(const cancel of ['ค่อยเช่า','#สต็อกกล้อง','#ยกเลิก','ยกเลิก']){
+  await h.send('#จองกล้อง',group);await h.send(cancel,group);assert.equal(await h.send(raw,group),null);
+ }
+ await h.send('#แบบฟอร์มจอง',group);h.advance(15*60*1000+1);assert.equal(await h.send(raw,group),null);
+ assert.equal(h.writes.length,0);
+});
+test('incomplete raw booking asks for a corrected complete message without another command',async()=>{
+ const h=harness(),raw=form.slice(form.indexOf('\n')+1);
+ await h.send('#จองกล้อง',group);const invalid=await h.send('ลูกค้า: Fictional Person',group);
+ assert(invalid.text.includes('ส่งข้อความจองทั้งหมดใหม่'));assert(!json(invalid).includes('#ยืนยัน '));
+ assert(token(await h.send(raw,group)));assert.equal(h.writes.length,0);
 });

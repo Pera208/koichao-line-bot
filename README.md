@@ -9,7 +9,7 @@ Manage camera rentals without leaving the LINE conversation.
 ![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![LINE Messaging API](https://img.shields.io/badge/LINE-Messaging%20API-06C755?logo=line&logoColor=white)
 ![Notion](https://img.shields.io/badge/Notion-data%20store-000000?logo=notion&logoColor=white)
-![Status](https://img.shields.io/badge/status-v0.6.0%20production-blue)
+![Status](https://img.shields.io/badge/status-v0.6.1%20production-blue)
 
 [Overview](#overview) · [Staff guide](#staff-guide) · [Architecture](#architecture) · [Setup](#setup) · [Safety](#security-and-privacy)
 
@@ -61,12 +61,11 @@ Use the next/previous buttons to view more result rows. Where supported, select 
 
 ### Booking intake and confirmation
 
-The booking form is available in the **allowlisted staff group and authorized staff DMs**. Do not use unrelated or customer-facing chats. Tap จองกล้อง or use `#แบบฟอร์มจอง` to receive a ready-to-copy template. Paste the existing customer message below #สร้างการจอง; Paid Flash-Lite reads the entire message, including names, contacts and locations. The standard form is also supported.
+The booking form is available in the **allowlisted staff group and authorized staff DMs**. Do not use unrelated or customer-facing chats. Tap จองกล้อง or use `#แบบฟอร์มจอง` to receive a ready-to-copy template. Paste the existing customer message directly as your next message (no hashtag required); paid Flash-Lite reads the entire message, including names, contacts and locations. The standard form and explicit #สร้างการจอง command are also supported. The waiting session is scoped to the same staff member and chat, expires after 15 minutes, and closes when a different bot command is used.
 
 Fictional example, assuming write mode, inventory and availability are configured:
 
 ```text
-#สร้างการจอง
 ลูกค้า: Example customer
 กล้อง: DemoCam
 วันรับ: 5/1/2570
@@ -78,7 +77,7 @@ Fictional example, assuming write mode, inventory and availability are configure
 ที่อยู่:
 ```
 
-`#จอง` followed by the same labelled form also works in live mode. `ราคา` is optional: the bot proposes the current daily-rate estimate. Staff may enter the explicitly agreed amount instead. Contact, pickup/return locations and scheduled times are optional; the visible confirmation card does not echo them or the customer's name.
+`#จอง` followed by the same labelled form also works in live mode. `ราคา` is optional: the bot proposes the current daily-rate estimate. Staff may enter the explicitly agreed amount instead. Contact, pickup/return locations and scheduled times are optional; the confirmation card includes the customer fields so staff can verify them.
 
 The draft shows the reference, camera, date range, pickup/return method, estimated price and agreed price. Tap **แก้ร่าง** to make a field-level revision, or **ยืนยัน** to create the booking after a fresh availability/rate check. The previous confirmation becomes unusable when a draft is revised. New bookings are Pending; the bot does not infer payment from a message.
 

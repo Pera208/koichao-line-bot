@@ -42,7 +42,7 @@ export function matchCommand(input) {
   }
   if (remainder === 'เมนู' || remainder === 'กลับเมนู') return { action: 'menu' };
   if (remainder === 'วันนี้' || remainder === 'สรุปวันนี้') return null;
-  const aliases = [['available','ว่าง'],['quote','ราคา'],['bookform','แบบฟอร์มจอง'],['createbooking','สร้างการจอง'],['editdraft','แก้ร่าง'],['bookingdetails','ดูการจอง'],['availabilityhelp','วิธีเช็กว่าง'],['allbookings','ดูบิลทั้งหมด'],['cancelbooking','ยกเลิกการจอง'],['amendment','แก้คิว'],['businessquery','ถามร้าน'],['businessquery','ถาม'],['confirm','ยืนยัน'],['canceldraft','ยกเลิกร่าง']];
+  const aliases = [['available','ว่าง'],['quote','ราคา'],['bookform','แบบฟอร์มจอง'],['cancelinput','ยกเลิก'],['createbooking','สร้างการจอง'],['editdraft','แก้ร่าง'],['bookingdetails','ดูการจอง'],['availabilityhelp','วิธีเช็กว่าง'],['allbookings','ดูบิลทั้งหมด'],['cancelbooking','ยกเลิกการจอง'],['amendment','แก้คิว'],['businessquery','ถามร้าน'],['businessquery','ถาม'],['confirm','ยืนยัน'],['canceldraft','ยกเลิกร่าง']];
   const found = [...COMMANDS,...aliases].find(([,label]) => label === remainder || remainder.startsWith(label+' ') || remainder.startsWith(label+'\n'));
   // Ordinary hashtags in the staff group are not bot commands.
   if (found) { const input=remainder.slice(found[1].length).trim(); return input?{action:found[0],input}:{action:found[0]}; }
@@ -71,8 +71,15 @@ export function createHandler(config, {reply, log = console.log, operations} = {
       }
       return false;
     }
-    if (!command || !event.replyToken) return false;
+    if (!event.replyToken) return false;
     let response;
+    if (!command) {
+      if(event.type==='message'&&event.message?.type==='text'&&operations?.handleIncoming){
+        response=await operations.handleIncoming(event);
+        if(response){await reply(event.replyToken,[response]);return true;}
+      }
+      return false;
+    }
     if (operations) { response=await operations.handle(command,event);if(response){await reply(event.replyToken,[response]);return true;} }
     switch(command.action){
       case 'menu': response=menu();break;

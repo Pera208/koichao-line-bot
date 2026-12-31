@@ -8,7 +8,7 @@ import {planNaturalAmendment} from './amendment-intent.mjs';
 import {planNaturalBusinessQuery} from './business-query.mjs';
 import {parseBookingIntake} from './booking-intake.mjs';
 
-const operations=new Set(['stock','available','calendar','quote','revenue','book','bookform','createbooking','input','editdraft','bookingdetails','allbookings','availabilityhelp','pickup','return','edit','payment','cancelbooking','confirm','canceldraft','pick-available-start','pick-available-end','pick-calendar-start','pick-calendar-end','amendment','businessquery']);
+const operations=new Set(['cancelinput','stock','available','calendar','quote','revenue','book','bookform','createbooking','input','editdraft','bookingdetails','allbookings','availabilityhelp','pickup','return','edit','payment','cancelbooking','confirm','canceldraft','pick-available-start','pick-available-end','pick-calendar-start','pick-calendar-end','amendment','businessquery']);
 const writeActions=new Set(['book','bookform','createbooking','input','editdraft','pickup','return','edit','payment','cancelbooking','confirm','canceldraft','amendment']);
 const active=b=>['Pending','Renting'].includes(b.status);
 const formatMoney=n=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:2})+' บาท':'ไม่ระบุ';
@@ -84,7 +84,7 @@ function calendarPage({rows,inventory,page,invalidCount,all=false,start,end}){
 }
 const rangeRows=(start,end)=>[{label:'ช่วงเช่า',value:`${start} – ${end}`}];
 const bookingRows=(b,inventory)=>[{label:'รหัสการจอง',value:bookingRef(b)},{label:'กล้อง',value:nameList(b.cameraIds,inventory)},...rangeRows(b.startDate??'—',b.endDate??'—'),{label:'สถานะ',value:statusText[b.status]??'ไม่ระบุ'},{label:'วิธีรับ',value:b.pickupMethod??'ไม่ระบุ'},{label:'วิธีคืน',value:b.returnMethod??'ไม่ระบุ'},{label:'ยอดที่ตกลง',value:formatMoney(b.quotedAmount)},{label:'ชำระสะสม',value:formatMoney(b.amountPaid)}];
-const formText=`#สร้างการจอง\nลูกค้า: \nกล้อง: \nวันรับ: \nวันคืน: \nวิธีรับ: \nวิธีคืน: \nราคา: \nติดต่อ: \nที่อยู่: \nสถานที่คืน: \nเวลานัดรับ: \nเวลานัดคืน: `;
+const formText=`ลูกค้า: \nกล้อง: \nวันรับ: \nวันคืน: \nวิธีรับ: \nวิธีคืน: \nราคา: \nติดต่อ: \nที่อยู่: \nสถานที่คืน: \nเวลานัดรับ: \nเวลานัดคืน: `;
 const editHelp=(ref)=>`#แก้ไขการจอง ${ref}\nวันรับ: \nวันคืน: \nวิธีรับ: \nวิธีคืน: \nราคา: \nเวลานัดรับ: \nเวลานัดคืน: \n\nใส่เฉพาะช่องที่ต้องการแก้ไข (วันที่เปลี่ยนต้องระบุทั้งคู่)`;
 
 export function createOperations(config,{store,state,intakeModel,now=()=>new Date(),refFactory=()=>`KC-${randomBytes(6).toString('hex').toUpperCase()}`}={}){
@@ -152,15 +152,19 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
     return {operation:{kind:'create',draft,expectedRates:cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay}))},rows,warnings};
   }
   async function stageCreate(src,input,old,cancelToken){
-    if(!input)return msg('วางข้อความการจองจากลูกค้าต่อท้าย #สร้างการจอง ได้เลย ระบบจะอ่านข้อมูลให้ หรือใช้แบบฟอร์มนี้ (ราคา/ติดต่อ/ที่อยู่/เวลานัดเว้นได้)\n\n'+formText,[button('เช็กกล้องว่าง','#เช็กกล้องว่าง'),button('สต็อกกล้อง','#สต็อกกล้อง')]);
+    if(!input){
+      state.setSession(scope(src),{purpose:'booking-input'});
+      return msg('📋 วางข้อความการจองจากลูกค้ามาได้เลย ไม่ต้องพิมพ์คำสั่ง\nหรือใช้แบบฟอร์มนี้ (ราคา/ติดต่อ/ที่อยู่/เวลานัดเว้นได้)\n\n'+formText+'\n\nรอข้อความถัดไป 15 นาที',[button('ยกเลิก','#ยกเลิก'),button('เช็กกล้องว่าง','#เช็กกล้องว่าง'),button('สต็อกกล้อง','#สต็อกกล้อง')]);
+    }
     const [inventory,bookings]=await reads();
     let fields,issues=[],intakeWarnings=[];
     if(canonicalForm(input)&&(!intakeModel||old))fields=parseFields(input,issues);
     else {const parsed=await parseBookingIntake(input,{inventory,now:now(),model:intakeModel});fields=parsed.fields;issues=parsed.issues;intakeWarnings=parsed.warnings;if(!parsed.usedModel&&canonicalForm(input)){issues=[];fields=parseFields(input,issues);}}
     const result=buildDraft(fields,inventory,bookings,old,issues,intakeWarnings);
     if(result.issues){
-      const next=cancelToken?'ร่างเดิมยังไม่เปลี่ยน กรุณาแก้ข้อความแล้วส่งคำสั่งแก้ร่างอีกครั้ง':'เพิ่มหรือแก้เฉพาะข้อมูลที่แจ้งในข้อความจองเดิม แล้วส่งใหม่ในแชทนี้';
-      return msg('⚠️ ยังไม่พร้อมยืนยันการจอง\n\n'+result.issues.map((issue,i)=>`${i+1}. ${issue}`).join('\n')+'\n\n'+next+' ยังไม่ได้บันทึกข้อมูล',[button('แบบฟอร์มจอง','#แบบฟอร์มจอง'),button('สต็อกกล้อง','#สต็อกกล้อง'),button('เช็กกล้องว่าง','#เช็กกล้องว่าง')]);
+      if(!cancelToken)state.setSession(scope(src),{purpose:'booking-input'});
+      const next=cancelToken?'ร่างเดิมยังไม่เปลี่ยน กรุณาแก้ข้อความแล้วส่งคำสั่งแก้ร่างอีกครั้ง':'แก้ข้อมูลที่แจ้ง แล้วส่งข้อความจองทั้งหมดใหม่ได้เลย (รอ 15 นาที)';
+      return msg('⚠️ ยังไม่พร้อมยืนยันการจอง\n\n'+result.issues.map((issue,i)=>`${i+1}. ${issue}`).join('\n')+'\n\n'+next+' ยังไม่ได้บันทึกข้อมูล',[button('แบบฟอร์มจอง','#แบบฟอร์มจอง'),button('ยกเลิก','#ยกเลิก'),button('สต็อกกล้อง','#สต็อกกล้อง'),button('เช็กกล้องว่าง','#เช็กกล้องว่าง')]);
     }
     return stage(src,result.operation,'ตรวจสอบการจอง',result.rows,result.warnings,cancelToken??null);
   }
@@ -250,7 +254,11 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   }
   async function handle(command,event){
     const {action}=command;const input=command.input??'';const src=event.source;
-    if(!operations.has(action))return null;if(!auth(src))return null;
+    if(!auth(src))return null;
+    // Any recognized command ends the pending text session before handling that command.
+    if(state.getSession(scope(src))?.purpose==='booking-input')state.clearSession(scope(src));
+    if(action==='cancelinput')return msg('ยกเลิกการรอข้อความแล้ว');
+    if(!operations.has(action))return null;
     if(!config.notionReadEnabled){if(action==='book'||action==='input')return null;return msg('ยังไม่ได้เปิดการเชื่อมต่อ Notion สำหรับคำสั่งนี้');}
     if(writeActions.has(action)&&!config.notionWriteEnabled)return msg('เปิดใช้งานเฉพาะอ่านข้อมูล Notion ยังไม่เปิดบันทึกการจอง');
     try{
@@ -309,5 +317,15 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
     }catch(error){if(error instanceof InputError)return msg(error.message);return msg('ยังดำเนินการไม่ได้ กรุณาลองใหม่หรือตรวจการตั้งค่า Notion');}
     return null;
   }
-  return {handle};
+  async function handleIncoming(event){
+    const src=event.source,text=event.message?.text;
+    if(!auth(src)||!config.notionReadEnabled||!config.notionWriteEnabled||typeof text!=='string'||!text.trim())return null;
+    if(state.getSession(scope(src))?.purpose!=='booking-input')return null;
+    // Unknown hashtags and former test commands remain inert.
+    if(text.trim().startsWith('#'))return null;
+    state.clearSession(scope(src));
+    if(text.trim()==='ยกเลิก'||text.trim().toLowerCase()==='cancel')return msg('ยกเลิกการรอข้อความแล้ว');
+    return handle({action:'createbooking',input:text},event);
+  }
+  return {handle,handleIncoming};
 }
