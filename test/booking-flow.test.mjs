@@ -263,14 +263,14 @@ test('structured correction with day-only date anchors to original selected mont
 test('both group and DM clarification explain explicit input routing',async()=>{
  const h=setup();const groupDraft=await h.flow.submit(staff,incomplete);
  assert.equal(groupDraft.type,'flex');assert(!Object.hasOwn(groupDraft,'text'));
- assert.match(visible(groupDraft),/#ส่งข้อความ วิธีคืน: EMS/);
+ assert.match(visible(groupDraft),/ส่ง: วิธีคืน: EMS/);
  assert.doesNotMatch(visible(groupDraft),/Reply\/@mention/);
  assert(groupDraft.quickReply.items.length<=5);
  const dm={type:'user',userId:'A'};
  const direct=await h.flow.submit(dm,incomplete);assert.equal(direct.type,'flex');
- assert.match(visible(direct),/#ส่งข้อความ วิธีคืน: EMS/);
+ assert.match(visible(direct),/ส่ง: วิธีคืน: EMS/);
  const initial=h.flow.start({type:'group',groupId:'new-group',userId:'A'});
- assert.equal(initial.type,'text');assert.match(initial.text,/#ส่งข้อความ/);
+ assert.equal(initial.type,'text');assert.match(initial.text,/วางข้อความการจอง/);assert.doesNotMatch(initial.text,/#ส่งข้อความ/);
 });
 
 test('explicit structured intake and correction need no model; optional appointment time is deterministic',async()=>{

@@ -228,8 +228,9 @@ test('menu groups six major tasks into persistent navigation and offers explicit
  const m=mainMenuCard({resumeDraft:true,resumeWorkflow:true});
  assert.equal(m.type,'flex');assert.match(m.altText,/ค่อยเช่า 📷/);
  const routes=nestedActions(m.contents).filter(x=>x.type==='postback').map(x=>new URLSearchParams(x.data).get('action'));
- assert.deepEqual(routes,['today','booking-resume','resume-workflow','book','available','calendar','stock','quote','pickup','return','finance','businessquery','help']);
- assert(routes.includes('quote')&&routes.includes('businessquery')&&routes.includes('help'));
+ assert.deepEqual(routes,['today','booking-resume','resume-workflow']);
+ const commands=nestedActions(m.contents).filter(x=>x.type==='message').map(x=>x.text);
+ assert.deepEqual(commands,['#จองกล้อง','#เช็กกล้องว่าง','#ตารางเช่า','#คลังกล้อง','#คำนวณราคา','#ส่งมอบกล้อง','#รับคืนกล้อง','#การเงิน','#ถามร้าน','#ช่วยเหลือ']);
  assert(!m.quickReply||m.quickReply.items.length<=13);
  assertFlex(financeMenuCard());
 });

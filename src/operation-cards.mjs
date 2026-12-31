@@ -274,7 +274,7 @@ function card(title, subtitle, contents, quick = [], footer = [], {tone='gray',s
 }
 export function mainMenuCard({today,metrics,summary,metricActions={},nextTask,resumeDraft=false,resumeWorkflow=false,dataUnavailable=false,quick,actions=[]}={}){
   const live=metrics??summary;
-  const nav=[['เช็กกล้องว่าง','available','calendar-search'],['ตารางเช่า','calendar','calendar'],['คลังกล้อง','stock','camera'],['คำนวณราคา','quote','quote'],['ส่งมอบกล้อง','pickup','arrow-up-right'],['รับคืนกล้อง','return','arrow-down-left']];
+  const nav=[['เช็กกล้องว่าง','#เช็กกล้องว่าง','calendar-search'],['ตารางเช่า','#ตารางเช่า','calendar'],['คลังกล้อง','#คลังกล้อง','camera'],['คำนวณราคา','#คำนวณราคา','quote'],['ส่งมอบกล้อง','#ส่งมอบกล้อง','arrow-up-right'],['รับคืนกล้อง','#รับคืนกล้อง','arrow-down-left']];
   const next=nextTask&&{name:nextTask.cameraNames??nextTask.camera??'รายการจอง',time:formatTime(/return/.test(nextTask.kind)?nextTask.booking?.returnScheduledAt:nextTask.booking?.pickupScheduledAt),label:/return/.test(nextTask.kind)?'รับคืน':'ส่งมอบ'};
   const m=live??{},taskAction=metricActions.pickup||metricActions.return||metricActions.overdue;
   const fallback=postbackAction('งานวันนี้','today');
@@ -286,10 +286,10 @@ export function mainMenuCard({today,metrics,summary,metricActions={},nextTask,re
   const nextRow=tappable([icon('clock',17),vertical([labelText(next?detailLine(next.time?next.time+' น.':'',next.label+' '+(Array.isArray(next.name)?next.name.join(' + '):next.name)):dataUnavailable?'เปิดงานวันนี้':'ไม่มีงานถัดไปวันนี้',{weight:'bold',size:'sm'}),small(next?(nextTask.date===today?'งานถัดไปวันนี้':nextTask.date&&today&&nextTask.date<today?'เกินกำหนด · '+formatDate(nextTask.date):'งานถัดไป · '+formatDate(nextTask.date)):dataUnavailable?'ลองโหลดงานอีกครั้ง':'ดูรายการงานทั้งหมด')],{flex:1})],nextTask?.action??fallback,{backgroundColor:nextTask?.date&&today&&nextTask.date<today?SURFACES.red:LIGHT,cornerRadius:'7px',paddingAll:'8px'});
   const resume=[resumeDraft?postbackAction('กลับไปยังฉบับร่าง','booking-resume'):null,resumeWorkflow?postbackAction('ทำรายการต่อ','resume-workflow'):null].filter(Boolean);
   const body=[divider(),small(today?formatFullDate(today):'งานวันนี้'),...(live&&!dataUnavailable?[metricsRow,...(m.overdue>0&&((m.latePickup??0)>0||(m.overdueReturn??0)>0)?[small(detailLine(m.latePickup?'เลยกำหนดส่งมอบ '+count(m.latePickup):'',m.overdueReturn?'เลยกำหนดคืน '+count(m.overdueReturn):''),PALETTE.red)]:[])]:[small('โหลดสรุปงานไม่สำเร็จ',PALETTE.amber)]),nextRow,
-    ...resume.map(act=>flexButton(act,{link:true})),tile(postbackAction('สร้างการจอง','book'),'calendar-plus-light',{primary:true,inline:true}),
-    ...Array.from({length:3},(_,i)=>horizontal(nav.slice(i*2,i*2+2).map(([label,intent,name])=>tile(postbackAction(label,intent),name)),{spacing:'xs'})),divider(),
-    tappable([icon('wallet',19),labelText('รายได้และการชำระเงิน',{weight:'bold',flex:1})],postbackAction('รายได้และการชำระเงิน','finance')),
-    divider(),horizontal([tile(postbackAction('ถามร้าน','businessquery'),'chat',{inline:true}),tile(postbackAction('ช่วยเหลือ','help'),'help',{inline:true})],{spacing:'xs'}),...contextualFooter(actions,{primary:false})];
+    ...resume.map(act=>flexButton(act,{link:true})),tile(action('สร้างการจอง','#จองกล้อง'),'calendar-plus-light',{primary:true,inline:true}),
+    ...Array.from({length:3},(_,i)=>horizontal(nav.slice(i*2,i*2+2).map(([label,intent,name])=>tile(action(label,intent),name)),{spacing:'xs'})),divider(),
+    tappable([icon('wallet',19),labelText('รายได้และการชำระเงิน',{weight:'bold',flex:1})],action('รายได้และการชำระเงิน','#การเงิน')),
+    divider(),horizontal([tile(action('ถามร้าน','#ถามร้าน'),'chat',{inline:true}),tile(action('ช่วยเหลือ','#ช่วยเหลือ'),'help',{inline:true})],{spacing:'xs'}),...contextualFooter(actions,{primary:false})];
   const header=[horizontal([vertical([icon('brand-camera',28)],{flex:0,width:'44px',height:'44px',backgroundColor:'#EEE5D5',cornerRadius:'8px',paddingAll:'8px',justifyContent:'center',alignItems:'center'}),vertical([labelText('ค่อยเช่า',{weight:'bold',size:'xxl'}),small('ระบบจัดการร้าน')],{flex:1})],{alignItems:'center'})];
   return card('ค่อยเช่า 📷',null,body,quick??[],[],{showMenu:false,customHeader:header,altText:'ค่อยเช่า 📷 · เมนูจัดการร้าน'});
 }

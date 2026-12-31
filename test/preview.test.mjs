@@ -23,9 +23,9 @@ test('interactive staff journey: home → actual availability date actions → q
  r=await h.event(act(r,null,'ราคา'));assert.match(json(r),/8–12 ม.ค. 2570/);
  r=await h.event(act(r,null,'สร้างการจอง'));
  assert.match(json(r),/ฉบับร่าง/);const before={...r.counts};
- let quiet=await h.event('พรุ่งนี้มีนัดสามโมง');assert.equal(quiet.replies.length,0);assert.deepEqual(quiet.counts,before);
+ let quiet=await h.event('พรุ่งนี้มีนัดสามโมง',{staff:'qa-b'});assert.equal(quiet.replies.length,0);assert.deepEqual(quiet.counts,before);
  const second=await h.event('ค่อยเช่า',{staff:'qa-b'});assert.match(json(second),/ค่อยเช่า/);count(second,0);
- r=await h.event('#ส่งข้อความ ลูกค้า: คุณนที (สมมติ)\nวิธีรับ: นัดรับ\nวิธีคืน: นัดคืน\nติดต่อ: qa@example.invalid');
+ r=await h.event('ลูกค้า: คุณนที (สมมติ)\nวิธีรับ: นัดรับ\nวิธีคืน: นัดคืน\nติดต่อ: qa@example.invalid');
  assert.match(json(r),/รอยืนยันการจอง/);const confirm=act(r,'confirm');count(r,0);
  const rejected=await h.event(confirm,{staff:'qa-b'});count(rejected,0);
  r=await h.event(confirm);count(r,1);assert.equal(h.bookings.at(-1).startDate,'2027-01-08');assert.equal(h.bookings.at(-1).endDate,'2027-01-12');

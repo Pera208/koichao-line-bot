@@ -30,7 +30,7 @@ const methodMap=new Map(Object.entries({
 }));
 const formText='ลูกค้า: \nกล้อง: \nวันรับ: \nวันคืน: \nวิธีรับ: \nวิธีคืน: \nราคา: \nติดต่อ: \nที่อยู่: \nสถานที่คืน: \nเวลานัดรับ: \nเวลานัดคืน: ';
 const cancelButton=()=>postbackAction('ยกเลิกร่าง','cancel-workflow');
-const sendExample=example=>'#ส่งข้อความ '+example;
+const sendExample=example=>example;
 const suggestions=()=>[quickAction('แบบฟอร์มจอง','#แบบฟอร์มจอง'),cancelButton()];
 const msg=(text,actions=[])=>withQuick(textMessage(text),actions);
 const fail=message=>{throw Error(message);};
@@ -239,7 +239,7 @@ function clarificationPrompt(session,{inventory=[],estimate=null,notes=[],today,
     summary,
     prompt:[missing,instruction].filter(Boolean).join('\n'),
     issueDetails:notes,
-    optionalText:[initial?'วางข้อความการจองจากลูกค้าได้เลย โดยขึ้นต้น #ส่งข้อความ':null,guidance].filter(Boolean).join('\n'),
+    optionalText:[initial?'วางข้อความการจองจากลูกค้าได้เลย':null,guidance].filter(Boolean).join('\n'),
     quick:[...actions,...(actions.length&&(!initial||actions.length>2)?[cancelButton()]:suggestions())]
   });
 }
@@ -287,14 +287,14 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
     if(showForm){
       const requested=(session.requestedFields??[]).filter(k=>keys.includes(k));
       const fieldLines=requested.length?requested.map(k=>(k==='customer'?'ลูกค้า':k==='address'?'ที่อยู่':k==='returnLocation'?'สถานที่คืน':labels[k])+': ').join('\n'):formText;
-      return msg('คัดลอกแบบฟอร์ม กรอกเฉพาะข้อมูลที่ต้องการเพิ่มหรือแก้ไข แล้วส่งโดยขึ้นต้น #ส่งข้อความ\n\n'+fieldLines,[cancelButton(),quickAction('เมนู','#เมนู')]);
+      return msg('คัดลอกแบบฟอร์ม กรอกเฉพาะข้อมูลที่ต้องการเพิ่มหรือแก้ไข แล้วส่งได้เลย\n\n'+fieldLines,[cancelButton(),quickAction('เมนู','#เมนู')]);
     }
     if(seeded&&session.requestedFields.length){
       const response=clarificationPrompt(session,{estimate:session.seedEstimate,today:bangkokDate(now()),notes:isBookingSession(prior)?['เริ่มร่างใหม่แทนร่างก่อนหน้า']:[],initial:true});
       set(src,session);
       return response;
     }
-    return msg('จองกล้อง\nวางข้อความการจองจากลูกค้า โดยขึ้นต้น #ส่งข้อความ\nเช่น '+sendExample('เช่า Instax Mini 12 วันที่ 8–9 ม.ค. (ชื่อลูกค้า + วิธีรับ/คืน)'),suggestions());
+    return msg('จองกล้อง\nวางข้อความการจองจากลูกค้า\nเช่น '+sendExample('เช่า Instax Mini 12 วันที่ 8–9 ม.ค. (ชื่อลูกค้า + วิธีรับ/คืน)'),suggestions());
   }
   async function edit(src,token,input=''){
     const id=scope(src),existing=state.inspect(id,token);
@@ -347,7 +347,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
     let inventory,bookings;
     try{[inventory,bookings]=await read();}
     catch{
-      return finishProcessing()?msg('ยังอ่านข้อมูลจาก Notion ไม่ได้ ข้อมูลที่กรอกไว้ยังอยู่ ลองอีกครั้งด้วย #ส่งข้อความ ...',suggestions()):null;
+      return finishProcessing()?msg('ยังอ่านข้อมูลจาก Notion ไม่ได้ ข้อมูลที่กรอกไว้ยังอยู่ ส่งอีกครั้งได้เลย',suggestions()):null;
     }
     if(!stillCurrent())return null;
     let parsed;
@@ -362,7 +362,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
       }
     }catch{
       if(!finishProcessing())return null;
-      return msg('ตอนนี้ยังอ่านข้อความอัตโนมัติไม่ได้ ข้อมูลเดิมยังอยู่ ลอง #ส่งข้อความ ... หรือใช้แบบฟอร์มจอง',suggestions());
+      return msg('ตอนนี้ยังอ่านข้อความอัตโนมัติไม่ได้ ข้อมูลเดิมยังอยู่ ลองส่งข้อความอีกครั้ง หรือใช้แบบฟอร์มจอง',suggestions());
     }
     if(!stillCurrent())return null;
     const changes=compactFields(parsed.fields),issues=sourceIssues(parsed);
@@ -374,7 +374,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
       // invalidating a still-confirmable draft.
       if(!finishProcessing())return null;
       if(token)return msg('ยังไม่พบข้อมูลที่ต้องแก้ไข ร่างเดิมยังอยู่\nลอง '+sendExample('วันคืน: 10 ม.ค.'),[postbackAction('ดูร่างเดิม','booking-resume'),cancelButton()]);
-      return msg((parsed.usedModel?'ยังอ่านข้อมูลเพิ่มเติมไม่ได้':'ตอนนี้ยังอ่านข้อมูลอัตโนมัติไม่ได้')+' ข้อมูลเดิมยังอยู่ '+((session.requestedFields??[]).length?'กรุณาระบุ '+session.requestedFields.map(missingLabel).join(', '):'ส่งข้อมูลจองอีกครั้งหรือใช้แบบฟอร์ม')+' โดยขึ้นต้น #ส่งข้อความ',suggestions());
+      return msg((parsed.usedModel?'ยังอ่านข้อมูลเพิ่มเติมไม่ได้':'ตอนนี้ยังอ่านข้อมูลอัตโนมัติไม่ได้')+' ข้อมูลเดิมยังอยู่ '+((session.requestedFields??[]).length?'กรุณาระบุ '+session.requestedFields.map(missingLabel).join(', '):'ส่งข้อมูลจองอีกครั้งหรือใช้แบบฟอร์ม')+'',suggestions());
     }
     const merged={...before,...changes};
     // Once date changes, a previous scheduled handover on the wrong date

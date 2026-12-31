@@ -52,7 +52,7 @@ export function matchCommand(input) {
 }
 export function menu(options={}) { return mainMenuCard(options); }
 function help() {
-  return {...text('ใช้เมนู ค่อยเช่า หรือคำสั่ง #จองกล้อง #คำนวณราคา #ถามร้าน\nส่งข้อมูลในรายการที่กำลังทำ: พิมพ์ #ส่งข้อความ ตามด้วยคำตอบ หรือกดตัวเลือก\nข้อความทั่วไปในทุกแชทจะไม่เรียกบอท'),quickReply:{items:[button('กลับเมนู','menu')]}};
+  return {...text('ใช้เมนู ค่อยเช่า หรือคำสั่ง #จองกล้อง #คำนวณราคา #ถามร้าน\nเปิดเมนูที่ต้องการแล้วส่งคำตอบได้เลย หรือกดตัวเลือก\nนอกขั้นตอนรับข้อมูล บอทจะไม่ตอบข้อความทั่วไป'),quickReply:{items:[button('กลับเมนู','menu')]}};
 }
 export function parsePostback(postback){
   if(typeof postback?.data!=='string'||postback.data.length>300)return null;
@@ -64,17 +64,20 @@ export function parsePostback(postback){
   return context?{action,input,context}:{action,input};
 }
 export function createHandler(config, {reply, log = console.log, operations} = {}) {
-  const tails=new Map(), ownReplies=new Map();
+  const tails=new Map(), ownReplies=new Map(), inputWindows=new Map();
   const sourceKey=src=>JSON.stringify([src?.type,src?.groupId??'',src?.userId]);
   async function send(event,response){
     const result=await reply(event.replyToken,[response]);
     const now=Date.now(),key=sourceKey(event.source);
-    // A new response supersedes old input prompts. Only a text response
-    // with a currently open intentional input step is quote-eligible.
+    // Only a successfully delivered response for a current active text step
+    // opens a scoped plain-text window. Completion/menu/review closes it.
     for(const [id,x] of ownReplies)if(x.expires<=now||x.key===key)ownReplies.delete(id);
-    if(response.type!=='text'||!response.text.includes('#ส่งข้อความ')||!operations?.inputPromptKey)return;
-    const promptKey=operations.inputPromptKey(event.source);
+    for(const [k,x] of inputWindows)if(x.expires<=now||k===key)inputWindows.delete(k);
+    const promptKey=operations?.inputPromptKey?.(event.source);
     if(!promptKey)return;
+    if(inputWindows.size>=1000)inputWindows.delete(inputWindows.keys().next().value);
+    inputWindows.set(key,{promptKey,expires:now+15*60*1000});
+    if(response.type!=='text')return;
     for(const m of (result?.sentMessages??[])){
       if(typeof m.id!=='string')continue;
       if(ownReplies.size>=1000)ownReplies.delete(ownReplies.keys().next().value);
@@ -98,6 +101,15 @@ export function createHandler(config, {reply, log = console.log, operations} = {
     if(quote?.key===sourceKey(event.source)&&quote.expires>Date.now()&&operations?.inputPromptKey?.(event.source)===quote.promptKey){
       return {text:raw.trim(),invocation:'quote'};
     }
+    // Unknown hashtags, unrelated human quotes/mentions and bare menu or
+    // cancellation are not inputs. Only the owner's current open step is.
+    const value=raw.trim();
+    if(event.message.quotedMessageId||mentionees?.length||value.startsWith('#')||value.startsWith(WAKE)||['ยกเลิก','cancel','เมนู'].includes(value.toLowerCase()))return null;
+    const key=sourceKey(event.source),window=inputWindows.get(key);
+    if(window){
+      if(window.expires>Date.now()&&operations?.inputPromptKey?.(event.source)===window.promptKey)return {text:value,invocation:'active-input'};
+      inputWindows.delete(key);
+    }
     return null;
   }
   async function processEvent(event) {
@@ -110,8 +122,8 @@ export function createHandler(config, {reply, log = console.log, operations} = {
       return false;
     }
     if(!event.replyToken)return false;
-    // The ONLY code path for uncommanded text: deliberate, verified invocation.
-    // Ambient messages never enter operations, intent classification or state.
+    // Uncommanded text is accepted only in a verified active input window,
+    // or through an intentional self-mention/current prompt reply.
     let invocation=command?(isText?'command':'postback'):null;
     if(!command){
       const deliberate=deliberateInput(event);

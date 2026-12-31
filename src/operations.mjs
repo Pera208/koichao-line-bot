@@ -139,7 +139,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   }
   if(active.purpose==='mutation-edit')return mutation.handle({action:active.structured?'editform':'edit',input:active.ref},event);
   if(active.purpose==='mutation-edit-price')return mutation.handle({action:'editprice',input:active.token},event);
-  return msg('ดำเนินรายการเดิมต่อได้เลย • '+(active.ref??'')+'\nพิมพ์ #ส่งข้อความ ตามด้วยข้อมูล หรือเลือกยกเลิกร่าง',[postbackAction('ดูการจอง','bookingdetails',active.ref??''),postbackAction('ยกเลิกรายการ','cancel-workflow')]);
+  return msg('ดำเนินรายการเดิมต่อได้เลย • '+(active.ref??'')+'\nส่งข้อมูล หรือเลือกยกเลิกร่าง',[postbackAction('ดูการจอง','bookingdetails',active.ref??''),postbackAction('ยกเลิกรายการ','cancel-workflow')]);
  }
  function readRoute(command,event){
   foreground(event.source,'read');
@@ -190,7 +190,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    }
    eligible.sort((a,b)=>String(a.startDate??'9999').localeCompare(String(b.startDate??'9999')));
    state.setSession(id,{purpose:'draft-selection',nonce,kind,request,query,candidates:eligible.map(b=>b.id)});
-   if(!eligible.length)return msg('ไม่พบการจอง พิมพ์ #ส่งข้อความ ตามด้วยชื่อลูกค้าหรือกล้อง',[cancelButton()]);
+   if(!eligible.length)return msg('ไม่พบการจอง ส่งชื่อลูกค้าหรือกล้อง',[cancelButton()]);
    const offset=(page-1)*6;
    return bookingSelectorCard({title:'เลือกรายการที่ต้องการดำเนินการ',bookings:eligible,inventory,bookingRef,offset,limit:6,
     actionFor:b=>postbackAction('เลือกรายการ','draft-pick',nonce+'|'+bookingRef(b)),quick:[...(page>1?[postbackAction('ก่อนหน้า','draft-page',nonce+'|'+String(page-1))]:[]),...(offset+6<eligible.length?[postbackAction('ถัดไป','draft-page',nonce+'|'+String(page+1))]:[]),cancelButton()]});
@@ -237,7 +237,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    if(action==='resume-workflow'||action==='booking-resume')return resume(src,event);
    if(action==='resume-input'){
     const readSession=state.getSession(readScope(src));
-    if(!input.trim())return mode==='read'&&readSession?msg('พิมพ์ #ส่งข้อความ ตามด้วยข้อมูลที่ต้องการ',[postbackAction('กลับเมนู','menu')]):active?resume(src,event):msg('เลือกเมนูที่ต้องการก่อน',[postbackAction('กลับเมนู','menu')]);
+    if(!input.trim())return mode==='read'&&readSession?msg('ส่งข้อมูลที่ต้องการ',[postbackAction('กลับเมนู','menu')]):active?resume(src,event):msg('เลือกเมนูที่ต้องการก่อน',[postbackAction('กลับเมนู','menu')]);
     if(!active&&!readSession)return msg('ยังไม่มีรายการที่รอข้อมูล เลือกเมนูหรือใช้ #ถามร้าน ตามด้วยคำถาม',[postbackAction('กลับเมนู','menu')]);
     return handleIncoming({...event,activated:true,invocation:'explicit-input',message:{type:'text',text:input}});
    }
@@ -299,7 +299,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   }
  }
  // Internal text processing is gated independently of the LINE handler.
- // Only deliberate #ส่งข้อความ, verified current reply or self-mention arrives here.
+ // Only explicit submission, a scoped active input, verified reply or mention arrives here.
  async function handleIncomingCore(event){
   const src=event.source,text=event.message?.text;
   if(event.activated!==true||!authorized(src,config)||!config.notionReadEnabled||typeof text!=='string'||!text.trim()||text.trim().startsWith('#'))return null;
@@ -327,7 +327,10 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   const nav=peek(navScope(src));if(!nav)return null;
   const work=nav.foreground==='workflow'?peek(scope(src)):null;
   const selected=nav.foreground==='read'?peek(readScope(src)):isWorkflow(work)?work:null;
-  if(!selected||selected.processing||selected.loading||selected.purpose==='mutation-pending')return null;
+  if(!selected||selected.processing||selected.loading||selected.passive)return null;
+  const textRead=new Set(['availability-query','quote-query','business-query','revenue-query','calendar-search','stock-search','booking-selector']);
+  const textWorkflow=new Set(['booking-input','mutation-edit','mutation-payment','mutation-edit-price','draft-selection']);
+  if(nav.foreground==='read'?!textRead.has(selected.purpose):!(textWorkflow.has(selected.purpose)||(selected.purpose==='booking-draft'&&selected.explicitEdit)))return null;
   return createHash('sha256').update(JSON.stringify([nav,selected])).digest('hex');
  }
  async function handle(command,event){const response=await handleCore(command,event);return response?bindControls(response,event.source):response;}

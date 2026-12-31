@@ -694,7 +694,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const context=typed.context??{};
    if(!dataText(input)){
      wait(src,'quote-query',context);
-     return msg(context.cameraNames?.length?'พิมพ์ #ส่งข้อความ ตามด้วยจำนวนวันหรือช่วงเช่า '+context.cameraNames.join(' + '):'พิมพ์ #ส่งข้อความ ตามด้วยชื่อกล้องและจำนวนวันหรือช่วงเช่า เช่น Instax Mini 12 เช่า 5 วัน',[action('เลือกกล้อง','stock'),simple('ยกเลิกการค้นหา','#ยกเลิก')]);
+     return msg(context.cameraNames?.length?'ส่งจำนวนวันหรือช่วงเช่า '+context.cameraNames.join(' + '):'ส่งชื่อกล้องและจำนวนวันหรือช่วงเช่า เช่น Instax Mini 12 เช่า 5 วัน',[action('เลือกกล้อง','stock'),simple('ยกเลิกการค้นหา','#ยกเลิก')]);
    }
    const {p}=splitPage(input);
    const inventory=typed.inventory??typed.snapshot?.[0]??await store.listInventory();
@@ -703,7 +703,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      if(selected){
        const next={...context,cameraNames:[selected.name]};
        wait(src,'quote-query',next);
-       return msg('พิมพ์ #ส่งข้อความ ตามด้วยจำนวนวันหรือช่วงเช่า '+selected.name,[simple('ยกเลิกการค้นหา','#ยกเลิก')]);
+       return msg('ส่งจำนวนวันหรือช่วงเช่า '+selected.name,[simple('ยกเลิกการค้นหา','#ยกเลิก')]);
      }
    }
    let cams,result,start,end;
@@ -720,7 +720,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      if(natural.issues?.length||natural.action!=='quote'){
        const explicit=inventory.filter(c=>fold(input).includes(fold(c.name))&&fold(c.name));
        wait(src,'quote-query',{...context,...(explicit.length&&explicit.length<=5?{cameraNames:explicit.map(c=>c.name)}:{})});
-       return msg('พิมพ์ #ส่งข้อความ ตามด้วยข้อมูลอีกครั้ง · ยังไม่ชัดเจน: '+(natural.issues?.join(' · ')||'กรุณาระบุชื่อกล้องและจำนวนวัน/ช่วงวันที่'),[action('เลือกกล้อง','stock'),simple('ยกเลิกการค้นหา','#ยกเลิก')]);
+       return msg('ส่งข้อมูลอีกครั้ง · ยังไม่ชัดเจน: '+(natural.issues?.join(' · ')||'กรุณาระบุชื่อกล้องและจำนวนวัน/ช่วงวันที่'),[action('เลือกกล้อง','stock'),simple('ยกเลิกการค้นหา','#ยกเลิก')]);
      }
      return handleRead({...natural,fromModel:true,inventory,snapshot:typed.snapshot,returnTo:typed.returnTo},event);
    }
@@ -745,7 +745,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const shortcuts=[action('กล้องว่างพรุ่งนี้','businessquery','กล้องว่างพรุ่งนี้'),action('คิววันนี้','today'),action('ยอดรายได้เดือนนี้','revenue'),simple('ยกเลิกการค้นหา','#ยกเลิก')];
    if(!dataText(input)){
      wait(src,'business-query');
-     return msg('พิมพ์ #ส่งข้อความ ตามด้วยคำถาม เช่น พรุ่งนี้มีกล้องอะไรบ้าง หรือวันนี้ต้องส่งกล้องให้ใคร',shortcuts);
+     return msg('ส่งคำถาม เช่น พรุ่งนี้มีกล้องอะไรบ้าง หรือวันนี้ต้องส่งกล้องให้ใคร',shortcuts);
    }
    // A deliberately named calculation is an inventory-only task unless dates
    // require an availability check. The same local planner decides, not an
@@ -784,7 +784,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      }
      if(verb==='stock'){clear(src);return await stockFlow(input,event,command);}
      if(verb==='stock-filter')return stockFilter(input,src);
-     if(verb==='stock-search'){const f=decode(input,src,'stock');if(!f)fail('กรุณาเปิดคลังกล้องก่อน');wait(src,'stock-search',{filter:f});return msg('พิมพ์ #ส่งข้อความ ตามด้วยชื่อกล้องเพื่อค้นหาในตัวกรองเดิม',[filterAction('กลับคลังกล้อง','stock',f,src),simple('ยกเลิกการค้นหา','#ยกเลิก')]);}
+     if(verb==='stock-search'){const f=decode(input,src,'stock');if(!f)fail('กรุณาเปิดคลังกล้องก่อน');wait(src,'stock-search',{filter:f});return msg('ส่งชื่อกล้องเพื่อค้นหาในตัวกรองเดิม',[filterAction('กลับคลังกล้อง','stock',f,src),simple('ยกเลิกการค้นหา','#ยกเลิก')]);}
      if(verb==='inventorydetail'){clear(src);return await inventoryDetail(input,event);}
      if(verb==='available-filter')return availabilityFilter(input,src);
      if(verb==='available')return await showAvailability(input,event,command);
@@ -793,11 +793,11 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        if(!f){const values=dataText(input)?dataText(input).split('+').map(x=>x.trim()).filter(Boolean):[];const ids=values.length?findCameras(values,inv).map(c=>c.id):[];f=defaultAvailability(ids);}
        const cameras=f.cameraIds.length?stableCameraSet(f.cameraIds,inv).map(c=>c.name):[];
        wait(src,'availability-query',{filter:f,cameraNames:cameras,...(f.start?{startDate:f.start,endDate:f.end}:{})});
-       return msg(cameras.length?'พิมพ์ #ส่งข้อความ ตามด้วยช่วงวันที่ของ '+cameras.join(' + '):'พิมพ์ #ส่งข้อความ ตามด้วยชื่อกล้องหรือช่วงวันที่',availabilityNav(f,src));
+       return msg(cameras.length?'ส่งช่วงวันที่ของ '+cameras.join(' + '):'ส่งชื่อกล้องหรือช่วงวันที่',availabilityNav(f,src));
      }
      if(verb==='conflicts'){clear(src);return await conflicts(input,event);}
      if(verb==='available-ranges')return await availableRanges(input,event,command);
-     if(verb==='availabilityhelp'){const f=defaultAvailability();wait(src,'availability-query',{filter:f});return msg('พิมพ์ #ส่งข้อความ ตามด้วยช่วงวันที่หรือชื่อกล้อง เช่น Instax Mini 12 ว่าง 8–10 ม.ค. ไหม',availabilityNav(f,src));}
+     if(verb==='availabilityhelp'){const f=defaultAvailability();wait(src,'availability-query',{filter:f});return msg('ส่งช่วงวันที่หรือชื่อกล้อง เช่น Instax Mini 12 ว่าง 8–10 ม.ค. ไหม',availabilityNav(f,src));}
      if(verb==='pick-available-start'||verb==='pick-calendar-start'){
        const purpose=verb==='pick-available-start'?'picker-available':'picker-calendar',start=parseDay(input,today()),previous=get(src);
        let cameraNames=purpose==='picker-available'?(previous?.cameraNames??[]):[],filter;
@@ -833,11 +833,11 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
          ...(target==='select-payment'?['attention','outstanding','unknown','unpaid','partial','paid','exceptional','all'].map(payment=>filterAction(PAYMENT_LABELS[payment],target,edit({payment}),src)):[]),
          filterAction('กลับรายการเดิม',target,f,src)]);
      }
-     if(verb==='selector-search'){const f=decode(input,src,'calendar');if(!f||!['bookingdetails','select-pickup','select-return','select-payment','select-edit','select-cancel'].includes(f.panel))fail('กรุณาเปิดรายการก่อน');const selectorVerb=f.panel;delete f.panel;wait(src,'booking-selector',{verb:selectorVerb,filter:f});return msg('พิมพ์ #ส่งข้อความ ตามด้วยชื่อลูกค้าหรือชื่อกล้อง',[filterAction('กลับรายการเดิม',selectorVerb,f,src)]);}
+     if(verb==='selector-search'){const f=decode(input,src,'calendar');if(!f||!['bookingdetails','select-pickup','select-return','select-payment','select-edit','select-cancel'].includes(f.panel))fail('กรุณาเปิดรายการก่อน');const selectorVerb=f.panel;delete f.panel;wait(src,'booking-selector',{verb:selectorVerb,filter:f});return msg('ส่งชื่อลูกค้าหรือชื่อกล้อง',[filterAction('กลับรายการเดิม',selectorVerb,f,src)]);}
      if(verb==='calendar-search'){
        const f=decode(input,src,'calendar');if(!f)fail('กรุณาเปิดตารางเช่าก่อน');
        wait(src,'calendar-search',{filter:f});
-       return msg('พิมพ์ #ส่งข้อความ ตามด้วยชื่อกล้อง ชื่อลูกค้า หรือรหัสการจอง เพื่อค้นหาในตัวกรองเดิม',[filterAction('กลับตารางเช่า','calendar',f,src),simple('ยกเลิกการค้นหา','#ยกเลิก')]);
+       return msg('ส่งชื่อกล้อง ชื่อลูกค้า หรือรหัสการจอง เพื่อค้นหาในตัวกรองเดิม',[filterAction('กลับตารางเช่า','calendar',f,src),simple('ยกเลิกการค้นหา','#ยกเลิก')]);
      }
      if(verb==='calendar'||verb==='allbookings'){
        clear(src);const [inventory,bookings]=command.snapshot??await reads();return buildSchedule({inventory,bookings,input,verb,typed:command,src});
@@ -856,7 +856,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        return await quoteFlow('',event,{context:{cameraNames:cams.map(c=>c.name)}});
      }
      if(verb==='finance'){clear(src);const p={kind:'calendar',cameraIds:[],status:'all',payment:'all',start:null,end:null,rangeMode:'all',sort:'asc',page:1};return financeMenuCard({actions:[filterAction('ยอดค้างที่ทราบ','select-payment',{...p,payment:'outstanding'},src),filterAction('ตรวจยอดไม่ทราบ','select-payment',{...p,payment:'unknown'},src),filterAction('บันทึก/แก้ยอดชำระ','select-payment',p,src),action('สรุปรายได้','revenue')]});}
-     if(verb==='revenue-context'){wait(src,'revenue-query');return msg('พิมพ์ #ส่งข้อความ ตามด้วยเดือนที่ต้องการ เช่น มกราคม 2570 หรือ 2027-01',[action('เดือนนี้','revenue'),action('ทั้งหมด','revenue','all'),simple('ยกเลิกการค้นหา','#ยกเลิก')]);}
+     if(verb==='revenue-context'){wait(src,'revenue-query');return msg('ส่งเดือนที่ต้องการ เช่น มกราคม 2570 หรือ 2027-01',[action('เดือนนี้','revenue'),action('ทั้งหมด','revenue','all'),simple('ยกเลิกการค้นหา','#ยกเลิก')]);}
      if(verb==='revenue'){
        clear(src);const current=today().slice(0,7),requested=dataText(input)||current,month=['ทั้งหมด','all'].includes(requested)?'all':requested;
        if(month!=='all'&&!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month))fail('กรุณาระบุเดือน เช่น 2027-01');
@@ -891,7 +891,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      const [inventory,bookings]=await reads();
 
      const planned=await planNaturalBusinessQuery(input,{inventory,bookings,now:now(),model:intakeModel,defaultIntent:'available',context:session});
-     if(planned.issues?.length||!['available','available-ranges'].includes(planned.action))return msg('ยังอ่านช่วงวันหรือชื่อกล้องไม่ชัดเจน พิมพ์ #ส่งข้อความ ตามด้วยข้อมูลอีกครั้ง',availabilityNav(session.filter??defaultAvailability(session.cameraNames?.length?findCameras(session.cameraNames,inventory).map(c=>c.id):[]),src));
+     if(planned.issues?.length||!['available','available-ranges'].includes(planned.action))return msg('ยังอ่านช่วงวันหรือชื่อกล้องไม่ชัดเจน ส่งข้อมูลอีกครั้ง',availabilityNav(session.filter??defaultAvailability(session.cameraNames?.length?findCameras(session.cameraNames,inventory).map(c=>c.id):[]),src));
      if(planned.action==='available'&&session.filter){
        const {p}=splitPage(planned.input),range=rangeParts(p,today()),names=planned.cameraNames??(p[2]?p[2].split('+').map(v=>v.trim()).filter(Boolean):session.cameraNames??[]);
        const ids=names.length?findCameras(names,inventory).map(c=>c.id):[];
@@ -912,7 +912,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      const [inventory,bookings]=await reads();
      const plan=await planNaturalBusinessQuery(input,{inventory,bookings,now:now(),model:intakeModel,defaultIntent:'revenue'});
      if(plan.action==='revenue')return handleRead({...plan,fromModel:true,snapshot:[inventory,bookings]},event);
-     return msg('พิมพ์ #ส่งข้อความ ตามด้วยเดือนและปี เช่น 2027-01 หรือ มกราคม 2570',[action('เลือกเดือน','revenue-context')]);
+     return msg('ส่งเดือนและปี เช่น 2027-01 หรือ มกราคม 2570',[action('เลือกเดือน','revenue-context')]);
    }
    if(session.purpose==='booking-selector'){if(input.length>120||/^(?:ok|โอเค|ครับ|ค่ะ|จ้า|ขอบคุณ|ได้)$/i.test(input))return null;return selector(session.verb,session.filter?encode({...session.filter,query:input,customer:undefined,page:1},src):input,event);}
    return null;

@@ -208,7 +208,7 @@ test('combined home and scoped dashboard agree on late pickup and overdue return
 test('home read failure is explicit, no fake zero metrics, navigation remains available',async()=>{
  const state=createStaffState(),flow=createReadWorkflows({reads:async()=>{throw Error('offline')},store:{},state,scope,now});
  const m=await flow.home({source:src});
- assert.equal(metricValue(m,'เกินกำหนด'),undefined);assert(json(m).includes('โหลดสรุปงานไม่สำเร็จ'));assert(findActions(m,'book').length);
+ assert.equal(metricValue(m,'เกินกำหนด'),undefined);assert(json(m).includes('โหลดสรุปงานไม่สำเร็จ'));assert(json(m).includes('#จองกล้อง'));
 });
 test('home next task uses real pending pickup or renting return; historical rows excluded',async()=>{
  const h=harness(undefined,{bookings:[fixtureBookings[4],fixtureBookings[5],fixtureBookings[3]]});

@@ -26,7 +26,7 @@ test('staff DMs require explicit opt-in and existing staff membership',()=>{
   assert.equal(readConfig({}).allowStaffDm,false);
 });
 function allActions(node,out=[]){
- if(node&&typeof node==='object'){if(node.type==='postback')out.push(new URLSearchParams(node.data).get('action'));for(const v of Object.values(node))allActions(v,out);}return out;
+ if(node&&typeof node==='object'){if(node.type==='postback')out.push(new URLSearchParams(node.data).get('action'));if(node.type==='message'&&matchCommand(node.text))out.push(matchCommand(node.text).action);for(const v of Object.values(node))allActions(v,out);}return out;
 }
 test('menu has six primary persistent routes plus secondary actions, and ignores ordinary chat',()=>{
  const m=menu();assert.equal(m.type,'flex');
@@ -111,7 +111,7 @@ test('concurrent webhooks serialize only the same staff member and chat',async()
  gate.resolve();await Promise.all([first,next]);assert.deepEqual(seen.at(-1),['test-staff','book']);
 });
 
-test('only verified self mention or latest own TEXT prompt activate; other quotes, bare text and unknown postbacks never enter operations',async()=>{
+test('plain input only during a current scoped prompt; other quotes and unknown actions never enter operations',async()=>{
  const events=[],replies=[],cmds=[];let promptKey='step-1';const h=createHandler({...config,allowGroupMembers:true},{reply:async(_,messages)=>{replies.push(messages[0]);return {sentMessages:[{id:'bot-message-'+replies.length}]};},operations:{
    isRecognizedAction:a=>['book','menu'].includes(a),
    inputPromptKey:()=>promptKey,
@@ -125,12 +125,12 @@ test('only verified self mention or latest own TEXT prompt activate; other quote
  // response, unrelated human message and bare text do not invoke operations.
  await h({...event('old'),message:{type:'text',text:'old',quotedMessageId:'bot-message-1'}});
  await h({...event('other',{...source,userId:'other'}),message:{type:'text',text:'other',quotedMessageId:'bot-message-2'}});
- await h(event('คำนวณราคา Canon FTb 3 วัน'));await h(event('ยกเลิก'));await h(event('ค่อยเช่า unknown'));
- await h({type:'postback',source,replyToken:'fake',postback:{data:'action=admin'}});assert.equal(events.length,1);assert.equal(cmds.length,1);
+ await h(event('คำนวณราคา Canon FTb 3 วัน'));assert.equal(events.at(-1).invocation,'active-input');await h(event('ยกเลิก'));await h(event('ค่อยเช่า unknown'));
+ await h({type:'postback',source,replyToken:'fake',postback:{data:'action=admin'}});assert.equal(events.length,2);assert.equal(cmds.length,1);
  promptKey='step-2';
- await h({...event('expired'),message:{type:'text',text:'expired',quotedMessageId:'bot-message-2'}});assert.equal(events.length,1);
+ await h({...event('expired'),message:{type:'text',text:'expired',quotedMessageId:'bot-message-2'}});assert.equal(events.length,2);
  await h({...event('@Bot กล้องว่างพรุ่งนี้'),message:{type:'text',text:'@Bot กล้องว่างพรุ่งนี้',mention:{mentionees:[{type:'user',isSelf:true,index:0,length:4}]}}});
  assert.equal(events.at(-1).message.text,'กล้องว่างพรุ่งนี้');assert.equal(events.at(-1).invocation,'mention');
  await h({...event('กล้องว่างพรุ่งนี้'),message:{type:'text',text:'กล้องว่างพรุ่งนี้',mention:{mentionees:[{type:'user',isSelf:false,index:0,length:4}]}}});
- assert.equal(events.length,2);
+ assert.equal(events.length,3);
 });

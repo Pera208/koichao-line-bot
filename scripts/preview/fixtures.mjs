@@ -1,5 +1,5 @@
 // Development-only fixtures; no env files, external clients, or production IDs.
-import {createHandler} from '../../src/bot.mjs';
+import {createHandler,matchCommand} from '../../src/bot.mjs';
 import {createOperations} from '../../src/operations.mjs';
 import {createStaffState} from '../../src/staff-state.mjs';
 const clone=structuredClone;
@@ -59,7 +59,7 @@ export function actionsOf(value){
  const out=[];function visit(n){if(!n||typeof n!=='object')return;if(n.action&&typeof n.action.type==='string')out.push(n.action);for(const [k,v] of Object.entries(n)){if(k==='action')continue;if(Array.isArray(v))v.forEach(visit);else if(typeof v==='object')visit(v);}}visit(value);return out;
 }
 export function findAction(message,intent,label){
- const found=actionsOf(message).find(a=>(!intent||new URLSearchParams(a.data??'').get('action')===intent)&&(!label||a.label.includes(label)));
+ const found=actionsOf(message).find(a=>(!intent||(a.type==='message'?matchCommand(a.text)?.action:new URLSearchParams(a.data??'').get('action'))===intent)&&(!label||a.label.includes(label)));
  if(!found)throw Error('Action not found: '+intent+' '+label+' / '+actionsOf(message).map(a=>a.label+':'+a.data).join(', '));
  return found;
 }

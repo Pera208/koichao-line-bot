@@ -282,7 +282,7 @@ test('booking menu requires the next explicitly submitted message from the same 
  assert.equal(await h.send(raw,staff),null);
  assert.equal(await h.send(raw,{...group,userId:'other-staff'}),null);
  assert.equal(await h.send('#ทดสอบ',group),null);assert.equal(calls,0);
- assert.equal(await h.send(raw,group),null);const draft=await h.send('#ส่งข้อความ '+raw,group);assert(token(draft));assert.equal(calls,0);assert.equal(h.writes.length,0);
+ const draft=await h.send(raw,group);assert(token(draft));assert.equal(calls,0);assert.equal(h.writes.length,0);
  await h.send(token(draft),group);assert.equal(h.writes.length,1);assert.equal(await h.send(raw,group),null);assert.equal(calls,0);
 });
 test('menu and read navigation suspend input; explicit cancellation and expiry remove it',async()=>{
@@ -385,8 +385,8 @@ test('group draft survives menu/availability interruption and ordinary chatter, 
  const h=harness();
  await h.send('#จองกล้อง',group);
  const partial=await h.send('#ส่งข้อความ ลูกค้า: Draft A\nกล้อง: DemoCam\nวันรับ: 5/1/2570\nวันคืน: 7/1/2570\nวิธีรับ: นัดรับ',group);
- assert(!hasConfirm(partial));assert(json(partial).includes('Draft A'));assert.equal(await h.send('กินข้าวยัง',group),null);
- const main=await h.send('ค่อยเช่า',group);assert(actionsIn(main).some(a=>a.action==='booking-resume'));
+ assert(!hasConfirm(partial));assert(json(partial).includes('Draft A'));
+ const main=await h.send('ค่อยเช่า',group);assert.equal(await h.send('กินข้าวยัง',group),null);assert(actionsIn(main).some(a=>a.action==='booking-resume'));
  await h.send('#เช็กกล้องว่าง 2027-01-05 | 2027-01-07',group);
  const resume=await h.send('#ทำร่างต่อ',group);assert(json(resume).includes('Draft A'));
  const option=actionsIn(resume).find(a=>a.action==='booking-choice'&&a.input.includes('|returnMethod|0'));assert(option);
@@ -403,8 +403,7 @@ test('two staff group drafts do not capture other staff text or overlap the same
  const h=harness();const a=group,b={...group,userId:'other-staff'};
  await Promise.all([h.send('#จองกล้อง',a),h.send('#จองกล้อง',b)]);
  const m1=await h.send('#ส่งข้อความ '+form.slice(form.indexOf('\n')+1).replace('Fictional Person','Staff A customer'),a);
- assert.equal(await h.send('เดี๋ยวเจอกัน',b),null);
- const m2=await h.send('#ส่งข้อความ '+form.slice(form.indexOf('\n')+1).replace('Fictional Person','Staff B customer'),b);
+ const m2=await h.send(form.slice(form.indexOf('\n')+1).replace('Fictional Person','Staff B customer'),b);
  assert(hasConfirm(m1));assert(hasConfirm(m2));assert(json(m1).includes('Staff A customer'));assert(json(m2).includes('Staff B customer'));
  await Promise.all([h.send(token(m1),a),h.send(token(m2),b)]);assert.equal(h.writes.length,1);
 });
@@ -430,32 +429,29 @@ test('a new full form cannot silently overwrite an existing confirmation-ready d
  await h.send(token(replacement),group);assert.equal(h.bookings[0].customer,'Another Customer');
 });
 
-test('activation invariant: ambient text never touches state, Notion, model, replies or writes in each active DM/group workflow',async()=>{
+test('plain input works only while own active text step is open, never while idle/reviewing/paused',async()=>{
  const chatter=['พรุ่งนี้มีนัด 3 โมง','Canon FTb ว่าง 8 ม.ค. ไหม','ลูกค้า: Fake Name\nกล้อง: DemoCam','100','ยกเลิก','เมนู','คืนเอง','ชื่อสมมติ','#แชททั่วไป','ค่อยเช่า hello'];
  for(const src of [staff,group]){
   const h=harness({},undefined,async()=>{throw Error('AI should not be used');});
   const check=async()=>{const before=h.counters();for(const value of chatter)assert.equal(await h.send(value,src),null,value);assert.deepEqual(h.counters(),before);};
   await check();
-  await h.send('#เช็กกล้องว่าง',src);await check();
+  await h.send('#เช็กกล้องว่าง',src); // result may be a read-only list; choose an actual input step.
   let a=await h.send('#ส่งข้อความ พรุ่งนี้',src);assert(a);
-  await h.send('#คำนวณราคา',src);await check();
-  a=await h.send('#ส่งข้อความ DemoCam 3 วัน',src);assert(json(a).includes('฿300'));
-  await h.send('#จองกล้อง',src);await check();
-  a=await h.send('#ส่งข้อความ ลูกค้า: Fixture customer',src);assert(a);
+  await h.send('#คำนวณราคา',src);
+  a=await h.send('DemoCam 3 วัน',src);assert(json(a).includes('฿300'));await check();
+  await h.send('#จองกล้อง',src);
+  a=await h.send('ลูกค้า: Fixture customer',src);assert(a);assert.equal(h.writes.length,0);
   await h.send('#เช็กกล้องว่าง 5-7 ม.ค. 2570',src);await check();
-  // Read cancellation cannot discard the paused draft.
   await h.send('#ยกเลิก',src);
   a=await h.send('#ทำร่างต่อ',src);assert(json(a).includes('Fixture customer'));
-  await h.send('#ยกเลิกร่าง',src);
-  a=await h.send(form,src);await h.send(token(a),src);const ref=h.bookings[0].ref;
-  await h.tap('payment',ref,src);await check();
-  await h.send('#ยกเลิกร่าง',src);
-  await h.tap('edit',ref,src);await check();
-  await h.send('#ยกเลิกร่าง',src);
-  await h.send('#ชำระเงิน',src);await check();
+  await h.send('#ยกเลิกร่าง',src);await check();
+  a=await h.send(form,src);assert(hasConfirm(a));await check();
+  await h.send(token(a),src);const ref=h.bookings[0].ref;await check();
   await h.tap('payment',ref,src);
-  const partial=await h.send('#ส่งข้อความ ยอดชำระสะสม 100 บาท',src);assert(hasConfirm(partial));await check();
+  const partial=await h.send('ยอดชำระสะสม 100 บาท',src);assert(hasConfirm(partial));await check();
   await h.send(token(partial),src);assert.equal(h.bookings[0].amountPaid,100);assert.equal(h.modelCalls(),0);
+  await h.send('#จองกล้อง',src);h.advance(15*60*1000+1);const stale=h.counters();
+  assert.equal(await h.send('ลูกค้า: Expired',src),null);assert.equal(h.reads(),stale.reads);assert.equal(h.writes.length,stale.writes);
  }
 });
 test('verified input quote works only on current own text prompt and expired quote is ignored',async()=>{
