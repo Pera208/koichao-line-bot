@@ -17,9 +17,9 @@ export function verifySignature(raw, signature, secret) {
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 export function authorized(source, config) {
-  return source?.type === 'group' && Boolean(config.groupId) &&
-    source.groupId === config.groupId && Boolean(source.userId) &&
-    config.staffIds.includes(source.userId);
+  if (!source?.userId || !config.staffIds.includes(source.userId)) return false;
+  if (source.type === 'user') return config.allowStaffDm === true;
+  return source.type === 'group' && Boolean(config.groupId) && source.groupId === config.groupId;
 }
 export function matchCommand(input) {
   if (typeof input !== 'string') return null;
