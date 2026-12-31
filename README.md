@@ -21,14 +21,14 @@ Manage a camera rental business without leaving the LINE conversation.
 
 Koichao is an **internal, staff-only LINE bot** for a camera rental business. It brings booking, stock, scheduling and other operations into the conversation the team already uses.
 
-Start with `ค่อยเช่า` and tap a quick reply. Every button sends a short hashtag command, so the same workflow works from mobile or desktop.
+Start with `ค่อยเช่า` and tap a quick reply. Every button has a neutral monochrome PNG icon and sends a short hashtag command, so the same workflow works from mobile or desktop.
 
 > **Current release: v0.2 preview.** The bot is deployed and its webhook and offline booking preview are tested. Booking drafts are fictional only. Inventory, availability, pricing, payment handling and Notion integration are planned, not live. Google AI Studio model authentication succeeded, but live generation still needs verification after a 503 response.
 
 | Area | Status |
 | :--- | :--- |
 | LINE webhook, signature verification and staff access | 🟢 Implemented |
-| Compact navigation and message-action quick replies | 🟢 Implemented |
+| Compact navigation, monochrome icons and message-action quick replies | 🟢 Implemented |
 | Five-field booking preview and deterministic validation | 🟢 Implemented |
 | Local form parser and offline preview | 🟢 Implemented |
 | Live Gemma inference on unstructured Thai messages | 🟡 Awaiting verification |
@@ -132,9 +132,13 @@ koichao-line-bot/
 │   ├── server.mjs          # HTTP server, config and signed webhook
 │   ├── bot.mjs             # Staff access, routing, menus and Flex previews
 │   └── extraction.mjs      # Model extraction, normalization, local fallback
+├── assets/icons/           # Original monochrome Quick Reply PNGs
+├── scripts/
+│   └── generate-icons.py   # Optional design-time Pillow generator
 ├── test/
 │   ├── bot.test.mjs        # Routing, authorization and HTTP tests
-│   └── extraction.test.mjs # Booking parsing and preview tests
+│   ├── extraction.test.mjs # Booking parsing and preview tests
+│   └── icons.test.mjs      # Icon asset and menu checks
 ├── .env.example            # Configuration template (no secrets)
 ├── package.json
 └── README.md
@@ -220,7 +224,7 @@ Preserve `.env`, the service configuration and existing reverse proxy routes. Do
 npm test
 ```
 
-The current suite contains **19 passing tests**, covering the signed webhook, staff-only authorization, command navigation, Thai date/method validation, simulated model failures, privacy guards and a draft through the HTTP entry point. Tests use mock credentials and fictional messages, not real LINE, Notion or customer records.
+The current suite contains **21 passing tests**, covering the signed webhook, staff-only authorization, command navigation, Thai date/method validation, simulated model failures, privacy guards, icon assets and a draft through the HTTP entry point. Tests use mock credentials and fictional messages, not real LINE, Notion or customer records.
 
 ## Security and privacy
 

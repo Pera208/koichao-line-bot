@@ -4,10 +4,10 @@ export { extractBooking, validateExtraction };
 
 export const WAKE = 'ค่อยเช่า';
 export const COMMANDS = [
-  ['book', 'จองกล้อง', '📝'], ['available', 'เช็กกล้องว่าง', '🔍'], ['calendar', 'ตารางเช่า', '📅'],
-  ['quote', 'คำนวณราคา', '🧮'], ['pickup', 'รับกล้อง', '📦'], ['return', 'คืนกล้อง', '↩️'],
-  ['edit', 'แก้ไขการจอง', '✏️'], ['payment', 'ชำระเงิน', '💳'], ['today', 'สรุปวันนี้', '📋'],
-  ['revenue', 'สรุปรายได้', '📈'], ['stock', 'สต็อกกล้อง', '📷'], ['help', 'ช่วยเหลือ', '❔']
+  ['book', 'จองกล้อง'], ['available', 'เช็กกล้องว่าง'], ['calendar', 'ตารางเช่า'],
+  ['quote', 'คำนวณราคา'], ['pickup', 'รับกล้อง'], ['return', 'คืนกล้อง'],
+  ['edit', 'แก้ไขการจอง'], ['payment', 'ชำระเงิน'], ['today', 'สรุปวันนี้'],
+  ['revenue', 'สรุปรายได้'], ['stock', 'สต็อกกล้อง'], ['help', 'ช่วยเหลือ']
 ];
 const fixtures = {
   fixture: 'กล้อง: DemoCam\nเริ่มเช่า: 5 มกราคม 2570\nคืนกล้อง: 7 มกราคม 2570\nวิธีรับ: นัดรับ\nวิธีคืน: ส่งพัสดุ',
@@ -18,9 +18,12 @@ const fixtures = {
 const text = (value) => ({ type: 'text', text: value });
 const hashtag = (action) => '#' + (COMMANDS.find(([key])=>key===action)?.[1] ??
   ({menu:'เมนู',fixture:'ทดสอบ',shorthand:'ทดสอบสั้น',incomplete:'ทดสอบขาดข้อมูล',chat:'ทดสอบแชท',offline:'ทดสอบออฟไลน์'})[action] ?? action);
-const button = (label, action, icon='') => ({
-  type: 'action',
-  action: { type: 'message', label: icon ? icon + ' ' + label : label, text: hashtag(action) }
+// Public PNG assets are pinned to an immutable Git commit for stable LINE caching.
+const iconBase = 'https://raw.githubusercontent.com/Pera208/koichao-line-bot/f1e60640da32f2d47b16f70be61f87c81ee34e89/assets/icons/';
+const iconFor = action => ({fixture:'today',shorthand:'calendar'})[action] ?? action;
+const button = (label, action) => ({
+  type: 'action', imageUrl: iconBase + iconFor(action) + '.png',
+  action: { type: 'message', label, text: hashtag(action) }
 });
 export function verifySignature(raw, signature, secret) {
   if (typeof signature !== 'string' || !secret) return false;
@@ -57,15 +60,15 @@ export function matchCommand(input) {
 }
 export function menu() {
   return {
-    ...text('ค่อยเช่า 📷 เลือกเมนูได้เลย'),
-    quickReply: { items: COMMANDS.map(([action,label,icon]) => button(label, action, icon)) }
+    ...text('ค่อยเช่า เลือกเมนูได้เลย'),
+    quickReply: { items: COMMANDS.map(([action,label]) => button(label, action)) }
   };
 }
 function help() {
   return {
-    ...text('คำสั่งค่อยเช่า 📷\n'+COMMANDS.map(([,label])=>'#'+label).join('\n')+
+    ...text('คำสั่งค่อยเช่า\n'+COMMANDS.map(([,label])=>'#'+label).join('\n')+
       '\n\nพิมพ์ #เมนู เพื่อเปิดเมนูอีกครั้ง\nโหมดทดสอบ: จองกล้องและช่วยเหลือพร้อมใช้งาน เมนูอื่นอยู่ระหว่างพัฒนา'),
-    quickReply:{items:[button('กลับเมนู','menu','🏠')]}
+    quickReply:{items:[button('กลับเมนู','menu')]}
   };
 }
 function preview(booking) {
@@ -100,7 +103,7 @@ export function createHandler(config, {reply, extract = extractBooking, log = co
       case 'book':
         response = {...text('ทดลองสร้างร่างการจองด้วยข้อมูลจำลองเท่านั้น ไม่มีการบันทึก Notion.' +
           (config.redactedTest ? '\nพิมพ์ #จอง ตามด้วยข้อความจำลอง/ที่ลบข้อมูลส่วนบุคคลแล้ว' : '')),
-          quickReply:{items:[button('ทดสอบแบบฟอร์ม','fixture','📝'),button('ทดสอบวันที่ย่อ','shorthand','📅'),button('ข้อมูลไม่ครบ','incomplete','⚠️'),button('ทดสอบแชท','chat','💬'),button('อ่านแบบออฟไลน์','offline','🧪'),button('กลับเมนู','menu','🏠')]}};
+          quickReply:{items:[button('ทดสอบแบบฟอร์ม','fixture'),button('ทดสอบวันที่ย่อ','shorthand'),button('ข้อมูลไม่ครบ','incomplete'),button('ทดสอบแชท','chat'),button('อ่านแบบออฟไลน์','offline'),button('กลับเมนู','menu')]}};
         break;
       case 'input':
         if (!config.redactedTest || !command.input || command.input.length>2000) {
@@ -121,7 +124,7 @@ export function createHandler(config, {reply, extract = extractBooking, log = co
       case 'incomplete':
       case 'chat':
         try { response = preview(await extract(fixtures[command.action],config)); }
-        catch { response = {...text('AI ยังไม่พร้อมหรืออ่านข้อมูลไม่สำเร็จ ลองแบบฟอร์มหรือทดสอบออฟไลน์'),quickReply:{items:[button('อ่านแบบออฟไลน์','offline','🧪'),button('กลับเมนู','menu','🏠')]}}; }
+        catch { response = {...text('AI ยังไม่พร้อมหรืออ่านข้อมูลไม่สำเร็จ ลองแบบฟอร์มหรือทดสอบออฟไลน์'),quickReply:{items:[button('อ่านแบบออฟไลน์','offline'),button('กลับเมนู','menu')]}}; }
         break;
       default:
         response = COMMANDS.some(([action])=>action===command.action)
