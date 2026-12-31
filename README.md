@@ -9,7 +9,7 @@ Manage camera rentals without leaving the LINE conversation.
 ![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![LINE Messaging API](https://img.shields.io/badge/LINE-Messaging%20API-06C755?logo=line&logoColor=white)
 ![Notion](https://img.shields.io/badge/Notion-data%20store-000000?logo=notion&logoColor=white)
-![Status](https://img.shields.io/badge/status-v0.7.0%20production-blue)
+![Status](https://img.shields.io/badge/status-v0.8.0%20production-blue)
 
 [Overview](#overview) · [Staff guide](#staff-guide) · [Architecture](#architecture) · [Setup](#setup) · [Safety](#security-and-privacy)
 
@@ -19,31 +19,31 @@ Manage camera rentals without leaving the LINE conversation.
 
 ## Overview
 
-Koichao is a **staff-only LINE bot** for an operational camera rental business. Notion remains the source of truth; LINE is the front end. Send **ค่อยเช่า** to open the operational menu. Important record actions use persistent Flex buttons; typed hashtags remain optional shortcuts.
+Koichao is a **staff-only LINE bot** for an operational camera rental business. Notion remains the source of truth; LINE is the front end. Send **ค่อยเช่า** for the six-section Flex menu: booking, availability, daily operations, schedule, inventory, and finance. Essential actions use persistent Flex buttons; quick replies are contextual and typed hashtags remain optional shortcuts.
 
 | Feature | What staff can do |
 | :--- | :--- |
-| วันนี้ | Upcoming handovers, returns, overdue rentals and payment attention |
+| งานวันนี้ | Compact priority dashboard: today’s handovers/returns, overdue equipment, exceptions and upcoming tasks |
 | จองกล้อง | Paste natural booking text; answer only missing fields; revise a draft; confirm |
 | เช็กกล้องว่าง | Natural date/model queries, shortcuts, date picker, conflict details and alternative dates |
-| ตารางเช่า | Date- and status-based schedule, customer/camera lookup, booking selection |
-| สต็อกกล้อง | Compact physical inventory, status/condition filters and camera actions |
+| ตารางเช่า | Composable camera, date, status, payment, search, sort and pagination filters; explicit reset |
+| คลังกล้อง | Physical status vs availability on a selected date, camera schedule, next booking and operational actions |
 | คำนวณราคา | Natural shared-duration or date-range quotes and contextual booking |
-| รับกล้อง / คืนกล้อง | Select applicable rentals, review eligibility, confirm handover/return |
+| ส่งมอบกล้อง / รับคืนกล้อง | Select applicable rentals, review eligibility, confirm handover/return |
 | แก้ไขการจอง | From a selected booking, describe a change; review differences and price impact |
-| ชำระเงิน | Select booking; explicitly record additional, cumulative or full payment |
+| การเงิน | Record verified payment, inspect known/unknown/partial/paid/exceptional balances and revenue |
 | สรุปรายได้ | Agreed/estimated booking value, recorded payments, known balance and unknowns |
 | ถามร้าน | Natural questions with actual Notion data; explicit mutation requests open reviewed drafts |
 | ช่วยเหลือ | Quick usage guidance |
 
-> Production has no demo commands. Reads and staff-confirmed writes are independently gated. Paid Gemini Flash-Lite interprets original staff text; calculations and writes remain deterministic.
+> Production has no demo commands. Reads and staff-confirmed writes are independently gated. Paid Gemini Flash-Lite interprets original free-form staff text. Deterministically understood queries, button actions, context choices, calculations and writes do not need an LLM call.
 
 ## Staff guide
 
 ### Create and revise a booking
 
 1. Tap **จองกล้อง** and paste the customer's message directly (or choose **แบบฟอร์มจอง**).
-2. If information is missing, send only the requested field. The bot retains the extracted data.
+2. If information is missing, use the choices relevant to that field, or send only the requested information. The draft retains extracted fields and flags optional metadata. In the group, tag the bot, reply to a bot text prompt, or use `#ส่งข้อความ <answer>` for ambiguous bare text. Ordinary chatter is ignored.
 3. On the review card, confirm or send a simple correction, such as เปลี่ยนวันคืนเป็น 10 ม.ค. A corrected draft replaces the old confirmation; nothing is written until confirmation.
 4. The success card opens the booking, payment workflow or Notion record.
 
@@ -56,8 +56,8 @@ Thai date ranges, Thai/Arabic digits, Buddhist years, and relative dates use Asi
 ### Check stock, availability and prices
 
 - Stock means current physical readiness; date-specific availability is a separate check.
-- From a camera detail, choose date availability, pricing or booking. Availability highlights conflicts first and allows inspecting the conflicting booking.
-- Tap **คำนวณราคา**, then send Instax Mini 12 เช่า 5 วันเท่าไหร่ or a date range. A quote can carry model(s), dates/duration and estimated price into a new booking. The agreed price remains a separate explicit field.
+- From a camera detail, choose date availability, camera-specific schedule, pricing or booking. Changing a schedule filter does not clear the selected camera, period, status or other active filters. Availability highlights conflicts first and allows inspecting the conflicting booking.
+- Tap **คำนวณราคา**, then send Instax Mini 12 เช่า 5 วันเท่าไหร่ or a date range. A quote can carry model(s), dates/duration and estimated price into a new booking. A quote from a verified free slot prioritizes creating a booking; a conflict prioritizes alternative dates. The agreed price remains a separate explicit field.
 - Availability does not reserve a camera; the bot rechecks conflicts and current rates before a confirmed write.
 
 ### Manage a booking
@@ -65,17 +65,17 @@ Thai date ranges, Thai/Arabic digits, Buddhist years, and relative dates use Asi
 Select a row in the schedule, dashboard or action-specific selector. Persistent buttons carry the selected record; no ID copying required.
 
 - **แก้ไขการจอง**: describe a change or choose the structured form. Single-field changes preserve the rest of the booking. The review shows before/after differences, updated estimate and unchanged agreed price unless you explicitly adjust it.
-- **รับกล้อง / คืนกล้อง**: select an eligible record, review the status transition, confirm. Early pickup and invalid status are rejected before draft confirmation as well as before writing.
-- **ชำระเงิน**: say รับเงินเพิ่ม 200 บาท, ยอดชำระสะสม 500 บาท or ชำระครบแล้ว. A bare number asks whether it is an additional or cumulative amount. When prior payment is unknown, choose a checked cumulative amount rather than assuming zero.
+- **ส่งมอบกล้อง / รับคืนกล้อง**: select an eligible record, review the status transition, confirm. Early pickup and invalid status are rejected before draft confirmation as well as before writing.
+- **ชำระเงิน**: say รับเงินเพิ่ม 200 บาท, ยอดชำระสะสม 500 บาท or ชำระครบแล้ว. A bare number asks whether it is an additional or cumulative amount. When prior payment is unknown, choose a checked cumulative amount rather than assuming zero. New bookings start with an unknown recorded amount/status; explicit zero, partial, paid and exceptional/inconsistent states are rendered from actual data.
 - **สรุปรายได้**: estimates/agreed values, recorded payments and outstanding balances are distinct. Report groups payments by booking start month, not cash transaction month.
 
 ถามร้าน accepts explicit mutation requests too. If the target is ambiguous, select the booking before reviewing the proposed change; questions themselves never write.
 
-Contexts expire after 15 minutes and are scoped to the initiating staff member and chat. Use ยกเลิก or ค่อยเช่า to stop waiting. Other staff messages cannot complete another person's draft.
+Contexts expire after 15 minutes and are scoped to the initiating staff member and chat. Read-navigation context is stored separately from active drafts and mutation confirmations. Opening the menu or checking availability suspends the draft without discarding it; use the resume button to continue, or explicitly cancel before replacing it. Other staff messages cannot complete another person's draft. Direct private operational questions work without entering ถามร้าน; in groups use an explicit command, self-mention, verified quote to your bot response, or clearly relevant active workflow input.
 
 ### Optional command shortcuts
 
-`#จองกล้อง`, `#สร้างการจอง` followed by text, `#เช็กกล้องว่าง`, `#ตารางเช่า`, `#สต็อกกล้อง`, `#คำนวณราคา`, `#รับกล้อง`, `#คืนกล้อง`, `#แก้ไขการจอง`, `#แก้คิว`, `#ชำระเงิน`, `#สรุปรายได้`, `#ถามร้าน`, `#วันนี้` and `#เมนู`. Legacy booking references remain valid; new references are shorter and checked for collisions.
+`#จองกล้อง`, `#สร้างการจอง` followed by text, `#เช็กกล้องว่าง`, `#ตารางเช่า`, `#สต็อกกล้อง`, `#คำนวณราคา`, `#ส่งมอบกล้อง`, `#รับคืนกล้อง` (old `#รับกล้อง`, `#คืนกล้อง` also work), `#แก้ไขการจอง`, `#แก้คิว`, `#ชำระเงิน`, `#สรุปรายได้`, `#ถามร้าน`, `#วันนี้`, `#การเงิน`, `#ส่งข้อความ` and `#เมนู`. Legacy booking references remain valid; new references are shorter and checked for collisions.
 
 ## Architecture
 
@@ -100,10 +100,10 @@ flowchart LR
 | Module | Responsibility |
 | :--- | :--- |
 | `bot.mjs / server.mjs` | LINE webhook, signature, auth, menu and postbacks |
-| `operations.mjs` | Shared staff/chat workflow composition |
-| `booking-flow.mjs` | Incremental booking drafts and scoped state |
+| `operations.mjs` | Independent scoped read navigation and active-operation state; resume/cancel guards |
+| `booking-flow.mjs` | Incremental booking drafts, contextual deterministic choices and recovery |
 | `booking-intake.mjs / booking-dates.mjs` | Natural booking extraction and Thai date logic |
-| `read-workflows.mjs / business-query.mjs` | Operational views and natural read/quote plans |
+| `read-workflows.mjs / business-query.mjs` | Composable filters, actionable views, local-first direct questions and natural read/quote plans |
 | `mutation-workflows.mjs / amendment-intent.mjs` | Selected booking edits, payments and custody |
 | `operation-cards.mjs` | Compact Thai Flex UI, semantic status colors, contextual buttons |
 | `rental-domain.mjs / operation-executor.mjs` | Pure calculations and serial, freshly validated writes |
@@ -185,12 +185,12 @@ curl --retry 5 --retry-connrefused http://127.0.0.1:3100/healthz
 | `npm run smoke:ux-cards` | Actual LINE reply-payload validation against fictional Flex cards, no sends |
 | `KOICHAO_LIVE_TEST_WRITE=true npm run smoke:ux-live` | Explicitly authorized live acceptance test of one uniquely marked test booking; verifies creation, availability, edits, payment, status transitions and duplicate protection, trashes only its own test record. Never run against real customer bookings. |
 
-The validation endpoint checks LINE's message schema, not the exact on-device renderer. Inspect important flows on actual LINE Desktop/mobile after changes. No visible test controls exist in production.
+The validation endpoint checks LINE's message schema, not the exact on-device renderer. Inspect important flows on actual LINE Desktop/mobile after changes. See [the second-pass acceptance report](docs/second-pass-verification.md) for exact tested coverage and unverified limitations. No visible test controls exist in production.
 
 ## Security and privacy
 
 - No secrets, internal data-source IDs, customer records or state files in the public repository.
-- Incoming signatures and group/staff authorization are enforced. Unrelated group text is ignored outside an explicitly opened staff-and-chat session; unknown hashtags are ignored. Only members of the configured group can use group access, and individual DMs require allowlisting.
+- Incoming signatures and group/staff authorization are enforced. Uninvoked group text is ignored; an active session accepts only relevant input or explicit invocation by its initiator. Unknown hashtags are ignored. Verified replies to a bot text message are tracked in a bounded, in-memory, scope-bound cache; after a restart use explicit invocation or open a new prompt. Only members of the configured group can use group access, and individual DMs require allowlisting.
 - Complete customer booking messages are sent to the paid Gemini API. Staff display and edit only the authorized operational records; full Notion booking records are not sent to the model. Logs omit message contents. Do not switch this configuration to a free-tier key. Protect the local state directory; pending drafts expire and are purged, and terminal records contain only safe metadata.
 - No automatic customer contact, unsolicited LINE pushes, banking or refund actions, ID-document handling or inferred historical payments.
 - Notion is not a transactional database; run one bot process and avoid direct concurrent edits during confirmed operations. If an operation's result is uncertain, inspect Notion before retrying.

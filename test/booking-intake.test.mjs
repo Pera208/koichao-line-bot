@@ -76,3 +76,56 @@ test('model overload on a single missing return method still accepts an explicit
  const r=await parseBookingIntake('EMS',{inventory,now,existingFields:{pickupMethod:'Line Man / Grab'},requestedFields:['returnMethod'],model:async()=>{throw new Error('503')}});
  assert.deepEqual(r.fields,{returnMethod:'EMS'});assert.equal(r.usedModel,false);assert.deepEqual(r.issues,[]);
 });
+
+test('exact contextual replies avoid AI calls, including optional selected time and partial date',async()=>{
+ const existingFields={camera:'Instax Mini 12',startDate:'2027-01-31',endDate:'2027-02-02'};
+ let calls=0;
+ for(const [text,requestedFields,wanted] of [
+  ['คืนเองที่ร้าน',['returnMethod'],{returnMethod:'In person pickup'}],
+  ['Grab',['pickupMethod'],{pickupMethod:'Line Man / Grab'}],
+  ['วิธีคืน: EMS',['customer','returnMethod'],{returnMethod:'EMS'}],
+  ['6',['endDate'],{endDate:'2027-02-06'}],
+  ['500 บาท',['quotedAmount'],{quotedAmount:'500'}],
+  ['14:30',['pickupScheduledAt'],{pickupScheduledAt:'2027-01-31T14:30:00+07:00'}],
+  ['Instax Mini 9',['camera'],{camera:'Instax Mini 9'}]
+ ]){
+  const result=await parseBookingIntake(text,{inventory,now,existingFields,requestedFields,model:async()=>{calls++;throw Error('unexpected');}});
+  assert.deepEqual(result.fields,wanted,text);
+  assert.deepEqual(result.issues,[],text);assert.deepEqual(result.warnings,[],text);
+  assert(result.handledLocally,text);assert.equal(result.providerUnavailable,false,text);assert.equal(result.usedModel,false,text);
+ }
+ assert.equal(calls,0);
+});
+test('compound natural corrections still reach LLM raw and preserve other selected fields',async()=>{
+ const existingFields={camera:'Instax Mini 12',startDate:'2027-01-31',endDate:'2027-02-02',quotedAmount:'250',pickupMethod:'EMS',returnMethod:'EMS'};
+ const input='จริงๆ คืนวันที่ 6 รับเองแต่คืนผ่าน Grab';
+ let calls=0;
+ const result=await parseBookingIntake(input,{inventory,now,existingFields,requestedFields:['endDate'],model:async(text,prompt)=>{
+  calls++;assert.equal(text,input);assert(prompt.includes('selected endpoint'));
+  return {endDate:'2027-02-06',pickupMethod:'In person pickup',returnMethod:'Line Man / Grab'};
+ }});
+ assert.equal(calls,1);assert(result.usedModel);assert.deepEqual(result.issues,[]);
+ assert.deepEqual(result.fields,{endDate:'2027-02-06',pickupMethod:'In person pickup',returnMethod:'Line Man / Grab'});
+});
+test('valid pickup or return date is retained when the other endpoint is invalid or ambiguous',async()=>{
+ const invalid=await parseBookingIntake('รับ 8 ม.ค. คืน 32 ม.ค.',{inventory,now,model:async()=>({startDate:'2027-01-08',endDate:'2027-02-01'})});
+ assert.deepEqual(invalid.fields,{startDate:'2027-01-08'});assert(invalid.fieldIssues.endDate);assert(!invalid.fieldIssues.startDate);
+ const ambiguous=await parseBookingIntake('รับ 8 หรือ 9 ม.ค. คืน 10 ม.ค.',{inventory,now,model:async()=>({startDate:'2027-01-09',endDate:'2027-01-10'})});
+ assert.deepEqual(ambiguous.fields,{endDate:'2027-01-10'});assert(ambiguous.fieldIssues.startDate);assert(!ambiguous.fieldIssues.endDate);
+ const unassigned=await parseBookingIntake('เช่า 8 หรือ 9 ม.ค. รับ Grab คืน EMS',{inventory,now,model:async()=>({startDate:'2027-01-09',endDate:'2027-01-09',pickupMethod:'Line Man / Grab',returnMethod:'EMS'})});
+ assert(!unassigned.fields.startDate);assert(!unassigned.fields.endDate);assert.equal(unassigned.fields.returnMethod,'EMS');
+});
+test('Bangkok midnight date reference resolves Today and Tomorrow without UTC day drift',async()=>{
+ const model=async(text,prompt)=>{
+  assert(prompt.includes('Bangkok today: 2027-01-01'));
+  return {startDate:'2027-01-01',endDate:'2027-01-02'};
+ };
+ const result=await parseBookingIntake('รับวันนี้ คืนพรุ่งนี้',{inventory,now:new Date('2026-12-31T17:00:00Z'),model});
+ assert.deepEqual(result.fields,{startDate:'2027-01-01',endDate:'2027-01-02'});assert.deepEqual(result.issues,[]);
+});
+test('model failure is explicit and partial prior data is not copied or invalidated',async()=>{
+ const existingFields={customer:'แพรว',camera:'Instax Mini 12',startDate:'2027-01-08'};
+ const result=await parseBookingIntake('รับเองแต่คืนผ่าน Grab',{inventory,now,existingFields,model:async()=>{throw new Error('429')}});
+ assert(result.providerUnavailable);assert.equal(result.usedModel,false);assert.deepEqual(result.fields,{});
+ assert(result.issues.length);assert(result.warnings.some(w=>w.includes('AI ไม่พร้อม')));
+});

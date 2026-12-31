@@ -138,7 +138,7 @@ test("normalizes historical blank values as null without inventing payment statu
   }]);
 });
 
-test("create uses official data source parent and explicit Pending/Unpaid status", async () => {
+test("create uses official data source parent and explicit Pending and unknown payment status", async () => {
   const { store, requests } = fixture(response(booking()));
   const result = await store.createBooking(createDraft);
   assert.equal(result.id, "booking-1");
@@ -155,7 +155,7 @@ test("create uses official data source parent and explicit Pending/Unpaid status
     "Return Method": { select: { name: "In person pickup" } },
     "Quoted Amount": { number: 525 },
     Status: { select: { name: "Pending" } },
-    "Payment Status": { select: { name: "Unpaid" } },
+    "Payment Status": { select: null },
     "Customer Contact": { rich_text: [{ type: "text", text: { content: "Synthetic private contact" } }] },
     Address: { rich_text: [{ type: "text", text: { content: "Synthetic private address" } }] },
   });

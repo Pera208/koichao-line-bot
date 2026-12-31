@@ -302,3 +302,35 @@ test('ambiguous mutation targets are left to the human selector and payment phra
  const conflict=await planNaturalBusinessQuery(conflictText,{...qctx,model:async()=>({intent:'draft-payment',request:'รับเงินเพิ่ม 100 บาท'})});
  assert.equal(conflict.request,conflictText);
 });
+
+test('private-chat operational detection ignores conversation and requires a clear shop scope',async()=>{
+ const {looksLikeOperationalRequest}=await import('../src/business-query.mjs');
+ for(const text of ['Instax Mini 12 ว่าง 1–5 ม.ค. 2570 ไหม','พรุ่งนี้ต้องส่งกล้องอะไรบ้าง','กล้องอะไรพร้อมให้เช่าวันนี้','ขอเลื่อนวันคืนเป็น 11 ม.ค.','คำนวณราคา Canon FTb 3 วัน','มีลูกค้าค้างชำระกี่คน','รายได้เดือนนี้เท่าไหร่','Canon FTb ว่างวันเสาร์ไหม'])assert.equal(looksLikeOperationalRequest(text),true,text);
+ for(const text of ['สวัสดีครับ','วันนี้ว่างไหม','วันนี้มึงว่างป่ะ','กินข้าวไหม','กล้องสวยมาก','พรุ่งนี้ไปไหน','จ่ายแล้ว','โอเค','555','คุยเรื่องกล้องกันไหม','#ถามร้าน','ค่อยเช่า'])assert.equal(looksLikeOperationalRequest(text),false,text);
+});
+test('deterministic private queries avoid provider latency, keep day task scope and payment status explicit',async()=>{
+ const {planNaturalBusinessQuery}=await import('../src/business-query.mjs');
+ const opts={...qctx,preferLocal:true,model:async()=>{assert.fail('deterministic request unexpectedly used LLM');}};
+ for(const [text,action,input,extra] of [
+  ['Instax Mini 12 ว่าง 1–5 ม.ค. 2570 ไหม','available','2027-01-01 | 2027-01-05 | Instax Mini 12',{}],
+  ['พรุ่งนี้ต้องส่งกล้องอะไรบ้าง','today','2027-01-06',{task:'pickup'}],
+  ['พรุ่งนี้ต้องรับคืนกล้องอะไรบ้าง','today','2027-01-06',{task:'return'}],
+  ['กล้องอะไรพร้อมให้เช่าวันนี้','available','2027-01-05 | 2027-01-05',{}],
+  ['คำนวณราคา Canon FTb 3 วัน','quote','Canon FTb (Manual) | 3',{days:3}],
+  ['มีลูกค้าค้างชำระกี่คน','select-payment','',{status:'outstanding'}],
+  ['ลูกค้าใครยังไม่ชำระ','select-payment','',{status:'unpaid'}],
+  ['ลูกค้าคนไหนไม่ทราบยอดชำระ','select-payment','',{status:'unknown'}],
+  ['ลูกค้าใครชำระบางส่วน','select-payment','',{status:'partial'}],
+  ['ลูกค้าใครชำระครบแล้ว','select-payment','',{status:'paid'}],
+ ]){const r=await planNaturalBusinessQuery(text,opts);assert.equal(r.action,action,text);assert.equal(r.input,input,text);for(const [key,val] of Object.entries(extra))assert.equal(r[key],val,text);assert.equal(r.localFallback,undefined,text);}
+});
+test('direct query calendar uses Bangkok date rollover and rejects ambiguous short years, invalid dates and unknown models',async()=>{
+ const {planNaturalBusinessQuery}=await import('../src/business-query.mjs');
+ const opts={inventory:camerasForNatural,now:new Date('2026-12-31T17:01:00Z'),preferLocal:true,model:async()=>{throw Error('HTTP 429');}};
+ for(const [text,expected] of [
+  ['กล้องอะไรพร้อมให้เช่าวันนี้','2027-01-01 | 2027-01-01'],['กล้องอะไรพร้อมให้เช่าพรุ่งนี้','2027-01-02 | 2027-01-02'],
+  ['Instax Mini 12 ว่าง 31 ธ.ค. 2569 ถึง 2 ม.ค. 2570','2026-12-31 | 2027-01-02 | Instax Mini 12'],
+  ['Instax Mini 12 ว่าง 1-5 January 2027 ไหม','2027-01-01 | 2027-01-05 | Instax Mini 12'],
+ ]){const r=await planNaturalBusinessQuery(text,opts);assert.equal(r.input,expected,text);assert.deepEqual(r.issues,[],text);}
+ for(const text of ['Canon FTb ว่าง 5/1/70','กล้องตัวไหนว่าง 31/12/26 ถึง 2/1/27','Canon FTb ว่าง 31 ก.พ. 2570','Canon FTb ว่าง 8–5 ม.ค. 2570','Canon Unknown 999 ว่าง 8 ม.ค.']){const r=await planNaturalBusinessQuery(text,opts);assert(r.issues.length,text);assert(!r.action,text);}
+});

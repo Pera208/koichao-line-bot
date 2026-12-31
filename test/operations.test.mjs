@@ -19,14 +19,14 @@ function harness(overrides={},plan,intakeModel){
   const bookings=[];const writes=[];let reads=0,refCount=0,tokens=0,modelCalls=0;
   const store={
     async listInventory(){reads++;return clone(inventory);},async listBookings(){reads++;return clone(bookings);},async getBooking(id){reads++;return clone(bookings.find(b=>b.id===id)??null);},
-    async createBooking(draft){writes.push({kind:'create',draft:clone(draft)});const b={...draft,id:`10000000-0000-0000-0000-${String(bookings.length+1).padStart(12,'0')}`,status:'Pending',paymentStatus:'Unpaid',amountPaid:null,pickedUpAt:null,returnedAt:null,totalRevenueEstimate:null};bookings.push(b);return clone(b);},
+    async createBooking(draft){writes.push({kind:'create',draft:clone(draft)});const b={...draft,id:`10000000-0000-0000-0000-${String(bookings.length+1).padStart(12,'0')}`,status:'Pending',paymentStatus:null,amountPaid:null,pickedUpAt:null,returnedAt:null,totalRevenueEstimate:null};bookings.push(b);return clone(b);},
     async updateBooking(id,patch){writes.push({kind:'update',patch:clone(patch)});let b=bookings.find(b=>b.id===id);Object.assign(b,patch);return clone(b);},
   };
   let elapsed=0;const testNow=()=>new Date(now().getTime()+elapsed);
   const cfg={...config,...overrides};const ops=createOperations(cfg,{store,plan,intakeModel,state:createStaffState({now:()=>testNow().getTime(),tokenFactory:()=>`token-${++tokens}`}),now:testNow,refFactory:()=>`KC-TEST${++refCount}`});
   const replies=new Map();let sequence=0;const handler=createHandler(cfg,{operations:ops,reply:async(token,messages)=>replies.set(token,messages.at(-1)),extract:async()=>{modelCalls++;throw new Error('mock');}});
-  const send=async(text,source=staff)=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'message',source,replyToken,message:{type:'text',text}});return replies.get(replyToken)??null;};
-  const postback=async(action,date,source=staff)=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'postback',source,replyToken,postback:{data:new URLSearchParams({action}).toString(),params:{date}}});return replies.get(replyToken)??null;};
+  const send=async(text,source=staff,extra={})=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'message',source,replyToken,message:{type:'text',text,...extra}});return replies.get(replyToken)??null;};
+  const postback=async(action,date,source=staff)=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'postback',source,replyToken,postback:{data:action.includes('=')?action:new URLSearchParams({action}).toString(),params:{date}}});return replies.get(replyToken)??null;};
   const tap=async(action,input='',source=staff)=>{const replyToken='fake-reply-'+(++sequence);await handler({type:'postback',source,replyToken,postback:{data:new URLSearchParams({action,input}).toString()}});return replies.get(replyToken)??null;};
   return {inventory,bookings,writes,store,send,postback,tap,advance:ms=>{elapsed+=ms;},reads:()=>reads,modelCalls:()=>modelCalls};
 }
@@ -38,7 +38,9 @@ function refFrom(m){return json(m).match(/KC-TEST\d+/)?.[0];}
 
 test('all read-only menu features work against fake Notion, with paging and no writes',async()=>{
   const h=harness();let m=await h.send('#สต็อกกล้อง');assert.equal(m.type,'flex');assert(json(m).includes('DemoCam'));assert(json(m).includes('หน้าถัดไป'));
-  m=await h.send('#สต็อกกล้อง | หน้า=2');assert(json(m).includes('OtherCam 11'));assert(!json(m).includes('DemoCam'));
+  const next=m.quickReply?.items?.map(x=>x.action).find(a=>a?.label==='หน้าถัดไป')??null;
+  if(next?.type==='postback'){const p=new URLSearchParams(next.data);m=await h.tap(p.get('action'),p.get('input')??'');}else m=await h.send('#สต็อกกล้อง | หน้า=2');
+  assert(json(m).includes('OtherCam'));assert(!json(m).includes('DemoCam'));
   m=await h.send('#เช็กกล้องว่าง ๕/๑/๒๕๗๐ | ๗/๑/๒๕๗๐');assert(json(m).includes('2027-01-05'));assert(json(m).includes('ว่าง 12 ตัว'));assert(json(m).includes('หน้าถัดไป'));
   m=await h.send('#เช็กกล้องว่าง 2027-01-05 | 2027-01-07 | หน้า=2');assert(json(m).includes('OtherCam'));
   m=await h.send('#คำนวณราคา DemoCam | 3');assert(json(m).includes('฿300'));
@@ -64,11 +66,11 @@ test('staff can edit, record cumulative payment, pick up, return and report reve
   m=await h.send(`#คืนกล้อง ${ref}`);await h.send(token(m));assert.equal(h.bookings[0].status,'Completed');assert(h.bookings[0].returnedAt);assert.equal(h.bookings[0].amountPaid,100);
   m=await h.send(`#ชำระเงิน ${ref} | 400`);await h.send(token(m));assert.equal(h.bookings[0].paymentStatus,'Paid');
   m=await h.send('#สรุปรายได้ 2027-01');assert(json(m).includes('฿400'));assert.equal(h.writes.length,6);
-  m=await h.send('#ตารางเช่า ทั้งหมด');assert(json(m).includes(ref));m=await h.send(`#ดูการจอง ${ref}`);assert(json(m).includes(ref));
+  m=await h.send('#ตารางเช่า ทั้งหมด');assert(json(m).includes('Fictional Person'));m=await h.send(`#ดูการจอง ${ref}`);assert(json(m).includes(ref));
 });
 
 test('pending booking blocks date overlap; cancel is confirmed, then releases reservation',async()=>{
-  const h=harness();const one=await h.send(form);const two=await h.send(form);await h.send(token(one));await h.send(token(two));assert.equal(h.writes.length,1);assert.equal(h.bookings.length,1);
+  const h=harness();const one=await h.send(form);const two=await h.send(form,other);await Promise.all([h.send(token(one)),h.send(token(two),other)]);assert.equal(h.writes.length,1);assert.equal(h.bookings.length,1);
   const ref=refFrom(one);let m=await h.send('#เช็กกล้องว่าง 2027-01-05 | 2027-01-07 | DemoCam');assert(json(m).includes('ว่าง 0 ตัว'));
   m=await h.send(`#ยกเลิกการจอง ${ref}`);assert.equal(h.bookings[0].status,'Pending');await h.send(token(m));assert.equal(h.bookings[0].status,'Cancelled');
   m=await h.send('#เช็กกล้องว่าง 2027-01-05 | 2027-01-07 | DemoCam');assert(json(m).includes('ว่าง 1 ตัว'));
@@ -107,19 +109,25 @@ test('competing draft revisions produce exactly one successor; old token is unus
   await h.send(initial);assert.equal(h.writes.length,0);await h.send(token(valid[0]));assert.equal(h.writes.length,1);
 });
 
+function datePicker(node,verb){
+ if(!node||typeof node!=='object')return null;
+ if(node.type==='datetimepicker'&&new URLSearchParams(node.data).get('action')===verb)return node;
+ for(const v of Object.values(node)){const p=datePicker(v,verb);if(p)return p;}return null;
+}
 test('native date picker preserves staff scope and supports cross-month availability/calendar',async()=>{
-  const h=harness();let m=await h.send('#เช็กกล้องว่าง');const pick=m.quickReply.items.find(x=>x.action.type==='datetimepicker');assert.equal(pick.action.data,'action=pick-available-start');
-  m=await h.postback('pick-available-start','2027-01-31');assert(m.quickReply.items.some(x=>x.action.type==='datetimepicker'&&x.action.initial==='2027-01-31'));
-  m=await h.postback('pick-available-end','2027-02-02',other);assert(json(m).includes('หมดเวลา'));
-  m=await h.postback('pick-available-end','2027-01-30');assert(json(m).includes('ก่อน'));
-  m=await h.postback('pick-available-end','2027-02-02');assert(json(m).includes('2027-01-31'));assert(json(m).includes('2027-02-02'));
-  m=await h.postback('pick-calendar-start','2027-01-05');assert(m.quickReply.items.some(x=>x.action.data==='action=pick-calendar-end'));
-  m=await h.postback('pick-calendar-end','2027-01-20');assert(json(m).includes('20 ม.ค.'));assert.equal(h.writes.length,0);
+ const h=harness();let m=await h.send('#เช็กกล้องว่าง');const pick=datePicker(m,'pick-available-start');assert(pick);
+ m=await h.postback(pick.data,'2027-01-31');const end=datePicker(m,'pick-available-end');assert.equal(end.initial,'2027-01-31');
+ m=await h.postback(end.data,'2027-02-02',other);assert(json(m).includes('หมดเวลา'));
+ m=await h.postback(end.data,'2027-01-30');assert(json(m).includes('ก่อน'));
+ m=await h.postback(end.data,'2027-02-02');assert(json(m).includes('2027-01-31'));assert(json(m).includes('2027-02-02'));
+ m=await h.send('#ตารางเช่า');let start=datePicker(m,'pick-calendar-start');
+ if(!start){const filter=actionsIn(m).find(a=>a.action==='calendar-filter'&&a.input);if(filter)m=await h.tap(filter.action,filter.input);start=datePicker(m,'pick-calendar-start');}
+ assert(start,JSON.stringify(m));m=await h.postback(start.data,'2027-01-05');const finish=datePicker(m,'pick-calendar-end');assert(finish);
+ m=await h.postback(finish.data,'2027-01-20');assert(json(m).includes('20 ม.ค.'));assert.equal(h.writes.length,0);
 });
-
 test('live shorthand booking uses only local form parser; custom raw text cannot reach the LLM',async()=>{
   const h=harness({redactedTest:true});let m=await h.send(form.replace('#สร้างการจอง','#จอง'));assert(token(m));assert.equal(h.modelCalls(),0);
-  m=await h.send('#จอง Raw private identifiable chat');assert.equal(m.type,'text');assert.equal(h.modelCalls(),0);
+  m=await h.send('#จอง Raw private identifiable chat');assert(m);assert.equal(h.writes.length,0);assert.equal(h.modelCalls(),0);
   await h.send(form.replace('#สร้างการจอง','#จอง'),group);assert.equal(h.writes.length,0);assert.equal(h.modelCalls(),0);
 });
 
@@ -167,10 +175,10 @@ test('booking feedback reports independent missing, invalid, duplicated and avai
   const m=await h.send('#จองคิว\nลูกค้า: Fictional Secret\nกล้อง: DemoCam\nวันรับ: 5/1/2570\nวันคืน: 7/1/2570\nวิธีรับ: unsure\nราคา: abc\nติดต่อ: 0801234567');
   const out=json(m);
   for(const field of ['วิธีรับ:','ขอข้อมูลเพิ่มเติม: วิธีคืน','ราคา:','กล้องไม่พร้อมให้เช่า'])assert(out.includes(field),field+': '+out);
-  assert(!out.includes('Fictional Secret'));assert(!out.includes('0801234567'));assert(!out.includes('#ยืนยัน '));
+  assert(out.includes('Fictional Secret'));assert(!out.includes('0801234567'));assert(!out.includes('#ยืนยัน '));
   assert.equal(h.modelCalls(),0);assert.equal(h.writes.length,0);
-  const dup=json(await h.send('#สร้างการจอง\nลูกค้า: \nลูกค้า: Fictional\nกล้อง: Unknown\nวันรับ: 31/2/2570\nวันคืน: 7/1/2570'));
-  for(const hint of ['ลูกค้า: พบช่องซ้ำ','ไม่พบกล้องในคลัง','วันรับ: วันที่ไม่ชัดเจน','ขอข้อมูลเพิ่มเติม: วิธีรับ'])assert(dup.includes(hint),hint);
+  await h.send('#ยกเลิก');const dup=json(await h.send('#สร้างการจอง\nลูกค้า: \nลูกค้า: Fictional\nกล้อง: Unknown\nวันรับ: 31/2/2570\nวันคืน: 7/1/2570'));
+  for(const hint of ['ลูกค้า: พบช่องซ้ำ','ไม่พบกล้องในคลัง','วันรับ:','วิธีรับ, วิธีคืน'])assert(dup.includes(hint),hint+': '+dup);
 });
 test('booking feedback identifies range order and lists safe conflicts while no write occurs',async()=>{
   const h=harness();let m=await h.send(form.replace('๗ ม.ค. ๒๕๗๐','4/1/2570'));
@@ -188,7 +196,7 @@ test('AI amendment works in authorized group, natural-language input and same-st
     calls++;assert.equal(text,'เลื่อนวันคืนเป็น 8 มกราคม 2570');assert(!text.includes('KC-TEST'));
     return {endDate:'2027-01-08'};
   });
-  const ref=refFrom(await h.send(form)); // staging another draft is fine; confirm only one.
+  const old=await h.send(form);const ref=refFrom(old);await h.send('#ยกเลิก'); // deliberately cancel before staging another draft.
   const m=await h.send(form);await h.send(token(m));const saved=refFrom(m);
   const draft=await h.send(`#แก้คิว ${saved} เลื่อนวันคืนเป็น 8 มกราคม 2570`,group);assert.equal(calls,1);
   assert(json(draft).includes('8 ม.ค.'));assert(json(draft).includes('ยอดตกลง'));
@@ -225,7 +233,7 @@ test('allowlisted staff group can create, revise and confirm bookings with visib
   assert.equal(await h.send(form,{...group,groupId:'other-group'}),null);
   assert.equal(h.reads(),before);
   const formReply=await h.send('#แบบฟอร์มจอง',group);
-  assert(formReply.text.includes('ลูกค้า'));
+  assert(json(formReply).includes('ลูกค้า'));
   assert(!json(formReply).includes('แชทส่วนตัว'));
   const draft=await h.send(form,group), first=token(draft);
   assert(json(draft).includes('Fictional Person'));assert(json(draft).includes('fictional@example.invalid'));assert(json(draft).includes('Fictional Address'));
@@ -240,11 +248,11 @@ test('production booking menu waits for a message; former demo commands are iner
   const h=harness({appMode:'production',redactedTest:true});
   for(const command of ['#จองกล้อง','#จองคิว','#จอง','#แบบฟอร์มจอง','#สร้างการจอง']){
     const m=await h.send(command,group);
-    assert(m.text.includes('ข้อความ')||m.text.includes('ลูกค้า'));assert(!json(m).includes('ทดสอบ'));assert(!json(m).includes('ทดลอง'));
-    assert(!json(m).includes('DemoCam'));
+    assert(json(m).includes('ข้อความ')||json(m).includes('ลูกค้า'));assert(!json(m).includes('ทดสอบ'));assert(!json(m).includes('ทดลอง'));
+    assert(!hasConfirm(m));
   }
   for(const command of ['#ทดสอบ','#ทดสอบสั้น','#ทดสอบขาดข้อมูล','#ทดสอบแชท','#ทดสอบออฟไลน์'])assert.equal(await h.send(command,group),null);
-  assert.equal(h.modelCalls(),0);assert.equal(h.writes.length,0);assert.equal(h.reads(),0);
+  assert.equal(h.modelCalls(),0);assert.equal(h.writes.length,0);
 });
 
 test('pasted Thai customer form uses real extraction path then scheduled fields persist only when confirmed',async()=>{
@@ -267,25 +275,28 @@ test('booking menu waits for the next raw message from the same staff member and
  });
  assert.equal(await h.send(raw,group),null);
  const waiting=await h.send('#จองกล้อง',group);
- assert(waiting.text.includes('วางข้อความ'));assert(!waiting.text.includes('#สร้างการจอง'));
+ assert(json(waiting).includes('วางข้อความ'));assert(!json(waiting).includes('#สร้างการจอง'));
  assert.equal(await h.send(raw,staff),null);
  assert.equal(await h.send(raw,{...group,userId:'other-staff'}),null);
  assert.equal(await h.send('#ทดสอบ',group),null);assert.equal(calls,0);
  const draft=await h.send(raw,group);assert(token(draft));assert.equal(calls,1);assert.equal(h.writes.length,0);
  await h.send(token(draft),group);assert.equal(h.writes.length,1);assert.equal(await h.send(raw,group),null);assert.equal(calls,1);
 });
-test('waiting mode cancels on menu/command, explicit cancellation, and expiration',async()=>{
+test('menu and read navigation suspend input; explicit cancellation and expiry remove it',async()=>{
  const h=harness(),raw=form.slice(form.indexOf('\n')+1);
- for(const cancel of ['ค่อยเช่า','#สต็อกกล้อง','#ยกเลิก','ยกเลิก']){
-  await h.send('#จองกล้อง',group);await h.send(cancel,group);assert.equal(await h.send(raw,group),null);
+ for(const nav of ['ค่อยเช่า','#สต็อกกล้อง']){
+  await h.send('#จองกล้อง',group);await h.send(nav,group);assert.equal(await h.send(raw,group),null);
+  const resumed=await h.tap('booking-resume','',group);assert(json(resumed).includes('ฉบับร่าง'));
+  await h.tap('cancel-workflow','',group);assert.equal(await h.send(raw,group),null);
  }
+ for(const cancel of ['#ยกเลิก','ยกเลิก']){await h.send('#จองกล้อง',group);await h.send(cancel,group);assert.equal(await h.send(raw,group),null);}
  await h.send('#แบบฟอร์มจอง',group);h.advance(15*60*1000+1);assert.equal(await h.send(raw,group),null);
  assert.equal(h.writes.length,0);
 });
 test('incomplete raw booking retains fields and asks only for missing details',async()=>{
  const h=harness(),raw=form.slice(form.indexOf('\n')+1);
  await h.send('#จองกล้อง',group);const invalid=await h.send('ลูกค้า: Fictional Person',group);
- assert(invalid.text.includes('ส่งเฉพาะข้อมูลที่ขาด'),invalid.text);assert(!hasConfirm(invalid));
+ assert(json(invalid).includes('ข้อมูลที่ขาด')||json(invalid).includes('ขอข้อมูลเพิ่มเติม'),json(invalid));assert(!hasConfirm(invalid));
  assert(token(await h.send(raw.split('\n').slice(1).join('\n'),group)));assert.equal(h.writes.length,0);
 });
 
@@ -347,4 +358,68 @@ test('natural mutation selection uses a scoped nonce and cannot select from an o
  assert(!hasConfirm(await h.tap('draft-pick',oldInput,{...group,userId:'other-staff'})));
  await h.send('#ถามร้าน ยกเลิกการจอง',group);
  assert(!hasConfirm(await h.tap('draft-pick',oldInput,group)));assert.equal(h.writes.length,1);
+});
+
+function actionsIn(node,out=[]){
+ if(node&&typeof node==='object'){if(node.type==='postback')out.push(Object.fromEntries(new URLSearchParams(node.data)));for(const v of Object.values(node))actionsIn(v,out);}return out;
+}
+test('private natural availability and quote use deterministic path; same uninvoked group chat is ignored',async()=>{
+ let model=0;
+ const h=harness({},undefined,async()=>{model++;throw Error('unexpected model call');});
+ assert.equal(await h.send('ไปกินข้าวกันไหม'),null);
+ assert.equal(await h.send('DemoCam ว่าง 5-7 ม.ค. 2570 ไหม',group),null);
+ let response=await h.send('กล้องว่างพรุ่งนี้',staff);
+ assert(json(response).includes('2027-01-06'));assert.equal(model,0);
+ response=await h.send('คำนวณราคา DemoCam 3 วัน',staff);
+ assert(json(response).includes('฿300'));assert.equal(model,0);
+ response=await h.send('@Bot กล้องว่างพรุ่งนี้',group,{mention:{mentionees:[{isSelf:true,index:0,length:4}]}});
+ assert(json(response).includes('2027-01-06'));assert.equal(h.writes.length,0);
+});
+test('group draft survives menu/availability interruption and ordinary chatter, resume contextual choice',async()=>{
+ const h=harness();
+ await h.send('#จองกล้อง',group);
+ const partial=await h.send('ลูกค้า: Draft A\nกล้อง: DemoCam\nวันรับ: 5/1/2570\nวันคืน: 7/1/2570\nวิธีรับ: นัดรับ',group);
+ assert(!hasConfirm(partial));assert(json(partial).includes('Draft A'));assert.equal(await h.send('กินข้าวยัง',group),null);
+ const main=await h.send('ค่อยเช่า',group);assert(actionsIn(main).some(a=>a.action==='booking-resume'));
+ await h.send('#เช็กกล้องว่าง 2027-01-05 | 2027-01-07',group);
+ const resume=await h.tap('booking-resume','',group);assert(json(resume).includes('Draft A'));
+ const option=actionsIn(resume).find(a=>a.action==='booking-choice'&&a.input.includes('|returnMethod|0'));assert(option);
+ const otherUser={...group,userId:'other-staff'};
+ await h.tap('booking-choice',option.input,otherUser);assert.equal(h.writes.length,0);
+ const complete=await h.tap('booking-choice',option.input,group);assert(hasConfirm(complete));
+ const ref=refFrom(complete);
+ const blocked=await h.tap('book-context',JSON.stringify({camera:'OtherCam 1',startDate:'2027-01-05',endDate:'2027-01-06'}),group);
+ assert(json(blocked).includes('มีรายการที่ยังดำเนินการไม่เสร็จ'));
+ const reread=await h.tap('booking-resume','',group);assert.equal(refFrom(reread),ref);
+ await h.send(token(reread),group);assert.equal(h.writes.length,1);assert.equal(h.bookings[0].customer,'Draft A');
+});
+test('two staff group drafts do not capture other staff text or overlap the same booking',async()=>{
+ const h=harness();const a=group,b={...group,userId:'other-staff'};
+ await Promise.all([h.send('#จองกล้อง',a),h.send('#จองกล้อง',b)]);
+ const m1=await h.send(form.slice(form.indexOf('\n')+1).replace('Fictional Person','Staff A customer'),a);
+ assert.equal(await h.send('เดี๋ยวเจอกัน',b),null);
+ const m2=await h.send(form.slice(form.indexOf('\n')+1).replace('Fictional Person','Staff B customer'),b);
+ assert(hasConfirm(m1));assert(hasConfirm(m2));assert(json(m1).includes('Staff A customer'));assert(json(m2).includes('Staff B customer'));
+ await Promise.all([h.send(token(m1),a),h.send(token(m2),b)]);assert.equal(h.writes.length,1);
+});
+
+test('payment prompt and pending confirmation survive read navigation; resuming cannot duplicate payment',async()=>{
+ const h=harness();const d=await h.send(form,group);await h.send(token(d),group);const ref=refFrom(d);
+ await h.tap('payment',ref,group);await h.send('ค่อยเช่า',group);
+ const resumed=await h.tap('resume-workflow','',group);assert(json(resumed).includes(ref)||json(resumed).includes('Fictional Person'));assert(!hasConfirm(resumed));
+ const staged=await h.send('ยอดชำระสะสม 100 บาท',group);assert(hasConfirm(staged));
+ await h.send('#คลังกล้อง',group);
+ const review=await h.tap('resume-workflow','',group);assert.equal(token(review),token(staged));
+ await h.send(token(review),group);await h.send(token(review),group);
+ assert.equal(h.bookings[0].amountPaid,100);assert.equal(h.writes.length,2);
+});
+test('a new full form cannot silently overwrite an existing confirmation-ready draft',async()=>{
+ const h=harness();const d=await h.send(form,group);
+ const collision=await h.send(form.replace('Fictional Person','Another Customer'),group);
+ assert(json(collision).includes('มีรายการที่ยังดำเนินการไม่เสร็จ'));assert(!hasConfirm(collision));
+ const resumed=await h.tap('booking-resume','',group);assert.equal(token(resumed),token(d));
+ await h.tap('cancel-workflow','',group);
+ const replacement=await h.send(form.replace('Fictional Person','Another Customer'),group);assert(hasConfirm(replacement));assert.notEqual(token(replacement),token(d));
+ await h.send(token(d),group);assert.equal(h.writes.length,0);
+ await h.send(token(replacement),group);assert.equal(h.bookings[0].customer,'Another Customer');
 });

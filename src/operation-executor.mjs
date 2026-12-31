@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { checkAvailability, quote, bookingRef, dateRange } from './rental-domain.mjs';
+import { checkAvailability, quote, bookingRef, dateRange, derivePaymentState } from './rental-domain.mjs';
 
 const methods = ['Line Man / Grab', 'EMS', 'In person pickup'];
 const statuses = ['Pending', 'Renting', 'Completed', 'Cancelled'];
@@ -25,7 +25,7 @@ function cameraIds(value) {
 }
 function method(value) { require(methods.includes(value), 'วิธีรับหรือคืนกล้องไม่ถูกต้อง'); }
 function money(value) { require(validMoney(value), 'ยอดเงินไม่ถูกต้อง'); }
-function paymentStatus(amount, quoted) { return amount === quoted ? 'Paid' : amount === 0 ? 'Unpaid' : 'Partial'; }
+function paymentStatus(amount, quoted) { const {status}=derivePaymentState({amountPaid:amount,quotedAmount:quoted}); return ['Paid','Unpaid','Partial'].includes(status)?status:null; }
 const fingerprintFields = ['id', 'cameraIds', 'startDate', 'endDate', 'status', 'pickupMethod', 'returnMethod', 'quotedAmount', 'amountPaid', 'paymentStatus', 'pickedUpAt', 'returnedAt','pickupScheduledAt','returnScheduledAt'];
 export function bookingFingerprint(booking) {
   const fields = [...fingerprintFields,'customer','customerContact','address','returnLocation'];
@@ -76,12 +76,12 @@ function verifyAvailability({inventory, bookings, draft, excludeBookingId, expec
 }
 // Identical eligibility at preview and final execution; final reads are always fresh.
 export function preflightPickup({current, inventory, bookings, now = () => new Date()}) {
-  require(current?.status === 'Pending', 'รับกล้องได้เฉพาะรายการรอรับ');
+  require(current?.status === 'Pending', 'ส่งมอบกล้องได้เฉพาะรายการรอรับกล้อง');
   const timestamp = now();
   const today = todayBangkok(timestamp);
   dateRange(current.startDate,current.endDate);
-  require(today <= current.endDate, 'เลยวันที่สิ้นสุดการเช่าแล้ว กรุณาแก้ไขวันที่ก่อนรับกล้อง');
-  require(today >= current.startDate, 'ยังไม่ถึงวันเริ่มเช่า กรุณาแก้ไขวันที่ก่อนรับกล้อง');
+  require(today <= current.endDate, 'เลยวันที่สิ้นสุดการเช่าแล้ว กรุณาแก้ไขวันที่ก่อนส่งมอบกล้อง');
+  require(today >= current.startDate, 'ยังไม่ถึงวันเริ่มเช่า กรุณาแก้ไขวันที่ก่อนส่งมอบกล้อง');
   require(!bookings.some(row => row.id !== current.id && row.status === 'Renting' && row.cameraIds?.some(id => current.cameraIds?.includes(id))), 'กล้องยังอยู่กับลูกค้ารายอื่น');
   verifyAvailability({inventory,bookings,draft:current,excludeBookingId:current.id,checkRates:false,referenceDate:today});
   return timestamp;
@@ -111,7 +111,7 @@ export function createMutationExecutor({store, now = () => new Date()}) {
     require(draft.startDate >= todayBangkok(now()), 'วันเริ่มเช่าในอดีต กรุณาแก้ไขวันที่และยืนยันใหม่');
     try {
       const row = await store.createBooking(draft);
-      if (!safeId(row?.id) || !matches(row, {...identity,ref:draft.ref,status:'Pending',paymentStatus:'Unpaid'})) throw failure('ผลบันทึกไม่ตรงกับข้อมูลที่ยืนยัน', true);
+      if (!safeId(row?.id) || !matches(row, {...identity,ref:draft.ref,status:'Pending',paymentStatus:null,amountPaid:null})) throw failure('ผลบันทึกไม่ตรงกับข้อมูลที่ยืนยัน', true);
       return result(row);
     } catch (error) {
       const definite = error?.uncertain === false || !uncertain(error);
@@ -147,7 +147,7 @@ export function createMutationExecutor({store, now = () => new Date()}) {
           if (current.amountPaid != null) {
             money(current.amountPaid); require(current.amountPaid <= patch.quotedAmount, 'ยอดชำระเกินราคาที่แก้ไข');
             patch.paymentStatus = paymentStatus(current.amountPaid, patch.quotedAmount);
-          }
+          } else patch.paymentStatus = null;
         }
         const revisedTimes={...current,...patch};
         if(has(patch,'pickupScheduledAt'))scheduled(patch.pickupScheduledAt,revisedTimes.startDate);
@@ -170,7 +170,7 @@ export function createMutationExecutor({store, now = () => new Date()}) {
       }
       case 'return':
         keys(input, []);
-        require(current.status === 'Renting', 'คืนกล้องได้เฉพาะรายการกำลังเช่า');
+        require(current.status === 'Renting', 'รับคืนกล้องได้เฉพาะรายการกำลังเช่า');
         patch = {status:'Completed',returnedAt:now().toISOString()};
         break;
       case 'cancel':

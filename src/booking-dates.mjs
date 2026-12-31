@@ -57,34 +57,61 @@ const parts=s=>{
  if(m)return {year:m[3]?ceYear(+m[3]):null,month:monthMap.get(monthKey(m[2])),day:dayNumber(m[1]),explicit:!!m[3]};
  return null;
 };
-function nextDate(part,today){
+function nextDate(part,today,anchor){
  if(!part)return null;
+ // An explicitly selected endpoint supplies a calendar anchor for corrections.
+ // Pick the nearest year to that endpoint rather than silently moving an
+ // existing December/January booking into an unrelated calendar year.
+ if(!part.year&&anchor&&normalizeDate(anchor)===anchor){
+  const y=Number(anchor.slice(0,4)),ms=Date.parse(anchor+'T00:00:00Z');
+  const candidates=[y-1,y,y+1].map(year=>makeDate(year,part.month,part.day)).filter(Boolean);
+  candidates.sort((a,b)=>Math.abs(Date.parse(a+'T00:00:00Z')-ms)-Math.abs(Date.parse(b+'T00:00:00Z')-ms));
+  return candidates[0]??null;
+ }
  const y=part.year??Number(today.slice(0,4));let date=makeDate(y,part.month,part.day);
  if(!part.year&&date&&date<today)date=makeDate(y+1,part.month,part.day);
  // A calendar-invalid day is not silently rolled into a different month/year.
  return date;
 }
-function pair(a,b,today){
+function pair(a,b,today,context={}){
  if(!a||!b)return null;
  let ay=a.year,by=b.year;
  if(ay===null&&by!==null)ay=by-(a.month>b.month?1:0);
  if(ay!==null&&by===null)by=ay+(b.month<a.month?1:0);
  if(ay===null){
-  const first=nextDate(a,today);if(!first)return null;
+  const anchor=context.anchorExisting?(context.startDate??context.endDate):null;
+  const first=nextDate(a,today,anchor);if(!first)return null;
   ay=+first.slice(0,4);by=ay+(b.month<a.month?1:0);
  }
  const first=makeDate(ay,a.month,a.day),last=makeDate(by,b.month,b.day);
  return first&&last&&first<=last?[first,last]:null;
 }
 const dayOf=s=>new Date(s+'T00:00:00Z').getUTCDay();
-function dayOnly(a,b,today,context={}){
- // Bare days refer to the next occurrence of that day in the current or
- // following calendar month; a previously selected rental period is stronger.
- const contextDate=context.startDate??context.endDate??null;
+const dateField=(s,start,context)=>{
+ // Last nearby explicit direction wins. For a bare answer, use the sole
+ // requested date field. This avoids anchoring a return-day correction to the
+ // start month when a selected booking already crosses a month boundary.
+ const prior=s.slice(Math.max(0,start-38),start);
+ const cues=[...prior.matchAll(/วันรับ|วันคืน|วันที่รับ|วันที่คืน|รับ(?:กล้อง)?|คืน(?:กล้อง)?|pickup date|return date|start date|end date/gi)];
+ const cue=cues.at(-1)?.[0];
+ if(cue)return /คืน|return|end/i.test(cue)?'endDate':'startDate';
+ const requested=context.requestedFields?.filter(k=>k==='startDate'||k==='endDate')??[];
+ return requested.length===1?requested[0]:null;
+};
+function dayOnly(a,b,today,context={},field=null){
+ const opposite=field==='startDate'?'endDate':'startDate';
+ // Use the selected endpoint's own month. If one endpoint is missing,
+ // the other anchors it and an obvious month rollover is allowed.
+ const contextDate=(field?context[field]??context[opposite]:context.startDate??context.endDate)??null;
  const anchor=contextDate&&normalizeDate(contextDate)===contextDate?contextDate:today;
  let y=Number(anchor.slice(0,4)),m=Number(anchor.slice(5,7));
  let first=makeDate(y,m,a);
- if(first&&first<today&&!contextDate){m++;if(m===13){m=1;y++;}first=makeDate(y,m,a);}
+ const moveMonth=offset=>{m+=offset;if(m===13){m=1;y++;}if(m===0){m=12;y--;}first=makeDate(y,m,a);};
+ if(first&&first<today&&!contextDate)moveMonth(1);
+ else if(b==null&&field&&!context[field]&&context[opposite]){
+  if(field==='endDate'&&a<Number(context.startDate.slice(8,10)))moveMonth(1);
+  else if(field==='startDate'&&a>Number(context.endDate.slice(8,10)))moveMonth(-1);
+ }
  // A backward day-only range without months is genuinely ambiguous.
  const end=b==null?first:makeDate(y,m,b);
  if(!first||!end||first>end)return null;
@@ -116,20 +143,27 @@ export function scanDateExpressions(input,today,context={}){
   if(!dates?.length||dates.some(d=>!d)){issues.push(invalidMessage);entries.push({start,end,dates:[],range,invalid:true});return;}
   entries.push({start,end,dates,range});
  };
+ // Short slash years are ambiguous, not missing date evidence. Occupy them
+ // before parsing any neighbouring partial date.
+ for(const m of s.matchAll(make('(?<![\\d/])\\d{1,2}\\s*/\\s*\\d{1,2}\\s*/\\s*\\d{2}(?![\\d/])'))){
+  put(m,null,{invalidMessage:'ปีแบบย่อไม่ชัดเจน กรุณาระบุปีเต็ม'});
+ }
  // Shared month/year: 8–9 ม.ค. 2570, 8 ถึง 9 มกราคม, 8-9 jan.
  const compact=make(startBoundary+'('+dayPattern+')'+sep+'('+dayPattern+')\\s*('+monthPattern+')'+yearPat+endBoundary);
  for(const m of s.matchAll(compact)){
   const p={year:m[4]?ceYear(+m[4]):null,month:monthMap.get(monthKey(m[3])),day:dayNumber(m[1])};
-  put(m,shortYearAfter(s,m)?null:pair(p,{...p,day:dayNumber(m[2])},today),{range:true});
+  put(m,shortYearAfter(s,m)?null:pair(p,{...p,day:dayNumber(m[2])},today,context),{range:true});
  }
  // Complete endpoint pairs, including slash dates or cross-year month names.
  for(const m of s.matchAll(make(startBoundary+'('+endpoint+')'+sep+'('+endpoint+')'+endBoundary))){
-  put(m,shortYearAfter(s,m)?null:pair(parts(m[1]),parts(m[2]),today),{range:true});
+  put(m,shortYearAfter(s,m)?null:pair(parts(m[1]),parts(m[2]),today,context),{range:true});
  }
  for(const m of s.matchAll(make(startBoundary+'('+endpoint+')'+endBoundary))){
   // 2-digit explicit years are not silently interpreted as yearless dates.
   const shortYear=shortYearAfter(s,m);
-  put(m,shortYear?null:[nextDate(parts(m[1]),today)],{invalidMessage:'วันที่หรือปีไม่ชัดเจน กรุณาระบุปีเต็ม'});
+  const key=context.anchorExisting?dateField(s,m.index,context):null;
+  const anchor=key?context[key]:null;
+  put(m,shortYear?null:[nextDate(parts(m[1]),today,anchor)],{invalidMessage:'วันที่หรือปีไม่ชัดเจน กรุณาระบุปีเต็ม'});
  }
  // Relative day words, and weekend in the next occurrence of Saturday–Sunday.
  for(const m of s.matchAll(make('สุดสัปดาห์(?:นี้)?|(?:วัน)?เสาร์\\s*[-–/]?\\s*(?:วัน)?อาทิตย์(?:นี้)?|\\b(?:this\\s+)?weekend\\b'))){
@@ -162,11 +196,12 @@ export function scanDateExpressions(input,today,context={}){
  }
  // Bare individual day in a date field, only when clearly labelled.
  for(const m of s.matchAll(make('(?:วันรับ(?:กล้อง)?|วันคืน(?:กล้อง)?|วันที่|วันที่รับ|วันที่คืน)\\s*(?:เปลี่ยนเป็น|เป็นวันที่|เป็น)?\\s*[:：]?\\s*(\\d{1,2})(?![\\d/.-])(?=\\s*(?:$|[,;\n]|รับ|คืน|ส่ง))'))){
-  put(m,dayOnly(+m[1],null,today,context));
+  const key=dateField(s,m.index+m[0].length-String(m[1]).length,context);
+  put(m,dayOnly(+m[1],null,today,context,key));
  }
  // Standalone day answer is valid only with a prior date anchoring the month.
  if(!entries.length&&(context.startDate||context.endDate)&&context.requestedFields?.some(k=>k==='startDate'||k==='endDate')){
-  const m=/^\s*(\d{1,2})\s*$/.exec(s);if(m)put(m,dayOnly(+m[1],null,today,context));
+  const m=/^\s*(\d{1,2})\s*$/.exec(s);if(m)put(m,dayOnly(+m[1],null,today,context,dateField(s,m.index,context)));
  }
  entries.sort((a,b)=>a.start-b.start);
  return {dates:unique(entries.flatMap(e=>e.dates)),ranges:entries.filter(e=>e.range&&e.dates.length===2).map(e=>({startDate:e.dates[0],endDate:e.dates[1]})),issues:unique(issues),entries};

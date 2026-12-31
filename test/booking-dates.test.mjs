@@ -46,3 +46,26 @@ test('bare numeric answers can use the selected month, but unknown month is not 
  assert.deepEqual(datesIn('10',today,{startDate:'2027-01-08',requestedFields:['endDate']}),['2027-01-10']);
  assert.deepEqual(datesIn('10',today,{requestedFields:['endDate']}),[]);
 });
+
+test('return-day correction anchors the return month rather than selected pickup month',()=>{
+ const existing={startDate:'2027-01-31',endDate:'2027-02-02'};
+ assert.deepEqual(datesIn('จริงๆ คืนวันที่ 6',today,existing),['2027-02-06']);
+ assert.deepEqual(datesIn('6',today,{...existing,requestedFields:['endDate']}),['2027-02-06']);
+ assert.deepEqual(datesIn('คืนวันที่ 2',today,{startDate:'2027-01-31'}),['2027-02-02']);
+ assert.deepEqual(datesIn('รับวันที่ 30',today,{endDate:'2027-02-02'}),['2027-01-30']);
+});
+test('yearless selected return correction uses nearest endpoint year and explicit years remain literal',()=>{
+ const context={startDate:'2026-12-30',endDate:'2027-01-02',anchorExisting:true};
+ assert.deepEqual(datesIn('วันคืน 31 ธ.ค.',today,context),['2026-12-31']);
+ assert.deepEqual(datesIn('วันคืน 31 ธ.ค. 2570',today,context),['2027-12-31']);
+ assert.deepEqual(datesIn('เปลี่ยนเป็น 31 ธ.ค. - 2 ม.ค.','2027-01-01',context),['2026-12-31','2027-01-02']);
+});
+test('explicit slash short-year forms are flagged; valid CE/BE and cross-month ranges stay valid',()=>{
+ for(const input of ['5/1/70','31/12/26 ถึง 2/1/27']){
+  assert.deepEqual(datesIn(input,today),[],input);
+  assert(scanDateExpressions(input,today).issues.length,input);
+ }
+ for(const input of ['31 ม.ค. - 2 ก.พ. 2570','31/1/2027 - 2/2/2027','31 jan 2027 - 2 feb 2027']){
+  assert.deepEqual(datesIn(input,today),['2027-01-31','2027-02-02'],input);
+ }
+});

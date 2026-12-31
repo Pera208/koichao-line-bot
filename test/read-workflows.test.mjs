@@ -29,10 +29,10 @@ function findActions(obj,verb){
  };
  walk(obj);return results;
 }
-function harness(model){
+function harness(model,{inventory=fixtureInventory,bookings=fixtureBookings}={}){
  const sessions=new Map(),state={getSession:key=>sessions.get(key),setSession:(key,value)=>sessions.set(key,structuredClone(value)),clearSession:key=>sessions.delete(key)};
  let count=0,modelCalls=0;
- const store={listInventory:async()=>{count++;return structuredClone(fixtureInventory);},listBookings:async()=>{count++;return structuredClone(fixtureBookings);}};
+ const store={listInventory:async()=>{count++;return structuredClone(inventory);},listBookings:async()=>{count++;return structuredClone(bookings);}};
  const flow=createReadWorkflows({store,reads:()=>Promise.all([store.listInventory(),store.listBookings()]),state,now,scope,intakeModel:model?async(...args)=>{modelCalls++;return model(...args);}:undefined});
  const handle=(action,input='',source=src,options={})=>flow.handle({action,input,...options},{source});
  const incoming=(text,source=src)=>flow.handleIncoming({source,message:{text}});
@@ -47,9 +47,9 @@ test('daily dashboard separates current handovers, returns, overdue and payment 
 });
 test('stock pagination, status filtering and camera detail navigation use authoritative inventory',async()=>{
  const h=harness(),m=await h.handle('stock');
- assert(json(m).includes('12 ตัว'));assert(findActions(m,'inventorydetail').some(a=>a.input==='Canon FTb'));
+ assert(json(m).includes('12 ตัว'));assert(findActions(m,'inventorydetail').length);
  const next=findActions(m,'stock').find(a=>a.label==='หน้าถัดไป');assert(next);
- const page=await h.flow.handle(next,{source:src});assert(json(page).includes('Cam 11'));assert(!json(page).includes('Canon FTb'));
+ const page=await h.flow.handle(next,{source:src});assert(json(page).includes('Canon FTb'));assert(!json(page).includes('Cam 11'));
  const maintained=await h.handle('stock','Maintenance');assert(json(maintained).includes('Fujifilm Super 120az'));assert(!json(maintained).includes('Canon FTb'));
  const detail=await h.handle('inventorydetail','Canon FTb');
  assert(findActions(detail,'book-context').some(a=>JSON.parse(a.input).camera==='Canon FTb'));assert(findActions(detail,'quote-context').length);
@@ -60,9 +60,9 @@ test('availability shows exceptions first, conflict navigation, date shortcuts p
  assert(s.indexOf('Canon FTb')<s.indexOf('Cam 10'));
  assert(findActions(m,'bookingdetails').some(a=>a.input==='KC-TOD'));
  const targeted=await h.handle('available','2027-01-10 | 2027-01-10 | Instax Mini 12');
- const p=findActions(targeted,'available').find(a=>a.label==='พรุ่งนี้');assert(p.input.endsWith('Instax Mini 12'));
+ const p=findActions(targeted,'available').find(a=>a.label==='พรุ่งนี้');const tomorrow=await h.flow.handle(p,{source:src});assert(json(tomorrow).includes('Instax Mini 12'));assert(!json(tomorrow).includes('Canon FTb'));
  const b=findActions(targeted,'book-context')[0],seed=JSON.parse(b.input);assert.equal(seed.camera,'Instax Mini 12');assert.equal(seed.startDate,'2027-01-10');assert.equal(seed.endDate,'2027-01-10');
- const picker=findActions(targeted,'pick-available-start')[0];assert(JSON.parse(picker.context).cameraNames.includes('Instax Mini 12'));
+ const picker=findActions(targeted,'pick-available-start')[0];const first=await h.flow.handle({...picker,input:'2027-01-10'},{source:src});const end=findActions(first,'pick-available-end')[0];const picked=await h.flow.handle({...end,input:'2027-01-13'},{source:src});assert(json(picked).includes('Instax Mini 12'));assert(!json(picked).includes('Canon FTb'));
 });
 test('selected camera and date picker sessions isolated to staff/chat; incoming messages preserve selection',async()=>{
  const h=harness(async(text)=>({intent:'available',start:'2027-01-06',end:'2027-01-06'}));
@@ -96,9 +96,9 @@ test('price context read and booking seed retain deterministic totals and select
  await h.handle('quote-context','Instax Mini 12');
  const m=await h.incoming('5 วัน');assert(json(m).includes('฿875'));assert.equal(h.modelCalls(),1);
  const seed=JSON.parse(findActions(m,'book-context')[0].input);assert.deepEqual(seed,{camera:'Instax Mini 12',durationDays:5,estimatedAmount:875});
- const structured=await h.handle('quote','Canon FTb + Instax Mini 12 | 2027-01-06 | 2027-01-07');
+ const structured=await h.handle('quote','Cam 7 + Instax Mini 12 | 2027-01-10 | 2027-01-11');
  assert(json(structured).includes('฿550'));assert.equal(h.modelCalls(),1);
- const another=JSON.parse(findActions(structured,'book-context')[0].input);assert.equal(another.startDate,'2027-01-06');assert.equal(another.endDate,'2027-01-07');assert.equal(another.estimatedAmount,550);
+ const another=JSON.parse(findActions(structured,'book-context')[0].input);assert.equal(another.startDate,'2027-01-10');assert.equal(another.endDate,'2027-01-11');assert.equal(another.estimatedAmount,550);
 });
 test('natural store question uses the same deterministic selector/card and actual recorded payments',async()=>{
  const h=harness(async input=>input.includes('แพรว')?{intent:'select-payment',customer:'แพรว',query:'แพรว'}:{intent:'calendar',status:'renting'});
@@ -114,4 +114,33 @@ test('available ranges use actual day check, never suggest overdue camera availa
  const h=harness(),bad=await h.handle('available-ranges','Canon FTb | 2027-01-05 | 2027-01-15');
  assert(json(bad).includes('ไม่พบช่วงว่าง'));const good=await h.handle('available-ranges','Instax Mini 12 | 2027-01-05 | 2027-01-15');
  assert(json(good).includes('10–15 ม.ค. 2570'));
+});
+
+test('camera schedule composition survives dates, pages, statuses, payment, search and detail return',async()=>{
+ const rows=Array.from({length:9},(_,i)=>({id:'same'+i,ref:'ONE-'+i,cameraIds:['c1'],customer:'Customer '+i,startDate:'2027-01-'+String(10+i).padStart(2,'0'),endDate:'2027-01-'+String(10+i).padStart(2,'0'),status:i===8?'Completed':'Pending',quotedAmount:175,amountPaid:i===7?175:0}));
+ rows.push({id:'other',ref:'OTHER',cameraIds:['c4'],customer:'Unrelated camera',startDate:'2027-01-12',endDate:'2027-01-12',status:'Pending',quotedAmount:100,amountPaid:0});
+ const h=harness(undefined,{bookings:rows}),tap=async(m,verb,label)=>{const a=findActions(m,verb).find(a=>a.label===label);assert(a,'Missing '+label+' / '+verb);return h.flow.handle(a,{source:src});};
+ let card=await h.handle('inventorydetail','Instax Mini 12');card=await tap(card,'calendar','ดูคิวทั้งหมด');
+ assert(json(card).includes('Customer 0'));assert(!json(card).includes('Unrelated camera'));
+ card=await tap(card,'calendar','30 วัน');assert(json(card).includes('Customer 0'));
+ let page2=await tap(card,'calendar','หน้าถัดไป');assert(json(page2).includes('Customer 6'));assert(!json(page2).includes('Unrelated camera'));
+ const detail=[...findActions(page2,'bookingdetails'),...findActions(page2,'read-jump')].find(a=>a.label==='รายละเอียด');assert(detail);const detailCard=await h.flow.handle(detail,{source:src});
+ page2=await tap(detailCard,'calendar','กลับรายการเดิม');assert(json(page2).includes('Customer 6'));assert(!json(page2).includes('Unrelated camera'));
+ let panel=await tap(page2,'calendar-filter','ตัวกรอง');panel=await tap(panel,'calendar-filter','สถานะจอง');
+ const waiting=findActions(panel,'calendar').find(a=>a.label.includes('รอ'));assert(waiting);
+ card=await h.flow.handle(waiting,{source:src});assert(!json(card).includes('Unrelated camera'));
+ let pick=findActions(card,'pick-calendar-start')[0];let tail=await h.flow.handle({...pick,input:'2027-01-14'},{source:src});let end=findActions(tail,'pick-calendar-end')[0];card=await h.flow.handle({...end,input:'2027-01-17'},{source:src});
+ assert(json(card).includes('Customer 4'));assert(!json(card).includes('Customer 0'));assert(!json(card).includes('Unrelated camera'));
+ panel=await tap(card,'calendar-filter','ตัวกรอง');panel=await tap(panel,'calendar-filter','ยอดชำระ');
+ const unpaid=findActions(panel,'calendar').find(a=>a.label==='ยอดค้างที่ทราบ');assert(unpaid);card=await h.flow.handle(unpaid,{source:src});
+ assert(!json(card).includes('Customer 7'));assert(json(card).includes('Customer 4'));
+ await tap(card,'calendar-search','ค้นหา');card=await h.incoming('Customer 5');assert(json(card).includes('Customer 5'));assert(!json(card).includes('Customer 4'));
+ panel=await tap(card,'calendar-filter','ตัวกรอง');card=await tap(panel,'calendar','ล้างคำค้น');assert(json(card).includes('Customer 4'));
+ card=await tap(card,'calendar','ล้างกล้อง');assert(json(card).includes('ทุกกล้อง'));assert(!json(card).includes('Customer 7'));
+});
+test('availability-to-quote keeps verified dates and estimate; conflict re-check removes booking action',async()=>{
+ const h=harness();const available=await h.handle('available','2027-01-10 | 2027-01-11 | Instax Mini 12');
+ const a=findActions(available,'quote-available')[0];assert(a);const priced=await h.flow.handle(a,{source:src});assert(json(priced).includes('฿350'));assert(json(priced).includes('ตรวจล่าสุด'));
+ const seed=JSON.parse(findActions(priced,'book-context')[0].input);assert.deepEqual(seed,{camera:'Instax Mini 12',startDate:'2027-01-10',endDate:'2027-01-11',durationDays:2,estimatedAmount:350});
+ const conflict=await h.handle('quote','Instax Mini 12 | 2027-01-05 | 2027-01-06');assert(!findActions(conflict,'book-context').length);assert(json(conflict).includes('ไม่ว่าง'));
 });

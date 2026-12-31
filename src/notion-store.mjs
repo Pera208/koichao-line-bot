@@ -273,7 +273,8 @@ export function createNotionStore(config, { fetchImpl = fetch } = {}) {
         "Return Method": selectProperty(draft.returnMethod, METHODS),
         "Quoted Amount": numberProperty(draft.quotedAmount),
         Status: selectProperty("Pending", BOOKING_STATUSES),
-        "Payment Status": selectProperty("Unpaid", PAYMENT_STATUSES),
+        // No evidence of payment was supplied at booking creation.
+        "Payment Status": selectProperty(null, PAYMENT_STATUSES, true),
       };
       if (draft.customerContact != null) properties["Customer Contact"] = textProperty(draft.customerContact);
       if (draft.address != null) properties.Address = textProperty(draft.address);

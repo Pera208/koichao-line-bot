@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   textMessage, quickAction, withQuick, stockCard, availabilityCard, calendarCard,
   quoteCard, revenueCard, confirmCard, operationResultCard,
-  postbackAction, uriAction, formatDate, formatDateRange, formatTime, formatDateTime, formatMoney, bookingDetailCard, bookingSelectorCard, dailyCard, cameraDetailCard,
+  postbackAction, uriAction, formatDate, formatDateRange, formatTime, formatDateTime, formatMoney, bookingDetailCard, bookingSelectorCard, dailyCard, cameraDetailCard, mainMenuCard, financeMenuCard, draftCard, noticeCard, formatFullDate,
 } from '../src/operation-cards.mjs';
 
 const json = value => JSON.stringify(value);
@@ -183,7 +183,7 @@ test('calendar selector and dashboard prioritize staff labels over reference IDs
  assertFlex(c);assert(json(c).indexOf('DemoCam')<json(c).indexOf('KC-TEST'));assert.match(json(c),/แพรว|10:00/);
  const selector=bookingSelectorCard({bookings:[b],inventory:[camera],actionFor});assertFlex(selector);
  const dashboard=dailyCard({date:'2027-01-01',sections:[{title:'ส่งมอบกล้อง',kind:'pickup',bookings:[b]},{title:'เกินกำหนด',kind:'overdue',bookings:[]}],inventory:[camera],actionFor});
- assertFlex(dashboard);assert.match(json(dashboard),/ส่งมอบกล้อง \(1\)/);assert.match(json(dashboard),/เกินกำหนด \(0\)/);
+ assertFlex(dashboard);assert.match(json(dashboard),/ส่งมอบกล้อง \(1\)/);assert.match(json(dashboard),/เกินกำหนด/); assert.doesNotMatch(json(dashboard),/เกินกำหนด \(0\)/);
  assertFlex(cameraDetailCard({camera,actions:[postbackAction('จองกล้อง','book','DemoCam')]}));
 });
 
@@ -192,7 +192,7 @@ test('action-specific confirmation uses green primary and safe postback; expiry 
  assertFlex(confirmation);
  const [primary,cancel]=confirmation.contents.footer.contents;
  assert.equal(primary.style,'primary');assert.equal(primary.action.type,'postback');assert.equal(primary.action.label,'ยืนยันบันทึก');
- assert.equal(new URLSearchParams(primary.action.data).get('input'),'TOKEN123');assert.equal(cancel.style,'secondary');
+ assert.equal(new URLSearchParams(primary.action.data).get('input'),'TOKEN123');assert.equal(cancel.style,'link');assert.equal(cancel.color,'#B32635');
  assert.match(json(confirmation),/22:53 น./);assert.doesNotMatch(json(confirmation),/2026-12-31T/);assert.match(json(confirmation),/ใหม่: 10 ม.ค./);
  const revenue=revenueCard({knownOutstanding:400,unknownOutstandingCount:2,unknownPaymentCount:3});assert.match(json(revenue),/฿400/);assert.match(json(revenue),/ไม่ทราบยอดค้างชำระ 2 รายการ/);
 });
@@ -213,4 +213,78 @@ test('long staff address and before-and-after location are not clipped within ex
  const generic=confirmCard({title:'แก้ไข',kind:'edit',token:'tok',changes:[{label:'สถานที่คืน',before:address,after:address+' ใหม่'}]});
  assert.doesNotMatch(json(generic),/หมายเหตุท้ายข้อความ/);
  assert(Buffer.byteLength(json(card.contents))<30_000);
+});
+
+function nestedActions(value){
+ if(!value||typeof value!=='object')return [];
+ const out=value.action&&typeof value.action.type==='string'?[value.action]:[];
+ for(const x of Object.values(value))if(x&&typeof x==='object')out.push(...nestedActions(x));
+ return out;
+}
+const bodyText=message=>JSON.stringify(message.contents.body);
+test('menu groups six major tasks into persistent navigation and offers explicit resume',()=>{
+ const m=mainMenuCard({resumeDraft:true,resumeWorkflow:true});
+ assert.equal(m.type,'flex');assert.match(m.altText,/ค่อยเช่า 📷/);
+ const routes=nestedActions(m.contents).filter(x=>x.type==='postback').map(x=>new URLSearchParams(x.data).get('action'));
+ assert.deepEqual(routes.slice(0,8),['booking-resume','resume-workflow','book','available','today','calendar','stock','finance']);
+ assert(routes.includes('quote')&&routes.includes('businessquery')&&routes.includes('help'));
+ assert(!m.quickReply||m.quickReply.items.length<=13);
+ assertFlex(financeMenuCard());
+});
+test('unknown, explicit unpaid, partial, paid, exceptional and overpaid render consistently from actual amounts',()=>{
+ const states=[
+  [null,200,'ยังไม่ทราบยอดชำระ'],
+  [0,200,'ยังไม่ชำระ'],
+  [100,200,'ชำระบางส่วน'],
+  [200,200,'ชำระครบแล้ว'],
+  [300,200,'ชำระเกินยอดตกลง'],
+  [-10,200,'ยอดชำระผิดปกติ']
+ ];
+ for(const [amountPaid,quotedAmount,label] of states){
+  const b={...booking,amountPaid,quotedAmount,paymentStatus:'Unpaid'};
+  assert.match(bodyText(bookingDetailCard({booking:b,inventory:[camera]})),new RegExp(label));
+  assert.match(bodyText(calendarCard({...dates,bookings:[b],inventory:[camera]})),new RegExp(label));
+  assert.match(bodyText(bookingSelectorCard({bookings:[b],inventory:[camera],kind:'payment'})),new RegExp(label));
+ }
+ const unknown=bookingDetailCard({booking:{...booking,quotedAmount:200,amountPaid:null,paymentStatus:'Unpaid'},inventory:[camera]});
+ assert.doesNotMatch(bodyText(unknown),/"text":"ยังไม่ชำระ"/);
+ assert.match(bodyText(unknown),/ยอดชำระสะสม/);assert.match(bodyText(unknown),/ยอดค้างชำระ/);
+ const revenue=revenueCard({month:'2027-01',recordedPayments:0,unknownPaymentCount:4,knownOutstanding:0,unknownBalanceCount:4,exceptionalPaymentCount:1});
+ assert.match(bodyText(revenue),/ไม่ได้หมายความว่าไม่ได้รับเงิน/);assert.match(bodyText(revenue),/ไม่ทราบยอดค้างชำระ 4 รายการ/);
+});
+test('dashboard compact summary hides empty sections and keeps urgency, deduped payment and view-all',()=>{
+ const section=(kind,title,bookings,extra={})=>({kind,title,bookings,...extra});
+ const empty=dailyCard({today:dates.startDate,sections:[section('pickup','ส่งมอบกล้อง',[]),section('return','รับคืนกล้อง',[]),section('overdue','เกินกำหนด',[])],inventory:[camera]});
+ assert.match(bodyText(empty),/ไม่มีงานส่งมอบหรือรับคืนวันนี้/);
+ assert.doesNotMatch(bodyText(empty),/ส่งมอบกล้อง \(0\)|รับคืนกล้อง \(0\)|เกินกำหนด \(0\)/);
+ const b={...booking,customer:'แพรว',amountPaid:null,quotedAmount:300};
+ const many=Array.from({length:5},(_,i)=>({...b,id:'ref-'+i,customer:'ตัวอย่าง '+i}));
+ const dashboard=dailyCard({today:dates.startDate,sections:[section('payment','ตรวจยอดชำระ',[b]),section('pickup','ส่งมอบกล้อง',[b]),section('overdue','เกินกำหนด',many,{viewAllAction:postbackAction('ดูทั้งหมด','calendar','overdue')})],inventory:[camera],summary:{pickups:1,returns:0,overdue:5,paymentAttention:1}});
+ const body=bodyText(dashboard);
+ assert(body.indexOf('เกินกำหนด (5)')<body.indexOf('ส่งมอบกล้อง (1)'));
+ assert.match(body,/เวลาไม่ระบุ/);assert.match(body,/ยังไม่ทราบยอดชำระ/);assert.match(body,/ดูทั้งหมด/);
+ assert.match(body,/อีก 2 รายการ/);
+ assert.equal((body.match(/DemoCam · แพรว/g)||[]).length,1);
+});
+test('filters and empty state remain visible in calendar and inventory, camera detail separates stock from date availability',()=>{
+ const summary=['กล้อง: Instax Mini 12','ช่วงเวลา: 30 วัน','สถานะ: ทั้งหมด'];
+ const empty=calendarCard({...dates,bookings:[],inventory:[camera],filterSummary:summary});
+ for(const x of summary)assert.match(bodyText(empty),new RegExp(x));assert.match(empty.altText,/พบ 0 รายการ/);
+ const d=cameraDetailCard({camera,availabilityToday:{available:true},nextBooking:{startDate:'2027-01-02',endDate:'2027-01-03'},nextAvailableDate:'2027-01-04',asOfDate:'2027-01-01'});
+ assert.match(bodyText(d),/พร้อมในคลัง/);assert.match(bodyText(d),/คิวถัดไป/);assert.match(bodyText(d),/คาดว่าว่างตามกำหนด/);assert.match(bodyText(d),/ขึ้นอยู่กับการรับคืนตามกำหนด/);
+ assert.match(bodyText(stockCard({inventory:[],filterSummary:['สถานะ: กำลังใช้งาน']})),/สถานะ: กำลังใช้งาน/);
+});
+test('draft, creation review, edit and destructive confirmation clarify price and status',()=>{
+ const draft=draftCard({rows:[{label:'ลูกค้า',value:'แพรว'},{label:'ราคา',value:200}],prompt:'ลูกค้าคืนกล้องด้วยวิธีใด?',actions:[postbackAction('คืนเอง','booking-field','returnMethod:meetup')]});
+ assertFlex(draft);assert.match(bodyText(draft),/ลูกค้าคืนกล้องด้วยวิธีใด/);assert.match(bodyText(draft),/แพรว/);
+ const b={...booking,customer:'แพรว',quotedAmount:200,pickupMethod:'In person pickup'};
+ const create=confirmCard({kind:'create',booking:b,inventory:[camera],estimate:{total:200},priceSource:'auto',includeCustomerFields:true,token:'x'});
+ assert.match(bodyText(create),/ยอดที่จะบันทึกตามราคาประมาณ/);assert.match(bodyText(create),/เวลาไม่ระบุ/);assert.match(bodyText(create),/ยังไม่ทราบยอดชำระ/);
+ const agreed=confirmCard({kind:'create',booking:b,inventory:[camera],estimate:{total:300},priceSource:'agreed',includeCustomerFields:true,token:'x'});
+ assert.match(bodyText(agreed),/ยอดที่ตกลงกับลูกค้า/);assert.match(bodyText(agreed),/฿300/);
+ const conflict=noticeCard({title:'กล้องไม่ว่าง',message:'ช่วงที่ขอ: 1–5 ม.ค.',details:[{label:'ลูกค้า',value:'แพรว'}],kind:'conflict',actions:[postbackAction('เปลี่ยนวันที่','available')]});
+ assertFlex(conflict);assert.match(bodyText(conflict),/แพรว|ช่วงที่ขอ/);assert.doesNotMatch(bodyText(conflict),/object Object/);
+ assert.equal(confirmCard({kind:'cancel',token:'x'}).contents.footer.contents[0].color,'#B32635');
+ const diff=confirmCard({kind:'edit',token:'x',rows:[{label:'กล้อง',value:'DemoCam'},{label:'ยอดตกลง',value:200}],changes:[{label:'ช่วงเช่า',before:'8–10 ม.ค.',after:'8–11 ม.ค.'}]});
+ assert(bodyText(diff).indexOf('ใหม่: 8–11 ม.ค.')<bodyText(diff).indexOf('ยอดตกลง'));
 });

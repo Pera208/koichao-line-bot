@@ -39,6 +39,9 @@ export function createServer(config, {fetchImpl = fetch, handler, log = console.
       body:JSON.stringify({replyToken,messages}),signal:AbortSignal.timeout(8000)
     });
     if (!r.ok) throw new Error('LINE reply status '+r.status);
+    // LINE returns message IDs for quoteable replies. The handler tracks them
+    // by exact staff/chat scope; no content, token or ID goes into logs.
+    try{return await r.json();}catch{return null;}
   };
   if (config.notionWriteEnabled && (!config.notionReadEnabled || !config.stateFile)) throw new Error('Live booking writes require Notion read access and a private durable state file');
   const state = !handler && config.notionReadEnabled ? createStaffState({filePath:config.stateFile}) : null;

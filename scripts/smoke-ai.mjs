@@ -3,12 +3,13 @@ import {readConfig} from '../src/server.mjs';
 import {parseBookingIntake,createIntakeModel} from '../src/booking-intake.mjs';
 import {planNaturalAmendment} from '../src/amendment-intent.mjs';
 import {planNaturalBusinessQuery,planNaturalQuote} from '../src/business-query.mjs';
-const config=readConfig(),now=new Date('2026-12-31T14:00:00Z'),model=createIntakeModel(config);
+const config=readConfig(),now=new Date('2026-12-31T14:00:00Z'),actualModel=createIntakeModel(config);
+let calls=0,successfulCalls=0;const model=async(...args)=>{calls++;const result=await actualModel(...args);successfulCalls++;return result;};
 const inventory=[{id:'fake-cam-1',name:'Instax Mini 12',status:'Available',condition:'Good',pricePerDay:100},{id:'fake-cam-2',name:'OtherCam',status:'Available',condition:'Good',pricePerDay:150},{id:'fake-cam-3',name:'Canon A2300',status:'Available',condition:'Good',pricePerDay:125},{id:'fake-cam-4',name:'Canon FTb (Manual)',status:'Available',condition:'Good',pricePerDay:100}];
 const booking={id:'fake-booking',cameraIds:['fake-cam-1'],startDate:'2027-01-05',endDate:'2027-01-07',status:'Pending',quotedAmount:300,amountPaid:null,pickupMethod:'In person pickup',returnMethod:'EMS'};
 const bookings=[booking,{...booking,id:'fake-booking-2',cameraIds:['fake-cam-2'],status:'Completed',quotedAmount:450,amountPaid:400}];
 let failures=0;
-async function check(test,fn){const began=Date.now();try{const r=await fn();if(!r.ok)failures++;console.log(JSON.stringify({test,...r,elapsedMs:Date.now()-began}));}catch{failures++;console.log(JSON.stringify({test,ok:false,elapsedMs:Date.now()-began}));}}
+async function check(test,fn,{requireModel=true}={}){const began=Date.now(),before=calls,successBefore=successfulCalls;try{const r=await fn(),actualCalls=calls-before,actualSuccess=successfulCalls-successBefore;const ok=r.ok&&(requireModel?actualSuccess>0:actualCalls===0);if(!ok)failures++;console.log(JSON.stringify({test,...r,ok,actualCalls,actualSuccess,elapsedMs:Date.now()-began}));}catch{failures++;console.log(JSON.stringify({test,ok:false,actualCalls:calls-before,actualSuccess:successfulCalls-successBefore,elapsedMs:Date.now()-began}));}}
 await check('pasted_customer_template',async()=>{
  const input='ฟอร์มรายละเอียดการเช่ากล้อง\nกรุณากรอกข้อมูล\nชื่อ : Fictional Person\nเบอร์โทร : 080-123-4567\nกล้อง : instax mini 12\nวันที่เช่า : 1 jan - 5 jan\nรูปแบบการรับกล้อง : grab\nวัน / เวลารับกล้อง : 1 jan 10 am\nที่อยู่จัดส่ง / สถานที่นัดรับ : Fictional pickup\nรูปแบบการคืนร้าน : grab\nวัน / เวลาส่งคืน : 5 jan 6 pm\nสถานที่นัดคืน : Fictional return';
  const r=await parseBookingIntake(input,{inventory,now,model}),f=r.fields;
@@ -19,8 +20,8 @@ await check('natural_availability',async()=>{
  return {ok:!r.localFallback&&!r.issues.length&&r.action==='available'&&r.input==='2027-01-01 | 2027-01-01',usedModel:!r.localFallback};
 });
 await check('natural_amendment',async()=>{
- const r=await planNaturalAmendment('เลื่อนวันคืนเป็น 8 มกราคม 2570',{inventory,booking,now,model});
- return {ok:!r.localFallback&&!r.issues.length&&!Object.hasOwn(r.fields,'startDate')&&r.fields.endDate==='2027-01-08',usedModel:!r.localFallback};
+ const r=await planNaturalAmendment('จริงๆ คืนวันที่ 8 มกราคม 2570 และเปลี่ยนเป็นคืนผ่าน Grab',{inventory,booking,now,model});
+ return {ok:!r.localFallback&&!r.issues.length&&!Object.hasOwn(r.fields,'startDate')&&r.fields.endDate==='2027-01-08'&&r.fields.returnMethod==='Line Man / Grab',usedModel:!r.localFallback};
 });
 await check('abbreviated_thai_booking',async()=>{
  const r=await parseBookingIntake('ลูกค้า TEST ขอเช่า Canon FTb วันที่ 8-9 ม.ค. 2570 รับเองคืนเองที่ร้าน',{inventory,now,model});
@@ -38,4 +39,12 @@ await check('compact_availability',async()=>{
  const r=await planNaturalBusinessQuery('A2300 ว่าง 8-10 ม.ค. 2570 ไหม',{inventory,bookings,now,model});
  return {ok:r.action==='available'&&!r.issues.length&&r.startDate==='2027-01-08'&&r.endDate==='2027-01-10'&&r.cameraNames?.includes('Canon A2300'),usedModel:!r.localFallback};
 });
+await check('local_contextual_method',async()=>{
+ const r=await parseBookingIntake('EMS',{inventory,now,model,existingFields:{pickupMethod:'Line Man / Grab'},requestedFields:['returnMethod']});
+ return {ok:r.handledLocally&&!r.issues.length&&r.fields.returnMethod==='EMS',usedModel:r.usedModel};
+},{requireModel:false});
+await check('local_private_question',async()=>{
+ const r=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{inventory,bookings,now,model,preferLocal:true});
+ return {ok:!r.issues.length&&r.action==='available'&&r.input==='2027-01-01 | 2027-01-01'};
+},{requireModel:false});
 if(failures)process.exitCode=1;

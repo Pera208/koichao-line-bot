@@ -234,7 +234,7 @@ export async function planNaturalAmendment(input,{inventory,booking,now=new Date
  if(Object.keys(localFields).length){
   const matches=Object.entries(localFields).every(([key,value])=>out[key]===value);
   const extras=Object.keys(out).filter(key=>!Object.hasOwn(localFields,key));
-  if(!parsed.usedModel||parsed.issues.length||!matches||extras.length)
+  if((!parsed.usedModel&&!parsed.handledLocally)||parsed.issues.length||!matches||extras.length)
    return {fields:localFields,issues:[],localFallback:true};
  }
  if(parsed.issues.length)return {fields:{},issues:parsed.issues};
@@ -245,5 +245,5 @@ export async function planNaturalAmendment(input,{inventory,booking,now=new Date
  if(out.startDate||out.endDate){
   try{dateRange(out.startDate??booking.startDate,out.endDate??booking.endDate);}catch{return issue('ช่วงวันที่หลังแก้ไขไม่ถูกต้อง กรุณาระบุวันรับและวันคืน');}
  }
- return {fields:out,issues:[],...(!parsed.usedModel?{localFallback:true}:{})};
+ return {fields:out,issues:[],...(!parsed.usedModel&&!parsed.handledLocally?{localFallback:true}:{})};
 }

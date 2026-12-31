@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   dateRange, addDays, resolveCamera, bookingRef, resolveBooking, checkAvailability,
-  quote, calendarBookings, revenueSummary,
+  quote, calendarBookings, revenueSummary, derivePaymentState,
 } from '../src/rental-domain.mjs';
 
 const camera = { id: 'c1', name: 'Fuji FinePix J10', pricePerDay: 175, status: 'Available', condition: 'Good' };
@@ -141,7 +141,7 @@ test('revenue grouped by valid rental start month, explicit amount paid only, un
   assert.deepEqual(revenueSummary({bookings:records,month:'2027-01'}),{
     month:'2027-01',counts:{completed:2,renting:1,pending:2},
     bookedEstimate:152.60,completedEstimate:132.40,recordedPayments:22.35,
-    unknownPaymentCount:2,unknownEstimateCount:1,
+    unknownPaymentCount:2,unknownEstimateCount:1,knownOutstanding:0,unknownBalanceCount:4,exceptionalPaymentCount:1,
   });
   assert.throws(() => revenueSummary({bookings:records,month:'2027-13'}));
 });
@@ -169,4 +169,19 @@ test('Notion estimated revenue parses strictly formatted nonnegative THB formula
   assert.equal(result.unknownEstimateCount,invalid.length);
   assert.equal(result.recordedPayments,0);
   assert.equal(result.unknownPaymentCount,records.length);
+});
+
+
+test('payment state ignores stale Notion select; unknown/zero/partial/full/exceptional distinguish data',()=>{
+  const state=(amountPaid,quotedAmount,extra={})=>derivePaymentState({amountPaid,quotedAmount,paymentStatus:'Unpaid',...extra});
+  assert.equal(state(null,200).status,'Unknown');assert.equal(state(null,200).outstanding,null);
+  assert.equal(state(0,200).status,'Unpaid');assert.equal(state(0,200).outstanding,200);
+  assert.equal(state(50,200).status,'Partial');assert.equal(state(50,200).outstanding,150);
+  assert.equal(state(200,200).status,'Paid');assert.equal(state(200,200).outstanding,0);
+  assert.equal(state(0,0).status,'Paid');
+  assert.equal(state(100,200).status,'Partial');assert.equal(state(100,100).status,'Paid');
+  assert.equal(state(250,200).status,'Overpaid');assert.equal(state(250,200).overpayment,50);
+  assert.equal(state(-1,200).status,'Exceptional');assert.equal(state(1.001,200).status,'Exceptional');
+  assert.equal(state(100,null).status,'Unknown');assert.equal(state(100,null).paid,100);
+  assert.equal(state(100,200,{status:'Cancelled'}).status,'Partial');
 });

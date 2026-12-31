@@ -144,6 +144,32 @@ function moneyCents(value) {
   const cents = Math.round((value + Number.EPSILON) * 100);
   return Number.isSafeInteger(cents) ? cents : null;
 }
+// Payment truth comes from recorded, valid currency amounts, never a legacy
+// select label. Invalid data is exceptional; absent data is unknown.
+export function derivePaymentState(booking) {
+  const strictCents = v => {
+    const n = moneyCents(v);
+    return n !== null && Math.abs(v - n / 100) < 1e-8 ? n : null;
+  };
+  const paidCents = strictCents(booking?.amountPaid);
+  const agreedCents = strictCents(booking?.quotedAmount);
+  const invalid = (booking?.amountPaid != null && paidCents === null)
+    || (booking?.quotedAmount != null && agreedCents === null);
+  let status = 'Unknown', outstanding = null, overpayment = null;
+  if (invalid) status = 'Exceptional';
+  else if (paidCents !== null && agreedCents !== null) {
+    outstanding = Math.max(0, agreedCents - paidCents) / 100;
+    if (paidCents > agreedCents) {
+      status = 'Overpaid'; overpayment = (paidCents - agreedCents) / 100;
+    } else if (paidCents === agreedCents) status = 'Paid';
+    else if (paidCents === 0) status = 'Unpaid';
+    else status = 'Partial';
+  }
+  const label = {Unknown:paidCents===null?'ยังไม่ทราบยอดชำระ':'ยังไม่ทราบยอดค้างชำระ',Unpaid:'ยังไม่ชำระ',Partial:'ชำระบางส่วน',
+    Paid:'ชำระครบแล้ว',Overpaid:'ชำระเกินยอดตกลง',Exceptional:'ยอดชำระผิดปกติ'}[status];
+  return {status,label,paid:paidCents===null?null:paidCents/100,agreed:agreedCents===null?null:agreedCents/100,outstanding,overpayment};
+}
+
 // A Notion formula can return a currency label; parse only the known format,
 // not arbitrary user text, numeric strings, symbols, or other currencies.
 function estimateCents(value) {
@@ -201,7 +227,7 @@ export function revenueSummary({ bookings, month }) {
   }
   const counts = { completed: 0, renting: 0, pending: 0 };
   let bookedEstimate = 0, completedEstimate = 0, recordedPayments = 0;
-  let unknownPaymentCount = 0, unknownEstimateCount = 0;
+  let unknownPaymentCount = 0, unknownEstimateCount = 0, knownOutstanding = 0, unknownBalanceCount = 0, exceptionalPaymentCount = 0;
   for (const booking of bookings) {
     const status = statusOf(booking?.status);
     if (!Object.hasOwn(counts, status)) continue;
@@ -214,12 +240,17 @@ export function revenueSummary({ bookings, month }) {
       bookedEstimate = safeAdd(bookedEstimate, estimate);
       if (status === 'completed') completedEstimate = safeAdd(completedEstimate, estimate);
     }
-    const paid = moneyCents(booking.amountPaid);
+    const payment = derivePaymentState(booking);
+    const paid = moneyCents(payment.paid);
+    if (payment.outstanding === null) unknownBalanceCount++;
+    else knownOutstanding = safeAdd(knownOutstanding, moneyCents(payment.outstanding));
+    if (['Exceptional','Overpaid'].includes(payment.status)) exceptionalPaymentCount++;
     if (paid === null) unknownPaymentCount++;
     else recordedPayments = safeAdd(recordedPayments, paid);
   }
   return {
     month, counts, bookedEstimate: bookedEstimate / 100, completedEstimate: completedEstimate / 100,
     recordedPayments: recordedPayments / 100, unknownPaymentCount, unknownEstimateCount,
+    knownOutstanding: knownOutstanding / 100, unknownBalanceCount, exceptionalPaymentCount,
   };
 }

@@ -17,7 +17,7 @@ function harness({booking=initial,bookings,clock='2027-01-07T04:00:00Z',model}={
   listInventory:async()=>structuredClone(inventory),listBookings:async()=>structuredClone(rows),
   getBooking:async id=>structuredClone(rows.find(r=>r.id===id)),
   updateBooking:async(id,patch)=>{if(notionError)throw notionError;const b=rows.find(r=>r.id===id);Object.assign(b,patch);updates.push(structuredClone(patch));return structuredClone(b);},
-  createBooking:async draft=>{const b={id:'new-booking',...draft,status:'Pending',paymentStatus:'Unpaid',amountPaid:null,pickedUpAt:null,returnedAt:null};rows.push(b);creates.push(draft);return structuredClone(b);}
+  createBooking:async draft=>{const b={id:'new-booking',...draft,status:'Pending',paymentStatus:null,amountPaid:null,pickedUpAt:null,returnedAt:null};rows.push(b);creates.push(draft);return structuredClone(b);}
  };
  const stage=(src,op,title,rows,warnings,oldToken,options={})=>{
   const pending=oldToken?state.replacePending(scope(src),oldToken,op):state.stage(scope(src),op);
@@ -121,4 +121,38 @@ test('confirm refuses old draft while scoped revision is still processing',async
  h.state.setSession(h.scope(staff),{purpose:'booking-draft',token:t,processing:true});
  const response=await h.handle('confirm',t);assert.match(body(response),/กำลังแก้ไขร่างนี้/);assert.equal(h.updates.length,0);
  h.state.clearSession(h.scope(staff));await h.handle('confirm',t);assert.equal(h.updates.length,1);
+});
+
+
+test('unknown payment prompt names booking and never offers additive payment', async()=>{
+ const h=harness({booking:{...initial,amountPaid:null,paymentStatus:'Unpaid'}});
+ const prompt=await h.handle('payment',initial.ref);
+ assert.match(body(prompt),/ทดสอบ/);assert.match(body(prompt),/Canon FTb/);assert.match(body(prompt),/ยังไม่ทราบยอดชำระ/);
+ assert.notEqual(findAction(prompt,'paymentmode'),initial.ref+'|additional');
+ assert.doesNotMatch(body(prompt),/รับเงินเพิ่ม/);
+ const denied=await h.handle('paymentmode',initial.ref+'|additional');assert.equal(findAction(denied,'confirm'),null);
+ const draft=await h.incoming('ยอดชำระสะสม 0 บาท');
+ assert.match(body(draft),/ยังไม่ชำระ/);assert.match(body(draft),/ค้างชำระเดิม/);
+ await h.handle('confirm',token(draft));assert.equal(h.rows[0].amountPaid,0);
+ const updated=await h.handle('payment',initial.ref);assert.match(body(updated),/รับเงินเพิ่ม/);
+});
+test('completed/cancelled operations cannot reenter lifecycle; overdue return remains allowed',async()=>{
+ for(const status of ['Completed','Cancelled']) {
+   const h=harness({booking:{...initial,status},clock:'2027-01-10T04:00:00Z'});
+   for(const kind of ['pickup','return','cancelbooking']) {
+     const result=await h.handle(kind,initial.ref);assert.equal(findAction(result,'confirm'),null);assert.equal(h.updates.length,0);
+   }
+ }
+ const h=harness({booking:{...initial,status:'Renting'},clock:'2027-01-10T04:00:00Z'});
+ const draft=await h.handle('return',initial.ref);await h.handle('confirm',token(draft));assert.equal(h.rows[0].status,'Completed');
+});
+
+test('selected natural payment supports exact booking ref/customer and explicit amount semantics',async()=>{
+ const h=harness();await h.handle('payment',initial.ref);
+ const draft=await h.incoming('ช่วยรับเงินเพิ่ม 25 บาท ลูกค้าทดสอบ ครับ');
+ const t=token(draft);assert.equal(h.state.inspect(h.scope(staff),t).patch.amountPaid,75);
+ await h.handle('confirm',t);
+ await h.handle('payment',initial.ref);
+ const corrected=await h.incoming('ยอดชำระสะสม 100 บาท KC-EXAMPLE');
+ assert.equal(h.state.inspect(h.scope(staff),token(corrected)).patch.amountPaid,100);
 });

@@ -8,7 +8,7 @@ function mock(rows=[], inventory=[{id:'cam1',name:'Synthetic camera',status:'Ava
   const state={rows:structuredClone(rows),inventory:structuredClone(inventory),creates:0,updates:0};
   const store={
     listInventory:async()=>structuredClone(state.inventory),listBookings:async()=>structuredClone(state.rows),getBooking:async id=>structuredClone(state.rows.find(row=>row.id===id)),
-    createBooking:async data=>{state.creates++; const row=booking({...data,id:`new-${state.creates}`}); state.rows.push(row); return structuredClone(row);},
+    createBooking:async data=>{state.creates++; const row=booking({...data,id:`new-${state.creates}`,paymentStatus:null}); state.rows.push(row); return structuredClone(row);},
     updateBooking:async(id,patch)=>{state.updates++; const row=state.rows.find(row=>row.id===id); Object.assign(row,patch); return structuredClone(row);},
   };
   const executor=createMutationExecutor({store,now:()=>new Date(typeof clock === 'function' ? clock() : clock)});
@@ -101,4 +101,11 @@ test('create confirmation rejects a start date that became past midnight in Bang
   assert.equal(after.state.creates,0);
   const valid=await after.execute(create({...draft,startDate:'2027-01-02',quotedAmount:200}));
   assert.equal(valid.booking.startDate,'2027-01-02');
+});
+
+
+test('changing quote keeps an unknown amount unknown and clears contradictory legacy label',async()=>{
+  const initial=booking({amountPaid:null,paymentStatus:'Unpaid'});const {execute,state}=mock([initial]);
+  await execute(update('edit',initial,{quotedAmount:400}));
+  assert.equal(state.rows[0].amountPaid,null);assert.equal(state.rows[0].paymentStatus,null);
 });

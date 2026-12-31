@@ -25,21 +25,18 @@ test('staff DMs require explicit opt-in and existing staff membership',()=>{
   assert(!authorized(dm,{...config,allowStaffDm:true,staffIds:[]}));
   assert.equal(readConfig({}).allowStaffDm,false);
 });
-test('menu contains 12 quick reply actions and ignores ordinary chat',()=>{
-  assert.equal(menu().quickReply.items.length,12);assert.equal(matchCommand('ค่อยเช่า').action,'menu');
-  assert.equal(menu().text,'ค่อยเช่า 📷 เลือกเมนูได้เลย');assert(menu().text.length<60);
-  for (const item of menu().quickReply.items) {
-    assert.equal(item.action.type,'message');assert(item.action.text.startsWith('#'));
-    assert(matchCommand(item.action.text));
-    assert(item.action.label.length<=20);
-  }
-  assert.equal(matchCommand('#จองกล้อง').action,'book');
-  assert.equal(matchCommand('#เมนู').action,'menu');
-  assert.equal(matchCommand('#ช่วยเหลือ').action,'help');
-  assert.equal(matchCommand('#จอง synthetic').input,'synthetic');
-  assert.equal(matchCommand('#มหาลัย'),null);
-  assert.equal(matchCommand('ค่อยเช่า วันนี้').action,'today');assert.equal(matchCommand('#สรุปวันนี้').action,'today');assert.equal(matchCommand('#วันนี้').action,'today');assert.equal(matchCommand('ค่อยเช่า จอง test').input,'test');
-  assert.equal(matchCommand('วันนี้กินไร'),null);
+function allActions(node,out=[]){
+ if(node&&typeof node==='object'){if(node.type==='postback')out.push(new URLSearchParams(node.data).get('action'));for(const v of Object.values(node))allActions(v,out);}return out;
+}
+test('menu has six primary persistent routes plus secondary actions, and ignores ordinary chat',()=>{
+ const m=menu();assert.equal(m.type,'flex');
+ const actions=allActions(m);for(const a of ['book','available','today','calendar','stock','finance','quote','businessquery','help'])assert(actions.includes(a),a);
+ assert.equal(matchCommand('ค่อยเช่า').action,'menu');assert.equal(matchCommand('#จองกล้อง').action,'book');
+ assert.equal(matchCommand('#เมนู').action,'menu');assert.equal(matchCommand('#ช่วยเหลือ').action,'help');
+ assert.equal(matchCommand('#จอง synthetic').input,'synthetic');assert.equal(matchCommand('#มหาลัย'),null);
+ assert.equal(matchCommand('ค่อยเช่า วันนี้').action,'today');assert.equal(matchCommand('#สรุปวันนี้').action,'today');assert.equal(matchCommand('#วันนี้').action,'today');assert.equal(matchCommand('ค่อยเช่า จอง test').input,'test');
+ assert.equal(matchCommand('วันนี้กินไร'),null);
+ assert.equal(matchCommand('#การเงิน').action,'finance');
 });
 test('validation rejects invalid dates, picks out fields, flags conflict',()=>{
   assert.deepEqual(validateExtraction(booking),{...booking,issues:[]});
@@ -59,7 +56,7 @@ test('webhook handler offers only operational menu and ignores legacy demo comma
   const handle=createHandler(config,{reply:async(_,messages)=>replies.push(messages[0]),extract:async()=>{count++;throw Error('never call model');}});
   assert.equal(await handle(event('ค่อยเช่า',{...source,userId:'other'})),false);
   assert.equal(await handle(event('random chat')),false);
-  await handle(event('ค่อยเช่า'));assert.equal(replies[0].quickReply.items.length,12);
+  await handle(event('ค่อยเช่า'));assert.equal(replies[0].type,'flex');assert(allActions(replies[0]).includes('finance'));
   await handle(event('ค่อยเช่า จอง test'));assert.equal(count,0);
   await handle(event('#จองกล้อง'));assert.equal(replies.at(-1).quickReply.items[0].action.text,'#เมนู');
   const before=replies.length;
@@ -67,8 +64,8 @@ test('webhook handler offers only operational menu and ignores legacy demo comma
     assert.equal(matchCommand(command),null);assert.equal(await handle(event(command)),false);
   }
   assert.equal(replies.length,before);assert.equal(count,0);
-  await handle(event('#เมนู'));assert(replies.at(-1).text.length<60);
-  await handle(event('#ช่วยเหลือ'));assert(replies.at(-1).text.includes('#จองกล้อง'));assert(!JSON.stringify(replies).includes('ทดสอบ'));
+  await handle(event('#เมนู'));assert.equal(replies.at(-1).type,'flex');
+  await handle(event('#ช่วยเหลือ'));assert(replies.at(-1).text.includes('จองกล้อง'));assert(!JSON.stringify(replies).includes('ทดสอบ'));
 });
 test('signed HTTP requests, unsigned rejection and health endpoint',async(t)=>{
   let received=0;
@@ -112,4 +109,20 @@ test('concurrent webhooks serialize only the same staff member and chat',async()
  await handler(event('#จองกล้อง',{...source,userId:'other-staff'}));
  assert.deepEqual(seen,[['test-staff','businessquery'],['other-staff','book']]);
  gate.resolve();await Promise.all([first,next]);assert.deepEqual(seen.at(-1),['test-staff','book']);
+});
+
+test('self mention and a reply to own bot response invoke group handler, other quotes do not',async()=>{
+ const events=[],replies=[];const h=createHandler({...config,allowGroupMembers:true},{reply:async(_,messages)=>{replies.push(messages[0]);return {sentMessages:[{id:'bot-message-'+replies.length}]};},operations:{
+   handle:async()=>({type:'text',text:'reply'}),
+   handleIncoming:async e=>{events.push(e);return e.botInvoked?{type:'text',text:'answer'}:null;}
+ }});
+ await h(event('#เมนู'));
+ await h({...event('@Bot กล้องว่างพรุ่งนี้'),message:{type:'text',text:'@Bot กล้องว่างพรุ่งนี้',mention:{mentionees:[{type:'user',isSelf:true,index:0,length:4}]}}});
+ assert.equal(events.at(-1).message.text,'กล้องว่างพรุ่งนี้');assert.equal(events.at(-1).botInvoked,true);
+ await h({...event('กล้องว่างพรุ่งนี้'),message:{type:'text',text:'กล้องว่างพรุ่งนี้',quotedMessageId:'bot-message-1'}});
+ assert.equal(events.at(-1).botInvoked,true);
+ await h({...event('กล้องว่างพรุ่งนี้',{...source,userId:'other'}),message:{type:'text',text:'กล้องว่างพรุ่งนี้',quotedMessageId:'bot-message-1'}});
+ assert.equal(events.at(-1).botInvoked,undefined);
+ await h({...event('กล้องว่างพรุ่งนี้'),message:{type:'text',text:'กล้องว่างพรุ่งนี้',mention:{mentionees:[{type:'user',isSelf:false,index:0,length:4}]}}});
+ assert.equal(events.at(-1).botInvoked,undefined);
 });
