@@ -6,7 +6,7 @@ export const WAKE = 'ค่อยเช่า';
 export const COMMANDS = [
   ['book', 'จองกล้อง'], ['available', 'เช็กกล้องว่าง'], ['calendar', 'ตารางเช่า'],
   ['quote', 'คำนวณราคา'], ['pickup', 'รับกล้อง'], ['return', 'คืนกล้อง'],
-  ['edit', 'แก้ไขการจอง'], ['payment', 'ชำระเงิน'], ['today', 'สรุปวันนี้'],
+  ['edit', 'แก้ไขการจอง'], ['payment', 'ชำระเงิน'],
   ['revenue', 'สรุปรายได้'], ['stock', 'สต็อกกล้อง'], ['help', 'ช่วยเหลือ']
 ];
 const fixtures = {
@@ -51,7 +51,7 @@ export function matchCommand(input) {
   if (remainder === 'ทดสอบแชท') return { action: 'chat' };
   if (remainder === 'ทดสอบออฟไลน์') return { action: 'offline' };
   if (remainder === 'เมนู' || remainder === 'กลับเมนู') return { action: 'menu' };
-  if (remainder === 'วันนี้') return { action: 'today' };
+  if (remainder === 'วันนี้' || remainder === 'สรุปวันนี้') return null;
   if (remainder === 'ว่าง') return { action: 'available' };
   if (remainder === 'ราคา') return { action: 'quote' };
   const found = COMMANDS.find(([,label]) => label === remainder);

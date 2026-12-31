@@ -96,7 +96,6 @@ An example of a **fictional** structured form:
 | `#คืนกล้อง` | Record return | Planned |
 | `#แก้ไขการจอง` | Edit a booking | Planned |
 | `#ชำระเงิน` | Payment workflow | Planned |
-| `#สรุปวันนี้` | Daily operations summary | Planned |
 | `#สรุปรายได้` | Revenue summary | Planned |
 | `#สต็อกกล้อง` | Inventory lookup | Planned |
 
