@@ -26,6 +26,7 @@ If already cloned, use `git pull --ff-only`; don't overwrite a populated .env. O
 4. Paste the HTTPS URL into LINE Developers Console, click Verify, enable Use webhook, and invite the bot to a private staff test group. Disable greeting/auto replies.
 5. To discover allowlist values, temporarily set LINE_DISCOVERY_MODE=true and leave LINE_ALLOWED_GROUP_ID blank; restart. Each authorized staff member types the exact wake word. The server logs group/user IDs for these signed discovery events, without replying or processing customer content. Then disable discovery, set LINE_ALLOWED_GROUP_ID and comma-separated LINE_ALLOWED_STAFF_IDS, and restart. The bot is fail-closed by default; only that group and the allowlisted people may trigger it.
 6. Type `ค่อยเช่า`, then select จองกล้อง → ทดสอบด้วยข้อมูลจำลอง (or type `ค่อยเช่า ทดสอบ`). The result is a draft-only Flex card.
+7. To test without disturbing the group, optionally set LINE_ALLOW_STAFF_DM=true and restart. Only existing allowlisted staff can use private chat; group permissions stay unchanged. DMs default to disabled.
 
 ### LLM and privacy
 
