@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { checkAvailability, quote, bookingRef, dateRange } from './rental-domain.mjs';
 
 const methods = ['Line Man / Grab', 'EMS', 'In person pickup'];
@@ -27,7 +28,8 @@ function money(value) { require(validMoney(value), 'ยอดเงินไม�
 function paymentStatus(amount, quoted) { return amount === quoted ? 'Paid' : amount === 0 ? 'Unpaid' : 'Partial'; }
 const fingerprintFields = ['id', 'cameraIds', 'startDate', 'endDate', 'status', 'pickupMethod', 'returnMethod', 'quotedAmount', 'amountPaid', 'paymentStatus', 'pickedUpAt', 'returnedAt','pickupScheduledAt','returnScheduledAt'];
 export function bookingFingerprint(booking) {
-  return JSON.stringify(Object.fromEntries(fingerprintFields.map(key => [key, key === 'cameraIds' ? sorted(booking?.[key]) : booking?.[key] ?? null])));
+  const fields = [...fingerprintFields,'customer','customerContact','address','returnLocation'];
+  return createHash('sha256').update(JSON.stringify(Object.fromEntries(fields.map(key => [key, key === 'cameraIds' ? sorted(booking?.[key]) : booking?.[key] ?? null])))).digest('hex');
 }
 function cleanBooking(row) {
   return Object.fromEntries([...fingerprintFields, 'ref', 'totalRevenueEstimate'].map(key => [key, key === 'cameraIds' ? [...(row[key] ?? [])] : row[key] ?? null]));
@@ -46,7 +48,7 @@ function findRef(bookings, ref) {
     try { return bookingRef(row).toLowerCase() === ref.toLowerCase(); } catch { return false; }
   });
 }
-function createIdentity(draft) { return Object.fromEntries(['cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt'].filter(k=>has(draft,k)).map(k=>[k,draft[k]])); }
+function createIdentity(draft) { return Object.fromEntries(['customer','customerContact','address','returnLocation','cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt'].filter(k=>has(draft,k)).map(k=>[k,draft[k]])); }
 function scheduled(value,day){if(value!=null)require(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:00\+07:00$/.test(value)&&Number.isFinite(Date.parse(value))&&value.slice(0,10)===day,'เวลานัดไม่ตรงวันเช่า');}
 function verifyAvailability({inventory, bookings, draft, excludeBookingId, expectedRates, checkRates = true, referenceDate}) {
   cameraIds(draft.cameraIds);
@@ -72,6 +74,19 @@ function verifyAvailability({inventory, bookings, draft, excludeBookingId, expec
     }
   }
 }
+// Identical eligibility at preview and final execution; final reads are always fresh.
+export function preflightPickup({current, inventory, bookings, now = () => new Date()}) {
+  require(current?.status === 'Pending', 'รับกล้องได้เฉพาะรายการรอรับ');
+  const timestamp = now();
+  const today = todayBangkok(timestamp);
+  dateRange(current.startDate,current.endDate);
+  require(today <= current.endDate, 'เลยวันที่สิ้นสุดการเช่าแล้ว กรุณาแก้ไขวันที่ก่อนรับกล้อง');
+  require(today >= current.startDate, 'ยังไม่ถึงวันเริ่มเช่า กรุณาแก้ไขวันที่ก่อนรับกล้อง');
+  require(!bookings.some(row => row.id !== current.id && row.status === 'Renting' && row.cameraIds?.some(id => current.cameraIds?.includes(id))), 'กล้องยังอยู่กับลูกค้ารายอื่น');
+  verifyAvailability({inventory,bookings,draft:current,excludeBookingId:current.id,checkRates:false,referenceDate:today});
+  return timestamp;
+}
+
 export function createMutationExecutor({store, now = () => new Date()}) {
   let tail = Promise.resolve();
   async function create(operation) {
@@ -118,9 +133,13 @@ export function createMutationExecutor({store, now = () => new Date()}) {
     let warning;
     switch (kind) {
       case 'edit': {
-        keys(input, ['cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt']);
+        keys(input, ['cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt','customer','customerContact','address','returnLocation']);
         require(Object.keys(input).length > 0 && ['Pending','Renting'].includes(current.status), 'แก้ไขได้เฉพาะรายการรอรับหรือกำลังเช่า');
         patch = {...input};
+        if (has(patch,'customer')) require(validText(patch.customer) && patch.customer.length<=100, 'ชื่อลูกค้าไม่ถูกต้อง');
+        for (const [key,max] of [['customerContact',150],['address',400],['returnLocation',400]]) {
+          if (has(patch,key)) require(patch[key]===null || (validText(patch[key]) && patch[key].length<=max), 'ข้อมูลติดต่อหรือสถานที่ไม่ถูกต้อง');
+        }
         if (has(patch,'pickupMethod')) method(patch.pickupMethod);
         if (has(patch,'returnMethod')) method(patch.returnMethod);
         if (has(patch,'quotedAmount')) {
@@ -145,15 +164,7 @@ export function createMutationExecutor({store, now = () => new Date()}) {
       }
       case 'pickup': {
         keys(input, []);
-        require(current.status === 'Pending', 'รับกล้องได้เฉพาะรายการรอรับ');
-        const timestamp = now();
-        const today = todayBangkok(timestamp);
-        dateRange(current.startDate,current.endDate);
-        require(today <= current.endDate, 'เลยวันที่สิ้นสุดการเช่าแล้ว กรุณาแก้ไขวันที่ก่อนรับกล้อง');
-        // An early handoff changes actual custody; amend the booking dates first.
-        require(today >= current.startDate, 'ยังไม่ถึงวันเริ่มเช่า กรุณาแก้ไขวันที่ก่อนรับกล้อง');
-        require(!bookings.some(row => row.id !== bookingId && row.status === 'Renting' && row.cameraIds?.some(id => current.cameraIds?.includes(id))), 'กล้องยังอยู่กับลูกค้ารายอื่น');
-        verifyAvailability({inventory, bookings, draft:current, excludeBookingId:bookingId, checkRates:false,referenceDate:today});
+        const timestamp = preflightPickup({current,inventory,bookings,now});
         patch = {status:'Renting',pickedUpAt:timestamp.toISOString()};
         break;
       }

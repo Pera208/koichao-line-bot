@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createMutationWorkflows} from '../src/mutation-workflows.mjs';
+import {createStaffState} from '../src/staff-state.mjs';
+import {confirmCard} from '../src/operation-cards.mjs';
+import {bookingFingerprint,createMutationExecutor} from '../src/operation-executor.mjs';
+
+const staff={type:'group',groupId:'g1',userId:'a'},other={type:'group',groupId:'g1',userId:'b'};
+const initial={id:'booking1',ref:'KC-EXAMPLE',customer:'ทดสอบ',customerContact:'0990000000',address:'ที่อยู่จำลอง',cameraIds:['cam1'],startDate:'2027-01-08',endDate:'2027-01-09',pickupScheduledAt:'2027-01-08T10:00:00+07:00',returnScheduledAt:'2027-01-09T18:00:00+07:00',pickupMethod:'EMS',returnMethod:'EMS',status:'Pending',quotedAmount:200,amountPaid:50,paymentStatus:'Partial',pickedUpAt:null,returnedAt:null};
+const stock=[{id:'cam1',name:'Canon FTb',pricePerDay:100,status:'Available',condition:'Good'},{id:'cam2',name:'Instax Mini 9',pricePerDay:150,status:'Available',condition:'Good'}];
+function harness({booking=initial,bookings,clock='2027-01-07T04:00:00Z',model}={}){
+ let rows=structuredClone(bookings??[booking]),inventory=structuredClone(stock),updates=[],creates=[],serial=0,notionError=null;
+ const date=()=>new Date(clock);
+ const state=createStaffState({now:()=>date().getTime(),tokenFactory:()=> 'mut-'+(++serial)});
+ const scope=src=>src.type+':'+(src.groupId??'')+':'+src.userId;
+ const store={
+  listInventory:async()=>structuredClone(inventory),listBookings:async()=>structuredClone(rows),
+  getBooking:async id=>structuredClone(rows.find(r=>r.id===id)),
+  updateBooking:async(id,patch)=>{if(notionError)throw notionError;const b=rows.find(r=>r.id===id);Object.assign(b,patch);updates.push(structuredClone(patch));return structuredClone(b);},
+  createBooking:async draft=>{const b={id:'new-booking',...draft,status:'Pending',paymentStatus:'Unpaid',amountPaid:null,pickedUpAt:null,returnedAt:null};rows.push(b);creates.push(draft);return structuredClone(b);}
+ };
+ const stage=(src,op,title,rows,warnings,oldToken,options={})=>{
+  const pending=oldToken?state.replacePending(scope(src),oldToken,op):state.stage(scope(src),op);
+  if(!pending)throw Error('old token');
+  return confirmCard({title,rows,warnings,...pending,...options,expiresAt:new Date(pending.expiresAt),actions:typeof options.actions==='function'?options.actions(pending):options.actions});
+ };
+ const workflows=createMutationWorkflows({store,state,scope,stage,now:date,intakeModel:model});
+ const handle=(action,input='',source=staff)=>workflows.handle({action,input},{source});
+ const incoming=(text,source=staff)=>workflows.handleIncoming({source,message:{type:'text',text}});
+ return {rows,inventory,store,state,scope,handle,incoming,updates,creates,setClock:v=>clock=v,failNotion:v=>notionError=v};
+}
+function findAction(node,name){
+ if(!node||typeof node!=='object')return null;
+ if(node.type==='postback'&&new URLSearchParams(node.data).get('action')===name)return new URLSearchParams(node.data).get('input');
+ for(const v of Object.values(node)){const found=findAction(v,name);if(found)return found;}
+ return null;
+}
+const token=card=>{const found=findAction(card,'confirm');assert.ok(found,'expected confirmation token: '+JSON.stringify(card));return found;};
+const body=card=>JSON.stringify(card);
+test('future pickup preflight rejects before confirmation, offers edit, valid pickup/return and duplicate confirmation',async()=>{
+ const h=harness();
+ const denied=await h.handle('pickup',initial.ref);assert.equal(findAction(denied,'confirm'),null);assert.ok(findAction(denied,'edit'));assert.match(body(denied),/ยังส่งมอบกล้องไม่ได้/);assert.equal(h.updates.length,0);
+ const badReturn=await h.handle('return',initial.ref);assert.equal(findAction(badReturn,'confirm'),null);assert.match(body(badReturn),/รอรับกล้อง/);
+ h.setClock('2027-01-08T04:00:00Z');
+ const draft=await h.handle('pickup',initial.ref),t=token(draft);assert.match(body(draft),/กำลังเช่า/);assert.equal(h.updates.length,0);
+ const success=await h.handle('confirm',t);assert.match(body(success),/ส่งมอบกล้องแล้ว/);assert.equal(h.rows[0].status,'Renting');assert.equal(h.updates.length,1);
+ assert.match(body(await h.handle('confirm',t)),/บันทึกแล้ว/);assert.equal(h.updates.length,1);
+ const returned=token(await h.handle('return',initial.ref));await h.handle('confirm',returned);assert.equal(h.rows[0].status,'Completed');assert.equal(h.updates.length,2);
+});
+test('pickup custody conflict identified before confirmation',async()=>{
+ const h=harness({clock:'2027-01-08T04:00:00Z',bookings:[initial,{...initial,id:'other',ref:'KC-OTHER',status:'Renting',startDate:'2027-01-01',endDate:'2027-01-02'}]});
+ const result=await h.handle('pickup',initial.ref);assert.match(body(result),/ลูกค้ารายอื่น/);assert.equal(findAction(result,'confirm'),null);assert.equal(h.updates.length,0);
+});
+test('group-scoped selected edit retains dates and price, shows changes, rejects wrong-staff confirmation',async()=>{
+ let modelCalls=0;
+ const h=harness({model:async(text,prompt)=>{modelCalls++;assert.match(text,/เลื่อนวันคืน/);assert(!text.includes(initial.customerContact));return {endDate:'2027-01-10'};}});
+ const prompt=await h.handle('edit',initial.ref);assert.match(body(prompt),/ต้องการแก้ไขอะไร/);
+ assert.equal(await h.incoming('เลื่อนวันคืนเป็น 10 ม.ค.',other),null);
+ const card=await h.incoming('เลื่อนวันคืนเป็น 10 ม.ค.');
+ const t=token(card),op=h.state.inspect(h.scope(staff),t);
+ assert.equal(op.patch.endDate,'2027-01-10');assert.equal(op.patch.returnScheduledAt,null);assert.equal(op.patch.quotedAmount,undefined);assert.equal(op.patch.startDate,undefined);
+ assert.match(body(card),/ยอดตกลงเดิมยังไม่เปลี่ยน/);assert.match(body(card),/฿300/);assert(modelCalls===1);assert.equal(h.updates.length,0);
+ await h.handle('confirm',t,other);assert.equal(h.updates.length,0);
+ const success=await h.handle('confirm',t);assert.match(body(success),/แก้ไขการจองแล้ว/);assert.equal(h.rows[0].endDate,'2027-01-10');assert.equal(h.rows[0].startDate,'2027-01-08');assert.equal(h.rows[0].quotedAmount,200);
+});
+test('structured edit of one date and scheduled time with deliberate repricing replaces old token',async()=>{
+ const h=harness();
+ const draft=await h.handle('edit',initial.ref+'\nวันคืน: 10/1/2570\nเวลานัดคืน: 19:30');
+ const t=token(draft);assert.equal(findAction(draft,'editprice'),t);
+ const first=h.state.inspect(h.scope(staff),t);assert.equal(first.patch.endDate,'2027-01-10');assert.equal(first.patch.returnScheduledAt,'2027-01-10T19:30:00+07:00');assert.equal(first.patch.startDate,undefined);
+ await h.handle('editprice',t);const newDraft=await h.incoming('300');const newToken=token(newDraft);
+ assert.notEqual(t,newToken);assert.equal(h.state.inspect(h.scope(staff),t),null);
+ assert.equal(h.state.inspect(h.scope(staff),newToken).patch.quotedAmount,300);
+ await h.handle('confirm',t);assert.equal(h.updates.length,0);
+ await h.handle('confirm',newToken);assert.equal(h.rows[0].quotedAmount,300);assert.equal(h.rows[0].returnScheduledAt,'2027-01-10T19:30:00+07:00');
+});
+test('contextual payment ambiguity/additional/cumulative/full and cancellation/idempotence',async()=>{
+ const h=harness();
+ const prompt=await h.handle('payment',initial.ref);assert.match(body(prompt),/ชำระก่อนหน้า/);
+ const ambiguous=await h.incoming('25');assert.equal(findAction(ambiguous,'confirm'),null);
+ const draft=await h.incoming('รับเงินเพิ่ม 25 บาท');const t=token(draft);
+ assert.match(body(draft),/฿75/);assert.match(body(draft),/฿125/);
+ assert.equal(h.state.inspect(h.scope(staff),t).patch.amountPaid,75);assert.equal(h.updates.length,0);
+ await h.handle('canceldraft',t);assert.equal(h.updates.length,0);
+ await h.handle('paymentmode',initial.ref+'|cumulative');const next=token(await h.incoming('80'));
+ await h.handle('confirm',next);await h.handle('confirm',next);assert.equal(h.updates.length,1);assert.equal(h.rows[0].amountPaid,80);
+ const full=token(await h.handle('paymentmode',initial.ref+'|full'));await h.handle('confirm',full);assert.equal(h.rows[0].amountPaid,200);assert.equal(h.rows[0].paymentStatus,'Paid');
+});
+test('unknown historic payment cannot be treated as zero for additional payment',async()=>{
+ const h=harness({booking:{...initial,amountPaid:null,paymentStatus:null}});
+ await h.handle('payment',initial.ref);const invalid=await h.incoming('รับเงินเพิ่ม 20 บาท');assert.match(body(invalid),/ไม่ทราบยอดชำระก่อนหน้า/);assert.equal(findAction(invalid,'confirm'),null);
+ const draft=await h.incoming('ยอดชำระสะสม 100 บาท');const t=token(draft);assert.match(body(draft),/ยอดชำระก่อนหน้าไม่ทราบ/);await h.handle('confirm',t);assert.equal(h.rows[0].amountPaid,100);
+});
+test('missing quote accepts an explicit agreed amount with cumulative payment',async()=>{
+ const h=harness({booking:{...initial,quotedAmount:null,amountPaid:null}});await h.handle('payment',initial.ref);
+ const draft=await h.incoming('ยอดตกลง 500 ยอดชำระสะสม 200');
+ const op=h.state.inspect(h.scope(staff),token(draft));assert.equal(op.patch.quotedAmount,500);assert.equal(op.patch.amountPaid,200);
+});
+test('stale contextual operation and concurrent fingerprint change block final write',async()=>{
+ const h=harness();await h.handle('edit',initial.ref);h.rows[0].quotedAmount=250;
+ const stale=await h.incoming('วันคืน: 10/1/2570');assert.match(body(stale),/รายการจองเปลี่ยนแล้ว/);assert.equal(findAction(stale,'confirm'),null);
+ const t=token(await h.handle('edit',initial.ref+'\nวันคืน: 10/1/2570'));h.rows[0].customerContact='0980000001';
+ const result=await h.handle('confirm',t);assert.match(body(result),/ไม่ได้บันทึก/);assert.equal(h.updates.length,0);
+});
+test('confirmation Notion failure never produces false success',async()=>{
+ const h=harness();const t=token(await h.handle('payment',initial.ref+' | 100'));
+ h.failNotion(Object.assign(new Error('fake Notion failure'),{status:400}));
+ const denied=await h.handle('confirm',t);assert.match(body(denied),/ไม่ได้บันทึก/);assert.equal(h.updates.length,0);
+ assert.match(body(await h.handle('confirm',t)),/ยกเลิก/);
+});
+test('create ref reconciliation verifies customer identity, no customer fields returned to executor result',async()=>{
+ const h=harness({bookings:[]});
+ const exec=createMutationExecutor({store:h.store,now:()=>new Date('2027-01-07T04:00:00Z')});
+ const draft={ref:'KC-COLLIDE',customer:'ทดสอบ A',cameraIds:['cam1'],startDate:'2027-01-08',endDate:'2027-01-09',pickupMethod:'EMS',returnMethod:'EMS',quotedAmount:200,customerContact:'0990000000'};
+ const result=await exec.execute({kind:'create',draft});assert.equal(result.booking.customer,undefined);
+ await assert.rejects(()=>exec.execute({kind:'create',draft:{...draft,customer:'ทดสอบ B'}}),e=>e.uncertain===false);
+ assert.equal(h.creates.length,1);
+});
+test('confirm refuses old draft while scoped revision is still processing',async()=>{
+ const h=harness();const t=token(await h.handle('edit',initial.ref+'\nวันคืน: 10/1/2570'));
+ h.state.setSession(h.scope(staff),{purpose:'booking-draft',token:t,processing:true});
+ const response=await h.handle('confirm',t);assert.match(body(response),/กำลังแก้ไขร่างนี้/);assert.equal(h.updates.length,0);
+ h.state.clearSession(h.scope(staff));await h.handle('confirm',t);assert.equal(h.updates.length,1);
+});

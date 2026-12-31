@@ -189,7 +189,15 @@ export function createStaffState({
   function swept(t, restart = false) {
     const next = {
       ...state,
-      sessions: state.sessions.filter(s => s.expiresAt > t),
+      sessions: state.sessions.flatMap(s=>{
+        if(s.expiresAt<=t)return [];
+        // A restarted process cannot finish an old in-flight read/inference.
+        // Retain known fields, but unblock recoverable processing; loading
+        // contexts may not yet contain complete fields, so discard only them.
+        if(restart&&s.data?.loading===true)return [];
+        if(restart&&s.data?.processing===true)return [{...s,data:{...s.data,processing:false}}];
+        return [s];
+      }),
       operations: state.operations.flatMap(entry => {
         if (entry.status === 'executing' && (restart || entry.expiresAt <= t)) {
           return [terminal(entry, 'uncertain', t)];
@@ -204,6 +212,7 @@ export function createStaffState({
       })
     };
     if (next.sessions.length !== state.sessions.length ||
+        next.sessions.some((entry,i)=>entry!==state.sessions[i]) ||
         next.operations.length !== state.operations.length ||
         next.operations.some((entry, index) => entry !== state.operations[index])) commit(next);
   }

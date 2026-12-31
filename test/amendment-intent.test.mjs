@@ -84,3 +84,18 @@ test('combined fields, clear date range from/to and dangling requests',async()=>
   const all=await run('เปลี่ยนกล้องทั้งหมดเป็น Synthetic Camera Beta',{booking:multi});
   assert.deepEqual(all.fields,{camera:'Synthetic Camera Beta'});
 });
+
+test('live natural amendment returns only the requested patch for abbreviated Thai dates and retains price',async()=>{
+ const {planNaturalAmendment}=await import('../src/amendment-intent.mjs');
+ const result=await planNaturalAmendment('เลื่อนวันคืนเป็น 10 ม.ค.',{inventory,booking,now,model:async(text,prompt)=>{
+  assert.equal(text,'เลื่อนวันคืนเป็น 10 ม.ค.');assert(prompt.includes('ONLY fields newly supplied'));assert(!prompt.includes('Sensitive Person'));
+  return {startDate:booking.startDate,endDate:'2027-01-10',quotedAmount:booking.quotedAmount};
+ }});
+ assert.deepEqual(result.fields,{endDate:'2027-01-10'});assert.deepEqual(result.issues,[]);assert(!result.localFallback);
+});
+test('live natural amendment supports independent time and contact changes',async()=>{
+ const {planNaturalAmendment}=await import('../src/amendment-intent.mjs');
+ const input='เปลี่ยนเวลารับเป็น 15:30 และเบอร์โทรเป็น 080-000-0000';
+ const result=await planNaturalAmendment(input,{inventory,booking,now,model:async()=>({pickupScheduledAt:'2027-01-01T15:30:00+07:00',customerContact:'080-000-0000'})});
+ assert.deepEqual(result.fields,{pickupScheduledAt:'2027-01-01T15:30:00+07:00',customerContact:'080-000-0000'});assert.deepEqual(result.issues,[]);
+});

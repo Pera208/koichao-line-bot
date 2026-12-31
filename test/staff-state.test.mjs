@@ -220,3 +220,15 @@ test('startup deletes only regular owned private orphans with exact reserved tem
   for(const p of [regular,symlink,nonprivate,unrelated,linked]) assert.ok(fs.existsSync(p),p);
   assert.equal(fs.readFileSync(regular,'utf8'),'SYNTHETIC_KEEP');
 });
+
+test('restart unblocks abandoned inference and retains valid pending drafts without re-executing', t=>{
+ const f=fixture(t),s=f.store(),pending=s.stage(staffA,{kind:'create',draft:{customer:'fictional'}});
+ s.setSession(staffA,{purpose:'booking-draft',token:pending.token,fields:{camera:'DemoCam'},processing:true});
+ s.setSession(staffB,{purpose:'booking-draft',token:'old',loading:true});
+ const restored=f.store();
+ assert.equal(restored.getSession(staffA).processing,false);
+ assert.equal(restored.getSession(staffA).fields.camera,'DemoCam');
+ assert(restored.inspect(staffA,pending.token));
+ assert.equal(restored.getSession(staffB),null);
+ assert.equal(f.store().getSession(staffA).processing,false);
+});

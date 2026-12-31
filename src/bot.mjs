@@ -3,17 +3,16 @@ export { extractBooking, validateExtraction } from './extraction.mjs';
 
 export const WAKE = 'ค่อยเช่า';
 export const COMMANDS = [
-  ['book', 'จองกล้อง'], ['available', 'เช็กกล้องว่าง'], ['calendar', 'ตารางเช่า'], ['stock', 'สต็อกกล้อง'],
-  ['quote', 'คำนวณราคา'], ['pickup', 'รับกล้อง'], ['return', 'คืนกล้อง'],
-  ['edit', 'แก้ไขการจอง'], ['payment', 'ชำระเงิน'],
-  ['revenue', 'สรุปรายได้'], ['help', 'ช่วยเหลือ']
+  ['today', 'วันนี้'], ['book', 'จองกล้อง'], ['available', 'เช็กกล้องว่าง'], ['calendar', 'ตารางเช่า'],
+  ['stock', 'สต็อกกล้อง'], ['quote', 'คำนวณราคา'], ['pickup', 'รับกล้อง'], ['return', 'คืนกล้อง'],
+  ['payment', 'ชำระเงิน'], ['revenue', 'สรุปรายได้'], ['businessquery', 'ถามร้าน'], ['help', 'ช่วยเหลือ']
 ];
 const text = (value) => ({ type: 'text', text: value });
 const hashtag = (action) => '#' + (COMMANDS.find(([key])=>key===action)?.[1] ??
   ({menu:'เมนู'})[action] ?? action);
 // Public PNG assets are pinned to an immutable Git commit for stable LINE caching.
 const iconBase = 'https://raw.githubusercontent.com/Pera208/koichao-line-bot/f1e60640da32f2d47b16f70be61f87c81ee34e89/assets/icons/';
-const iconFor = action => action;
+const iconFor = action => action==='businessquery'?'chat':action;
 const button = (label, action) => ({
   type: 'action', imageUrl: iconBase + iconFor(action) + '.png',
   action: { type: 'message', label, text: hashtag(action) }
@@ -42,8 +41,8 @@ export function matchCommand(input) {
     if(remainder.startsWith(alias+' ')||remainder.startsWith(alias+'\n'))return {action:'input',input:remainder.slice(alias.length).trim()};
   }
   if (remainder === 'เมนู' || remainder === 'กลับเมนู') return { action: 'menu' };
-  if (remainder === 'วันนี้' || remainder === 'สรุปวันนี้') return null;
-  const aliases = [['available','ว่าง'],['quote','ราคา'],['bookform','แบบฟอร์มจอง'],['cancelinput','ยกเลิก'],['createbooking','สร้างการจอง'],['editdraft','แก้ร่าง'],['bookingdetails','ดูการจอง'],['availabilityhelp','วิธีเช็กว่าง'],['allbookings','ดูบิลทั้งหมด'],['cancelbooking','ยกเลิกการจอง'],['amendment','แก้คิว'],['businessquery','ถามร้าน'],['businessquery','ถาม'],['confirm','ยืนยัน'],['canceldraft','ยกเลิกร่าง']];
+  if (remainder === 'สรุปวันนี้') return {action:'today'};
+  const aliases = [['available','ว่าง'],['edit','แก้ไขการจอง'],['editform','แก้แบบฟอร์ม'],['paymentmode','เลือกยอดชำระ'],['editprice','แก้ราคา'],['select-payment','รายการค้างชำระ'],['quote','ราคา'],['bookform','แบบฟอร์มจอง'],['cancelinput','ยกเลิก'],['createbooking','สร้างการจอง'],['editdraft','แก้ร่าง'],['bookingdetails','ดูการจอง'],['availabilityhelp','วิธีเช็กว่าง'],['allbookings','ดูบิลทั้งหมด'],['cancelbooking','ยกเลิกการจอง'],['amendment','แก้คิว'],['businessquery','ถามร้าน'],['businessquery','ถาม'],['confirm','ยืนยัน'],['canceldraft','ยกเลิกร่าง']];
   const found = [...COMMANDS,...aliases].find(([,label]) => label === remainder || remainder.startsWith(label+' ') || remainder.startsWith(label+'\n'));
   // Ordinary hashtags in the staff group are not bot commands.
   if (found) { const input=remainder.slice(found[1].length).trim(); return input?{action:found[0],input}:{action:found[0]}; }
@@ -57,15 +56,24 @@ export function menu() {
 }
 function help() {
   return {
-    ...text('คำสั่งค่อยเช่า\n'+COMMANDS.map(([,label])=>'#'+label).join('\n')+
-      '\n\nพิมพ์ #เมนู เพื่อเปิดเมนูอีกครั้ง\n'+'จองกล้องได้ทั้งกลุ่มร้านและแชทส่วนตัว ตรวจร่างก่อนยืนยันทุกครั้ง\n\n#แก้คิว รหัส ข้อความแก้ไข — แก้ร่างด้วย AI\n#ถามร้าน คำถาม — ค้นข้อมูลร้านด้วย AI'),
+    ...text('จองกล้อง: วางข้อความลูกค้าได้เลย\nเช็กว่าง/คำนวณราคา: พิมพ์คำถามธรรมชาติหลังเลือกเมนู\nแก้ไข รับคืน หรือชำระเงิน: เลือกรายการที่ต้องการ\n\nคำสั่งลัด: #จองกล้อง #ถามร้าน #เมนู\nพิมพ์ ค่อยเช่า เพื่อกลับเมนู'),
     quickReply:{items:[{type:'action',imageUrl:iconBase+'help.png',action:{type:'message',label:'ถามร้าน',text:'#ถามร้าน'}},button('กลับเมนู','menu')]}
   };
 }
+export function parsePostback(postback){
+  if(typeof postback?.data!=='string'||postback.data.length>300)return null;
+  const params=new URLSearchParams(postback.data),action=params.get('action');
+  if(!action||!/^[-a-z]{1,40}$/.test(action))return null;
+  const input=postback.params?.date??params.get('input')??'';
+  if(typeof input!=='string'||input.length>2000)return null;
+  const context=params.get('context');
+  return context?{action,input,context}:{action,input};
+}
 export function createHandler(config, {reply, log = console.log, operations} = {}) {
-  return async (event) => {
+  const tails=new Map();
+  async function processEvent(event) {
     const command = event.type === 'message' && event.message?.type === 'text' ? matchCommand(event.message.text)
-      : event.type === 'postback' ? {action:new URLSearchParams(event.postback?.data ?? '').get('action'),input:event.postback?.params?.date??''} : null;
+      : event.type === 'postback' ? parsePostback(event.postback) : null;
     if (!authorized(event.source, config)) {
       if (config.discovery && !config.groupId && command?.action === 'menu' && event.source?.type === 'group') {
         log('Signed discovery event: group=' + event.source.groupId + ' staff=' + event.source.userId);
@@ -93,5 +101,16 @@ export function createHandler(config, {reply, log = console.log, operations} = {
     }
     await reply(event.replyToken, [response]);
     return true;
+  }
+  // LINE can deliver separate webhook requests concurrently. Serialize only
+  // one staff/chat's interactions so a slow inference cannot overwrite a
+  // newer action; other staff and groups never wait behind that user.
+  return async event=>{
+    if(!authorized(event.source,config)||!event.replyToken)return processEvent(event);
+    const key=JSON.stringify([event.source.type,event.source.groupId??'',event.source.userId]);
+    const previous=tails.get(key)??Promise.resolve();
+    const task=previous.catch(()=>{}).then(()=>processEvent(event));
+    tails.set(key,task);
+    try{return await task;}finally{if(tails.get(key)===task)tails.delete(key);}
   };
 }

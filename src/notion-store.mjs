@@ -1,11 +1,12 @@
 const INVENTORY_PROPERTIES = ["Camera", "Price / Day", "Status", "Condition"];
+const ALL_INVENTORY_PROPERTIES=[...INVENTORY_PROPERTIES,"Battery type","Owner"];
 const BOOKING_PROPERTIES = [
   "Cameras", "Rental Dates", "Status", "Pickup Method", "Return Method",
   "Booking Ref", "Quoted Amount", "Amount Paid", "Payment Status",
   "Picked Up At", "Returned At", "Total Revenue",
 ];
 
-const OPTIONAL_BOOKING_PROPERTIES=["Scheduled Pickup","Scheduled Return"];
+const OPTIONAL_BOOKING_PROPERTIES=["Scheduled Pickup","Scheduled Return","Customer","Customer Contact","Address","Return Location","Included Accessories","Deposit Status"];
 const ALL_BOOKING_PROPERTIES=[...BOOKING_PROPERTIES,...OPTIONAL_BOOKING_PROPERTIES];
 const PROPERTY_TYPES = {
   Camera: ["title"],
@@ -103,6 +104,10 @@ function pageId(page, requiredProperties) {
   }
   return page.id;
 }
+function notionUrl(id) {
+  const compact=id.replace(/-/g,"");
+  return /^[0-9a-f]{32}$/i.test(compact)? "https://www.notion.so/"+compact : null;
+}
 function normalizeInventory(page) {
   const id = pageId(page, INVENTORY_PROPERTIES);
   const p = page.properties;
@@ -112,6 +117,9 @@ function normalizeInventory(page) {
     pricePerDay: numeric(p["Price / Day"]),
     status: selection(p.Status),
     condition: selection(p.Condition) ?? propertyText(p.Condition),
+    ...(has(p,"Battery type")?{batteryType:selection(p["Battery type"])}:{}),
+    ...(has(p,"Owner")?{owner:selection(p.Owner)}:{}),
+    ...(notionUrl(id)?{notionUrl:notionUrl(id)}:{}),
   };
 }
 function normalizeBooking(page) {
@@ -141,10 +149,21 @@ function normalizeBooking(page) {
     ...(Object.hasOwn(p,'Scheduled Pickup')?{pickupScheduledAt:p['Scheduled Pickup']?.date?.start??null}:{}),
     ...(Object.hasOwn(p,'Scheduled Return')?{returnScheduledAt:p['Scheduled Return']?.date?.start??null}:{}),
     totalRevenueEstimate: typeof formula?.string === "string" ? formula.string || null : null,
+    ...(has(p,"Customer")?{customer:propertyText(p.Customer)}:{}),
+    ...(has(p,"Customer Contact")?{customerContact:propertyText(p["Customer Contact"])}:{}),
+    ...(has(p,"Address")?{address:propertyText(p.Address)}:{}),
+    ...(has(p,"Return Location")?{returnLocation:propertyText(p["Return Location"])}:{}),
+    ...(has(p,"Included Accessories")?{includedAccessories:Array.isArray(p["Included Accessories"]?.multi_select)?p["Included Accessories"].multi_select.map(x=>x?.name).filter(nonempty):[]}:{}),
+    ...(has(p,"Deposit Status")?{depositStatus:selection(p["Deposit Status"])}:{}),
+    ...(notionUrl(id)?{notionUrl:notionUrl(id)}:{}),
   };
 }
 
 const patchConverters = {
+  customer: ["Customer", (value)=>({title:[{type:"text",text:{content:requiredText(value)}}]})],
+  customerContact: ["Customer Contact", (value)=>textProperty(value,true)],
+  address: ["Address", (value)=>textProperty(value,true)],
+  returnLocation: ["Return Location", (value)=>textProperty(value,true)],
   cameraIds: ["Cameras", relationProperty],
   pickupMethod: ["Pickup Method", (value) => selectProperty(value, METHODS, true)],
   returnMethod: ["Return Method", (value) => selectProperty(value, METHODS, true)],
@@ -235,7 +254,7 @@ export function createNotionStore(config, { fetchImpl = fetch } = {}) {
 
   return {
     listInventory() {
-      return queryAll(inventoryDataSourceId, INVENTORY_PROPERTIES, normalizeInventory);
+      return queryAll(inventoryDataSourceId, ALL_INVENTORY_PROPERTIES, normalizeInventory);
     },
     listBookings() {
       return queryAll(bookingsDataSourceId, ALL_BOOKING_PROPERTIES, normalizeBooking);
