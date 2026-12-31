@@ -4,14 +4,14 @@
 
 **The operations companion for Koichao Digicam.**
 
-Manage a camera rental business without leaving the LINE conversation.
+Manage camera rentals without leaving the LINE conversation.
 
 ![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![LINE Messaging API](https://img.shields.io/badge/LINE-Messaging%20API-06C755?logo=line&logoColor=white)
-![JavaScript](https://img.shields.io/badge/JavaScript-ES%20modules-F7DF1E?logo=javascript&logoColor=black)
-![Status](https://img.shields.io/badge/status-v0.2%20preview-orange)
+![Notion](https://img.shields.io/badge/Notion-data%20store-000000?logo=notion&logoColor=white)
+![Status](https://img.shields.io/badge/status-v0.3%20operations-blue)
 
-[Overview](#overview) · [Try the bot](#try-the-bot) · [Command reference](#command-reference) · [Setup](#setup) · [Architecture](#architecture)
+[Overview](#overview) · [Staff guide](#staff-guide) · [Architecture](#architecture) · [Setup](#setup) · [Safety](#security-and-privacy)
 
 </div>
 
@@ -19,240 +19,220 @@ Manage a camera rental business without leaving the LINE conversation.
 
 ## Overview
 
-Koichao is an **internal, staff-only LINE bot** for a camera rental business. It brings booking, stock, scheduling and other operations into the conversation the team already uses.
+Koichao is a **staff-only LINE bot** for a camera rental business. Send `ค่อยเช่า` to open the compact, monochrome Quick Reply menu. Each button sends a short hashtag command. Typed commands also work on desktop.
 
-Start with `ค่อยเช่า` and tap a quick reply. Every button has a neutral monochrome PNG icon and sends a short hashtag command, so the same workflow works from mobile or desktop.
-
-> **Current release: v0.2 preview.** The bot is deployed and its webhook and offline booking preview are tested. Booking drafts are fictional only. Inventory, availability, pricing, payment handling and Notion integration are planned, not live. Google AI Studio model authentication succeeded, but live generation still needs verification after a 503 response.
-
-| Area | Status |
+| Feature | v0.3 behavior |
 | :--- | :--- |
-| LINE webhook, signature verification and staff access | 🟢 Implemented |
-| Compact navigation, monochrome icons and message-action quick replies | 🟢 Implemented |
-| Five-field booking preview and deterministic validation | 🟢 Implemented |
-| Local form parser and offline preview | 🟢 Implemented |
-| Live Gemma inference on unstructured Thai messages | 🟡 Awaiting verification |
-| Notion-backed inventory, availability and booking writes | ⚪ Planned |
-| Pricing, payment and fulfillment workflows | ⚪ Planned |
+| จองกล้อง | Private structured booking intake, editable draft, availability and price review, explicit confirmation |
+| เช็กกล้องว่าง | Date-based availability, native mobile date picker, conflict detection |
+| ตารางเช่า | Active rental calendar, date picker, full booking history and booking references |
+| สต็อกกล้อง | Inventory status, condition, price and pagination |
+| คำนวณราคา | Inclusive calendar-day quote with current daily rates |
+| รับกล้อง / คืนกล้อง | Confirmed booking lifecycle transitions with real handover timestamps |
+| แก้ไขการจอง | Confirmed date, camera, method and agreed-price changes; pending cancellation |
+| ชำระเงิน | Staff-recorded cumulative payment amount and derived payment status |
+| สรุปรายได้ | Monthly/all-time rental estimates vs recorded payments, unknown history explicitly indicated |
+| ช่วยเหลือ | Command reference |
 
-## Try the bot
+> **Mode matters.** The defaults are preview-only. `NOTION_READ_ENABLED` enables data-backed read operations; `NOTION_WRITE_ENABLED` enables staff-confirmed writes and requires a durable private state file. In test mode the synthetic booking fixtures remain available. No real customer message is sent to the free-tier LLM in live mode.
 
-In an authorized private staff chat or test group:
+## Staff guide
 
-1. Send **`ค่อยเช่า`** to show the menu.
-2. Tap **จองกล้อง** to open the booking preview menu.
-3. Choose a fictional example. The bot returns a draft as a LINE Flex card, with problematic fields highlighted for review.
+### Navigation and lookup
 
-An example of the offline result:
+Open the menu with `ค่อยเช่า` or `#เมนู`. The menu prioritizes booking, availability, calendar and inventory. Results are compact Flex cards with relevant follow-up buttons.
 
-> **ร่างการจอง · TEST**  
-> 📷 กล้อง: DemoCam  
-> 📅 วันเริ่มเช่า: 2027-01-05  
-> 📅 วันคืน: 2027-01-07  
-> 📦 วิธีรับ: นัดรับ/คืน  
-> ↩️ วิธีคืน: ส่งพัสดุ  
->
-> กรุณาตรวจสอบความถูกต้อง  
-> *ยังไม่ตรวจสต็อก ราคา หรือบันทึกใน Notion*
-
-The actual preview does not make or confirm a booking.
-
-### Booking test fixtures
-
-| Command | Purpose |
+| Command | Example or result |
 | :--- | :--- |
-| `#จองกล้อง` | Open the booking test menu |
-| `#ทดสอบ` | Complete, explicitly labelled Thai form |
-| `#ทดสอบสั้น` | Thai digits, abbreviated months and Buddhist years |
-| `#ทดสอบขาดข้อมูล` | Missing fields and an ambiguous date |
-| `#ทดสอบแชท` | Unstructured Thai message using live model inference |
-| `#ทดสอบออฟไลน์` | Local form parsing without any LLM request |
+| `#จองกล้อง` | Start a booking or choose a synthetic fixture |
+| `#เช็กกล้องว่าง` | Check today's availability; tap the date picker for another range |
+| `#เช็กกล้องว่าง 5/1/2570 \| 7/1/2570` | Check an inclusive date range for all cameras |
+| `#เช็กกล้องว่าง 2027-01-05 \| 2027-01-07 \| DemoCam` | Check one camera |
+| `#ตารางเช่า` | Active bookings overlapping the next 30 days |
+| `#ตารางเช่า ทั้งหมด` / `#ดูบิลทั้งหมด` | Booking history, including completed and cancelled |
+| `#ดูการจอง KC-EXAMPLE` | Booking details without customer identity/contact fields |
+| `#สต็อกกล้อง` / `#สต็อกกล้อง Available` | Inventory, optionally filtered |
+| `#คำนวณราคา DemoCam \| 3` | Estimate for three days; use `+` between camera names |
+| `#คำนวณราคา DemoCam \| 5/1/2570 \| 7/1/2570` | Estimate for the inclusive date range |
+| `#สรุปรายได้` / `#สรุปรายได้ 2027-01` / `#สรุปรายได้ ทั้งหมด` | Current month, specified month or all-time |
+| `#ช่วยเหลือ` | List the main menu commands |
 
-The parser extracts only five fields: **camera, start date, end date, pickup method and return method**. It normalizes accepted date formats and flags invalid ranges, ambiguous choices, missing values and unknown methods. It never assumes that the pickup and return methods are the same.
+Use the next/previous buttons to view more result rows. Where supported, select a booking reference from the calendar to open its actions.
 
-If the LLM is unavailable or returns malformed output, explicitly labelled forms can still produce a clearly marked local draft. Unstructured chat requires live inference.
+### Booking intake and confirmation
 
-An example of a **fictional** structured form:
+Real customer details must be entered in an **authorized staff DM**, not the group. Tap `#แบบฟอร์มจอง` to copy a template. Fields are parsed locally; customer information is never forwarded to a language model by this workflow.
+
+Fictional example, assuming write mode, inventory and availability are configured:
 
 ```text
+#สร้างการจอง
+ลูกค้า: Example customer
 กล้อง: DemoCam
-วันรับ: ๕/๑/๒๕๗๐
-วันคืน: ๗ ม.ค. ๒๕๗๐
+วันรับ: 5/1/2570
+วันคืน: 7/1/2570
 วิธีรับ: นัดรับ
-วิธีคืน: ส่งพัสดุ
+วิธีคืน: EMS
+ราคา: 300
+ติดต่อ:
+ที่อยู่:
 ```
 
-## Command reference
+`#จอง` followed by the same labelled form also works in live mode. `ราคา` is optional: the bot proposes the current daily-rate estimate. Staff may enter the explicitly agreed amount instead. Contact and address are optional; the visible confirmation card does not echo them or the customer's name.
 
-| Command | Action | Status |
-| :--- | :--- | :---: |
-| `ค่อยเช่า` / `#เมนู` | Open the main menu | ✅ |
-| `#จองกล้อง` | Booking preview menu | ✅ |
-| `#ช่วยเหลือ` | Show all commands | ✅ |
-| `#เช็กกล้องว่าง` | Check camera availability | Planned |
-| `#ตารางเช่า` | Rental calendar | Planned |
-| `#คำนวณราคา` | Calculate a quote | Planned |
-| `#รับกล้อง` | Record pickup | Planned |
-| `#คืนกล้อง` | Record return | Planned |
-| `#แก้ไขการจอง` | Edit a booking | Planned |
-| `#ชำระเงิน` | Payment workflow | Planned |
-| `#สรุปรายได้` | Revenue summary | Planned |
-| `#สต็อกกล้อง` | Inventory lookup | Planned |
+The draft shows the reference, camera, date range, pickup/return method, estimated price and agreed price. Tap **แก้ร่าง** to make a field-level revision, or **ยืนยัน** to create the booking after a fresh availability/rate check. The previous confirmation becomes unusable when a draft is revised. New bookings are Pending; the bot does not infer payment from a message.
 
-Planned commands currently show an explicit placeholder. Normal group conversation and unknown hashtags are ignored. The older wake-word-plus-command syntax remains supported.
+### Fulfillment, edits and recorded payment
+
+Select a booking from the calendar or use the reference shown on its card.
+
+| Command | Operation |
+| :--- | :--- |
+| `#รับกล้อง KC-EXAMPLE` | Pending → Renting; record the actual handover timestamp |
+| `#คืนกล้อง KC-EXAMPLE` | Renting → Completed; record actual return timestamp |
+| `#แก้ไขการจอง KC-EXAMPLE` | Show editable operational fields and a copyable template |
+| `#ยกเลิกการจอง KC-EXAMPLE` | Cancel a Pending booking, after confirmation |
+| `#ชำระเงิน KC-EXAMPLE \| 300` | Record **total paid to date**, not an additional payment |
+| `#ชำระเงิน B-EXAMPLE \| 300 \| 350` | Record payment and agreed quote for historical booking with no explicit quote |
+| `#ยืนยัน <token>` | Confirm exactly the staged operation |
+| `#ยกเลิกร่าง <token>` | Discard the pending draft, without writing to Notion |
+
+Edits support camera selection (before pickup), both dates, pickup/return methods and the agreed quote. Sensitive contact/identity edits remain manual in Notion. Deposit handling and refund transfers are separate manual workflows. Payment status is explicitly staff-recorded, not independently verified against a bank account. A cancellation does not issue a refund.
+
+### Synthetic model tests
+
+The existing commands `#ทดสอบ`, `#ทดสอบสั้น`, `#ทดสอบขาดข้อมูล`, `#ทดสอบแชท` and `#ทดสอบออฟไลน์` use fictional examples only. The last tests the local labeled-form parser with no model request. `#ทดสอบแชท` uses the configured Gemma model for a fictional unstructured message. The free-tier API may temporarily return service-unavailable errors; this never blocks the real local structured workflow. Custom redacted LLM tests are off by default and disabled in live mode.
+
+## Business rules
+
+- **Availability:** Pending and Renting reserve overlapping days, including both boundary dates. Completed and Cancelled bookings do not. Overdue unreturned rentals, incomplete active records, maintenance/broken/testing conditions and unknown inventory status fail closed. Staff must include custody and shipping buffers in the booked range; no buffer policy is invented.
+- **Price:** The current `Price / Day` × inclusive number of rental days. This matches the existing Notion revenue estimate formula. Shipping, deposit and negotiated discounts are excluded unless staff enters the agreed total. Rates and conflicts are rechecked immediately before a booking write.
+- **Pickup/return:** Early or late handoff outside the recorded dates requires correcting the dates first. The bot updates the booking lifecycle and shows derived stock usage from Renting records. Manual maintenance/condition status is not overwritten in inventory.
+- **Revenue:** Quoted Amount for new/explicit quotes, otherwise the current historical Notion formula as an estimate. Recorded Amount Paid is separate and unknown historical payments stay unknown. Reports are grouped by rental start month, not actual bank receipt date.
+- **Confirmation:** A token is same-staff, same-chat scoped and only valid once. Drafts expire after 15 minutes. Write execution is serialized in a single process and rechecks current records. Unknown write outcomes are reconciled where possible; there is no blind retry. Notion is not a transactional booking engine: staff should avoid concurrent direct edits during confirmation.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A["LINE staff chat"] --> B["HTTPS webhook"]
-    B --> C{"Valid signature + allowed staff?"}
-    C -- No --> X["Reject / ignore"]
-    C -- Yes --> D["Hashtag command router"]
-    D --> E["Menu / help"]
-    D --> F["Synthetic booking input"]
-    F --> G["Gemma 4 31B"]
-    F --> H["Explicit local form parser"]
-    G --> I["Deterministic validation"]
-    H --> I
-    I --> J["Review-only Flex draft"]
-    E --> K["LINE reply"]
-    J --> K
-    I -. Future .-> L["Inventory, pricing, approval & Notion"]
+    A[LINE staff chat] --> B[Signed HTTPS webhook]
+    B --> C{Allowed staff and chat?}
+    C -- No --> X[Ignore or reject]
+    C -- Yes --> D[Hashtag + date-picker router]
+    D --> E[Read-only operations]
+    E --> N[(Notion inventory and bookings)]
+    D --> F[Private local form / operation draft]
+    F --> G[Validate dates, stock and price]
+    G --> H[Persistent scoped confirmation]
+    H --> I{Staff confirms?}
+    I -- No --> J[Expire or cancel]
+    I -- Yes --> K[Recheck and serialize mutation]
+    K --> N
+    D --> S[Synthetic fixture only]
+    S --> M[Gemma / local parser]
+    E --> R[Thai Flex cards]
+    K --> R
+    M --> R
+    R --> A
 ```
 
-The LLM interprets language; deterministic code validates fields. Staff retain control over consequential operations. Notion will be the source of truth once its integration is implemented.
-
-### Project structure
-
 ```text
-koichao-line-bot/
-├── src/
-│   ├── server.mjs          # HTTP server, config and signed webhook
-│   ├── bot.mjs             # Staff access, routing, menus and Flex previews
-│   └── extraction.mjs      # Model extraction, normalization, local fallback
-├── assets/icons/           # Original monochrome Quick Reply PNGs
-├── scripts/
-│   └── generate-icons.py   # Optional design-time Pillow generator
-├── test/
-│   ├── bot.test.mjs        # Routing, authorization and HTTP tests
-│   ├── extraction.test.mjs # Booking parsing and preview tests
-│   └── icons.test.mjs      # Icon asset and menu checks
-├── .env.example            # Configuration template (no secrets)
-├── package.json
-└── README.md
+src/
+  server.mjs                 HTTP, signature verification, config, graceful shutdown
+  bot.mjs                    Main menu, authorization and command routing
+  extraction.mjs             Synthetic language-model extraction and local parser
+  notion-store.mjs            Restricted Notion API adapter
+  rental-domain.mjs           Date overlap, camera lookup, pricing and revenue
+  operations.mjs              Staff workflows, fields, paged reads and confirmations
+  operation-executor.mjs     Serialized, rechecked booking mutations
+  operation-cards.mjs        Compact Thai LINE Flex cards and date pickers
+  staff-state.mjs            Durable scoped confirmation/session state
+assets/icons/                Original monochrome PNGs, immutable asset URLs
+scripts/                     Optional icon generator and read-only smoke check
+test/                        Mocked adapter, domain, routing, state and HTTP tests
 ```
 
 ## Setup
 
 ### Prerequisites
 
-- Node.js **22 or newer**, Git and a LINE Official Account with Messaging API enabled.
-- Google AI Studio API key for live model tests; offline previews do not require one.
-- An HTTPS reverse proxy (e.g. nginx) for LINE webhook delivery.
-
-No third-party runtime package installation is required: the bot uses Node.js standard libraries and native `fetch`.
+- Node.js **22+**, Git, LINE Official Account with Messaging API.
+- A dedicated Notion integration shared with only the Inventory and Bookings data sources; grant read capabilities, and insert/update only if enabling staff-confirmed writes.
+- An optional Google AI Studio key for synthetic model tests.
+- An HTTPS reverse proxy for `/line/webhook`.
 
 ```bash
 git clone https://github.com/Pera208/koichao-line-bot.git
 cd koichao-line-bot
 cp -n .env.example .env
 chmod 600 .env
-# Fill in the LINE credentials and authorized staff settings.
 npm test
 npm start
 ```
 
-On Windows, copy `.env.example` to `.env` only if it does not already exist. Never overwrite a populated environment file with the example.
+No third-party runtime packages are required. Preserve the environment file on subsequent updates. The default local service binds to `127.0.0.1:3100`.
 
-The local server listens on `127.0.0.1:3100` by default.
+### Environment
 
-```bash
-curl http://127.0.0.1:3100/healthz
-# {"ok":true}
-```
+Use [`.env.example`](.env.example) as the complete configuration template.
 
-### Environment configuration
-
-Use [`.env.example`](.env.example) as the complete template.
-
-| Variable | Purpose / default |
+| Variable | Purpose |
 | :--- | :--- |
-| `LINE_CHANNEL_SECRET` | Incoming webhook signature verification (required) |
-| `LINE_CHANNEL_ACCESS_TOKEN` | LINE reply API authentication (required) |
-| `LINE_ALLOWED_GROUP_ID` | Authorized private staff group |
-| `LINE_ALLOWED_STAFF_IDS` | Comma-separated authorized staff IDs |
-| `LINE_ALLOW_STAFF_DM` | Allow existing approved staff to use DMs; `false` |
-| `LINE_DISCOVERY_MODE` | Temporary signed group/staff ID discovery; `false` |
-| `LLM_API_KEY` | Google AI Studio API key for synthetic model tests |
-| `LLM_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai/` |
-| `LLM_MODEL` | `gemma-4-31b-it` |
-| `LLM_REDACTED_TEST_INPUT` | Explicitly opt in to synthetic/redacted custom inputs; `false` |
-| `PORT` | Local HTTP port; `3100` |
-| `TZ` | `Asia/Bangkok` |
+| `LINE_CHANNEL_SECRET` / `LINE_CHANNEL_ACCESS_TOKEN` | Verify inbound signatures / authorize replies |
+| `LINE_ALLOWED_GROUP_ID` / `LINE_ALLOWED_STAFF_IDS` | Private group and comma-separated staff allowlist |
+| `LINE_ALLOW_STAFF_DM` | Explicitly permit approved staff DMs; false by default |
+| `LINE_DISCOVERY_MODE` | Temporary signed allowlist discovery; false by default |
+| `NOTION_TOKEN` | Dedicated, restricted integration token |
+| `NOTION_INVENTORY_DATA_SOURCE_ID` / `NOTION_BOOKINGS_DATA_SOURCE_ID` | Actual data-source UUIDs, not page links |
+| `NOTION_API_VERSION` | `2026-03-11` |
+| `NOTION_READ_ENABLED` | Explicit read gate; false by default |
+| `NOTION_WRITE_ENABLED` | Explicit write gate; false by default; requires durable state |
+| `BOT_STATE_FILE` | Absolute file path inside a private owner-only state directory, outside Git |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | Synthetic model test config; default model `gemma-4-31b-it` |
+| `LLM_REDACTED_TEST_INPUT` | Preview-only custom tests, disabled in live mode |
+| `PORT` / `TZ` | 3100 / Asia/Bangkok |
 
-`LINE_CHANNEL_ID`, `APP_MODE`, `PUBLIC_BASE_URL` and the Notion integration variables are reserved for future use. The Notion token is not required by the current implementation.
+### Notion schema
 
-### Connect LINE
+Inventory: `Camera`, `Price / Day`, `Status`, `Condition`.
 
-1. Enable Messaging API and permit the OA to join a private staff group. Disable automatic greetings and auto-replies that would compete with the bot.
-2. Forward the exact HTTPS path `/line/webhook` to the local service. Do not publicly expose its raw HTTP port.
-3. In LINE Developers Console, configure the public HTTPS webhook URL, verify it and enable the webhook.
-4. For initial staff discovery only, enable `LINE_DISCOVERY_MODE=true` with an empty `LINE_ALLOWED_GROUP_ID`, restart the service, and have authorized staff type the exact wake word in the private test group. The service records only the signed discovery IDs and does not reply.
-5. Set the observed group/staff allowlists, disable discovery, and restart. Optional staff-only DMs are controlled by `LINE_ALLOW_STAFF_DM`.
-6. Test the wake word and the offline booking preview in an authorized chat.
+Bookings: `Customer`, `Cameras`, `Rental Dates`, `Status`, separate `Pickup Method` and `Return Method`, `Booking Ref`, `Quoted Amount`, `Amount Paid`, `Payment Status`, `Picked Up At`, `Returned At`, historical `Total Revenue`, optional `Customer Contact` and `Address`. Match property names and types to the actual data source. Only staff-confirmed mutations write booking fields. No schema migrations are performed by the bot itself.
 
-### Existing deployment
+### LINE and service deployment
 
-For an already-configured OCI/Linux systemd deployment, verify the checkout is clean before pulling, then test before restarting:
+1. Enable Messaging API and allow only the intended private staff group. Disable competing automatic greetings/replies.
+2. Configure the HTTPS reverse proxy to forward the exact `/line/webhook` path to loopback. Do not publish the raw HTTP port.
+3. Configure and verify the webhook in LINE Developers Console. Temporarily enable discovery only with an empty group ID; have trusted staff send `ค่อยเช่า`, then save their signed IDs and immediately disable discovery.
+4. Validate read-only credentials and cards with `npm run smoke:read` (queries operational metadata and sends only fictional Flex payloads to LINE's validation endpoint; no message is sent and no Notion write occurs).
+5. Enable the read gate; create a dedicated private state directory (mode 0700) and set the durable path before enabling staff-confirmed writes. Run tests before activating the systemd service.
 
 ```bash
-git status --short
+git status --short                  # expect no local edits
 git pull --ff-only
 npm test
+npm run smoke:read                 # optional live read-only checks
 sudo systemctl restart koichao-line-bot.service
-systemctl is-active koichao-line-bot.service
-curl --fail http://127.0.0.1:3100/healthz
+curl --retry 5 --retry-connrefused http://127.0.0.1:3100/healthz
 ```
 
-Preserve `.env`, the service configuration and existing reverse proxy routes. Documentation-only changes do not require a service restart.
+## Tests and verification
 
-## Testing
+`npm test` exercises signed HTTP routing, staff authorization, menu/icon and Flex payloads, Thai dates including Buddhist years, model failures, paged Notion query mocks, date pickers, overlap/overdue handling, quotes/revenue, booking creation/edit/pickup/return/cancellation/payment, stale drafts and one-time confirmation, crash recovery, unknown write outcomes and a mocked full HTTP booking workflow. The tests use only fictional data and mock credentials.
 
-```bash
-npm test
-```
-
-The current suite contains **21 passing tests**, covering the signed webhook, staff-only authorization, command navigation, Thai date/method validation, simulated model failures, privacy guards, icon assets and a draft through the HTTP entry point. Tests use mock credentials and fictional messages, not real LINE, Notion or customer records.
+The live smoke check validates read access and LINE payload schema without mutating the business database. Actual writes always require a staff confirmation; the integration never tests writes against real bookings automatically.
 
 ## Security and privacy
 
-- The public repository contains configuration templates, never real keys, session IDs, internal database identifiers or customer information.
-- Incoming webhook signatures are checked before processing, and access is fail-closed. Staff DMs are opt-in and use the same staff allowlist.
-- Custom input is disabled by default. Do not send real customer data to the current free-tier model. Basic identifier checks are not comprehensive redaction.
-- No preview writes to Notion, confirms a booking, verifies payment or sends unsolicited customer messages.
-- Before enabling customer data or booking writes, agree on data-handling terms, staff approval, durable idempotency and an audit trail. Restrict future Notion access to the necessary databases.
-
-## Roadmap
-
-- [x] Staff-only LINE navigation, direct hashtag commands and Flex drafts
-- [x] Thai booking-field extraction, validation and offline fixture
-- [ ] Verify live inference and expand synthetic Thai extraction benchmarks
-- [ ] Read-only Notion inventory and date-based availability checks
-- [ ] Deterministic quotations and staff-reviewed booking writes
-- [ ] Pickup/return checklist, payment status and reporting
+- No secrets, internal data-source IDs, customer records or state files in the public repository.
+- Incoming signatures and staff/chat allowlists are enforced; unrelated group text and unknown hashtags are ignored.
+- Real booking form data is handled locally in staff DMs and sent only to the authorized Notion store, never the free-tier model. Cards and logs omit names/contact/address. Protect the local state directory; pending drafts expire and are purged, and terminal records contain only safe metadata.
+- No automatic customer contact, unsolicited LINE pushes, banking or refund actions, ID-document handling or inferred historical payments.
+- Notion is not a transactional database; run one bot process and avoid direct concurrent edits during confirmed operations. If an operation's result is uncertain, inspect Notion before retrying.
 
 ## References
 
-- [LINE Messaging API](https://developers.line.biz/en/docs/messaging-api/)
-- [LINE Flex Messages](https://developers.line.biz/en/docs/messaging-api/using-flex-messages/)
-- [Google Gemini API — OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai)
-- [Notion API](https://developers.notion.com/)
+[LINE Messaging API](https://developers.line.biz/en/docs/messaging-api/) · [LINE Flex Messages](https://developers.line.biz/en/docs/messaging-api/using-flex-messages/) · [Notion API](https://developers.notion.com/) · [Google AI Studio](https://ai.google.dev/gemini-api/docs/openai)
 
 ---
 
-<div align="center">
-
-Built for **Koichao Digicam** · ค่อยเช่า
-
-</div>
+<div align="center">Built for <strong>Koichao Digicam · ค่อยเช่า</strong></div>

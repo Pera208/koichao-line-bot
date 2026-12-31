@@ -4,10 +4,10 @@ export { extractBooking, validateExtraction };
 
 export const WAKE = 'ค่อยเช่า';
 export const COMMANDS = [
-  ['book', 'จองกล้อง'], ['available', 'เช็กกล้องว่าง'], ['calendar', 'ตารางเช่า'],
+  ['book', 'จองกล้อง'], ['available', 'เช็กกล้องว่าง'], ['calendar', 'ตารางเช่า'], ['stock', 'สต็อกกล้อง'],
   ['quote', 'คำนวณราคา'], ['pickup', 'รับกล้อง'], ['return', 'คืนกล้อง'],
   ['edit', 'แก้ไขการจอง'], ['payment', 'ชำระเงิน'],
-  ['revenue', 'สรุปรายได้'], ['stock', 'สต็อกกล้อง'], ['help', 'ช่วยเหลือ']
+  ['revenue', 'สรุปรายได้'], ['help', 'ช่วยเหลือ']
 ];
 const fixtures = {
   fixture: 'กล้อง: DemoCam\nเริ่มเช่า: 5 มกราคม 2570\nคืนกล้อง: 7 มกราคม 2570\nวิธีรับ: นัดรับ\nวิธีคืน: ส่งพัสดุ',
@@ -43,7 +43,7 @@ export function matchCommand(input) {
   const tagged = value.startsWith('#');
   if (!tagged && !value.startsWith(WAKE + ' ')) return null;
   const remainder = value.slice(tagged ? 1 : WAKE.length).trim();
-  if (remainder.startsWith('จอง ')) return { action: 'input', input: remainder.slice('จอง '.length).trim() };
+  if (remainder.startsWith('จอง ') || remainder.startsWith('จอง\n')) return { action: 'input', input: remainder.slice('จอง'.length).trim() };
   if (remainder === 'จอง' || remainder === 'จองกล้อง') return { action: 'book' };
   if (remainder === 'ทดสอบ') return { action: 'fixture' };
   if (remainder === 'ทดสอบสั้น') return { action: 'shorthand' };
@@ -52,11 +52,11 @@ export function matchCommand(input) {
   if (remainder === 'ทดสอบออฟไลน์') return { action: 'offline' };
   if (remainder === 'เมนู' || remainder === 'กลับเมนู') return { action: 'menu' };
   if (remainder === 'วันนี้' || remainder === 'สรุปวันนี้') return null;
-  if (remainder === 'ว่าง') return { action: 'available' };
-  if (remainder === 'ราคา') return { action: 'quote' };
-  const found = COMMANDS.find(([,label]) => label === remainder);
+  const aliases = [['available','ว่าง'],['quote','ราคา'],['bookform','แบบฟอร์มจอง'],['createbooking','สร้างการจอง'],['editdraft','แก้ร่าง'],['bookingdetails','ดูการจอง'],['availabilityhelp','วิธีเช็กว่าง'],['allbookings','ดูบิลทั้งหมด'],['cancelbooking','ยกเลิกการจอง'],['confirm','ยืนยัน'],['canceldraft','ยกเลิกร่าง']];
+  const found = [...COMMANDS,...aliases].find(([,label]) => label === remainder || remainder.startsWith(label+' ') || remainder.startsWith(label+'\n'));
   // Ordinary hashtags in the staff group are not bot commands.
-  return found ? {action:found[0]} : tagged ? null : {action:'unknown'};
+  if (found) { const input=remainder.slice(found[1].length).trim(); return input?{action:found[0],input}:{action:found[0]}; }
+  return tagged ? null : {action:'unknown'};
 }
 export function menu() {
   return {
@@ -64,10 +64,10 @@ export function menu() {
     quickReply: { items: COMMANDS.map(([action,label]) => button(label, action)) }
   };
 }
-function help() {
+function help(live=false) {
   return {
     ...text('คำสั่งค่อยเช่า\n'+COMMANDS.map(([,label])=>'#'+label).join('\n')+
-      '\n\nพิมพ์ #เมนู เพื่อเปิดเมนูอีกครั้ง\nโหมดทดสอบ: จองกล้องและช่วยเหลือพร้อมใช้งาน เมนูอื่นอยู่ระหว่างพัฒนา'),
+      '\n\nพิมพ์ #เมนู เพื่อเปิดเมนูอีกครั้ง\n'+(live?'จองกล้องในแชทส่วนตัว ตรวจร่างก่อนยืนยันทุกครั้ง':'โหมดทดสอบ: จองกล้องและช่วยเหลือพร้อมใช้งาน เมนูอื่นอยู่ระหว่างพัฒนา')),
     quickReply:{items:[button('กลับเมนู','menu')]}
   };
 }
@@ -85,10 +85,10 @@ function preview(booking) {
       footer:{type:'box',layout:'vertical',contents:[{type:'text',text:'ยังไม่ตรวจสต็อก ราคา หรือบันทึกใน Notion',wrap:true,size:'xs',color:'#666666'},{type:'button',style:'secondary',action:{type:'message',label:'กลับเมนู',text:'#เมนู'}}]}}
   };
 }
-export function createHandler(config, {reply, extract = extractBooking, log = console.log} = {}) {
+export function createHandler(config, {reply, extract = extractBooking, log = console.log, operations} = {}) {
   return async (event) => {
     const command = event.type === 'message' && event.message?.type === 'text' ? matchCommand(event.message.text)
-      : event.type === 'postback' ? {action:new URLSearchParams(event.postback?.data ?? '').get('action')} : null;
+      : event.type === 'postback' ? {action:new URLSearchParams(event.postback?.data ?? '').get('action'),input:event.postback?.params?.date??''} : null;
     if (!authorized(event.source, config)) {
       if (config.discovery && !config.groupId && command?.action === 'menu' && event.source?.type === 'group') {
         log('Signed discovery event: group=' + event.source.groupId + ' staff=' + event.source.userId);
@@ -97,16 +97,17 @@ export function createHandler(config, {reply, extract = extractBooking, log = co
     }
     if (!command || !event.replyToken) return false;
     let response;
+    if (operations) { response=await operations.handle(command,event);if(response){await reply(event.replyToken,[response]);return true;} }
     switch (command.action) {
       case 'menu': response = menu(); break;
-      case 'help': response = help(); break;
+      case 'help': response = help(config.notionReadEnabled===true); break;
       case 'book':
         response = {...text('ทดลองสร้างร่างการจองด้วยข้อมูลจำลองเท่านั้น ไม่มีการบันทึก Notion.' +
           (config.redactedTest ? '\nพิมพ์ #จอง ตามด้วยข้อความจำลอง/ที่ลบข้อมูลส่วนบุคคลแล้ว' : '')),
           quickReply:{items:[button('ทดสอบแบบฟอร์ม','fixture'),button('ทดสอบวันที่ย่อ','shorthand'),button('ข้อมูลไม่ครบ','incomplete'),button('ทดสอบแชท','chat'),button('อ่านแบบออฟไลน์','offline'),button('กลับเมนู','menu')]}};
         break;
       case 'input':
-        if (!config.redactedTest || !command.input || command.input.length>2000) {
+        if (config.notionReadEnabled || config.notionWriteEnabled || !config.redactedTest || !command.input || command.input.length>2000) {
           response = text('การรับข้อความกำหนดเองยังไม่เปิดใช้งาน ใช้ #ทดสอบ เพื่อทดลองข้อมูลจำลอง'); break;
         }
         // Additional guard for common identifiers; this does not replace staff redaction.

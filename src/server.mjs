@@ -1,6 +1,9 @@
 import http from 'node:http';
 import { createHandler, verifySignature } from './bot.mjs';
 import { pathToFileURL } from 'node:url';
+import {createNotionStore} from './notion-store.mjs';
+import {createStaffState} from './staff-state.mjs';
+import {createOperations} from './operations.mjs';
 
 export function readConfig(env = process.env) {
   return {
@@ -14,7 +17,14 @@ export function readConfig(env = process.env) {
     redactedTest: env.LLM_REDACTED_TEST_INPUT === 'true',
     llmKey: env.LLM_API_KEY || '',
     llmBase: env.LLM_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/',
-    llmModel: env.LLM_MODEL || 'gemma-4-31b-it'
+    llmModel: env.LLM_MODEL || 'gemma-4-31b-it',
+    notionToken: env.NOTION_TOKEN?.trim() || '',
+    inventoryDataSourceId: env.NOTION_INVENTORY_DATA_SOURCE_ID?.trim() || '',
+    bookingsDataSourceId: env.NOTION_BOOKINGS_DATA_SOURCE_ID?.trim() || '',
+    notionVersion: env.NOTION_API_VERSION || '2026-03-11',
+    notionReadEnabled: env.NOTION_READ_ENABLED === 'true',
+    notionWriteEnabled: env.NOTION_WRITE_ENABLED === 'true',
+    stateFile: env.BOT_STATE_FILE?.trim() || null
   };
 }
 export function createServer(config, {fetchImpl = fetch, handler, log = console.log} = {}) {
@@ -27,9 +37,13 @@ export function createServer(config, {fetchImpl = fetch, handler, log = console.
     });
     if (!r.ok) throw new Error('LINE reply status '+r.status);
   };
-  const handle = handler ?? createHandler(config,{reply,log});
+  if (config.notionWriteEnabled && (!config.notionReadEnabled || !config.stateFile)) throw new Error('Live booking writes require Notion read access and a private durable state file');
+  const state = !handler && config.notionReadEnabled ? createStaffState({filePath:config.stateFile}) : null;
+  const operations = state ? createOperations(config,{store:createNotionStore(config,{fetchImpl}),state}) : null;
+  const handle = handler ?? createHandler(config,{reply,log,operations});
   const seen = new Map();
-  return http.createServer(async (req,res)=>{
+  const inflight=new Set();
+  const server = http.createServer(async (req,res)=>{
     if (req.method==='GET' && req.url==='/healthz') {
       res.writeHead(200,{'content-type':'application/json'}); return res.end('{"ok":true}');
     }
@@ -50,27 +64,43 @@ export function createServer(config, {fetchImpl = fetch, handler, log = console.
       if (!Array.isArray(payload.events)) {res.writeHead(400);return res.end();}
       // Respond promptly, then handle events. No message contents or token values enter logs.
       res.writeHead(200);res.end();
-      for (const [id,time] of seen) if (Date.now()-time>300000) seen.delete(id);
-      for (const event of payload.events) {
-        if (!event || typeof event!=='object') continue;
-        const id=event.webhookEventId;
-        if (id && seen.has(id)) continue;
-        if (id) {
-          if(seen.size>=2000) seen.delete(seen.keys().next().value);
-          seen.set(id,Date.now());
+      const work=(async()=>{
+        for (const [id,time] of seen) if (Date.now()-time>300000) seen.delete(id);
+        for (const event of payload.events) {
+          if (!event || typeof event!=='object') continue;
+          const id=event.webhookEventId;
+          if (id && seen.has(id)) continue;
+          if (id) {
+            if(seen.size>=2000) seen.delete(seen.keys().next().value);
+            seen.set(id,Date.now());
+          }
+          try { await handle(event); } catch { log('Webhook event could not be completed'); }
         }
-        try { await handle(event); } catch { log('Webhook event could not be completed'); }
-      }
+      })();
+      inflight.add(work);try{await work;}finally{inflight.delete(work);}
     } catch {
       if (!res.headersSent) {res.writeHead(400);res.end();}
       else log('Webhook processing failed');
     }
   });
+  if(state){
+    const cleanup=setInterval(()=>{try{state.purge();}catch{log('Staff state cleanup failed');}},60000);
+    cleanup.unref();server.on('close',()=>clearInterval(cleanup));
+  }
+  server.drain=async()=>{while(inflight.size)await Promise.allSettled([...inflight]);};
+  return server;
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const config=readConfig();
   if (!Number.isInteger(config.port) || config.port<1 || config.port>65535) throw new Error('Invalid PORT');
   const server=createServer(config);
-  server.listen(config.port,'127.0.0.1',()=>console.log('Koichao bot listening on 127.0.0.1:'+config.port+' (preview only)'));
-  process.on('SIGTERM',()=>server.close(()=>process.exit(0)));
+  server.listen(config.port,'127.0.0.1',()=>console.log('Koichao bot listening on 127.0.0.1:'+config.port+(config.notionReadEnabled?' (Notion operations enabled)':' (preview only)')));
+  let stopping=false;
+  const shutdown=async()=>{if(stopping)return;stopping=true;
+    const stop=new Promise(resolve=>server.close(resolve));
+    const timeout=new Promise(resolve=>{const t=setTimeout(resolve,45000);t.unref();});
+    await Promise.race([stop.then(()=>server.drain()),timeout]);
+    process.exit(0);
+  };
+  process.on('SIGTERM',shutdown);process.on('SIGINT',shutdown);
 }

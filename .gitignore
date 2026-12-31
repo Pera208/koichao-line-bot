@@ -9,3 +9,9 @@ coverage/
 *.log
 .DS_Store
 .vscode/
+
+# Private staff drafts/confirmation journal (prefer an external state directory)
+.state/
+state/
+staff-state.json
+*.state.json

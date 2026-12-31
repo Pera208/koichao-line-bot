@@ -1,0 +1,158 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createOperations} from '../src/operations.mjs';
+import {createStaffState} from '../src/staff-state.mjs';
+import {createHandler,matchCommand} from '../src/bot.mjs';
+import {createServer,readConfig} from '../src/server.mjs';
+import {createHmac} from 'node:crypto';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+
+const now=()=>new Date('2027-01-05T05:00:00.000Z');
+const staff={type:'user',userId:'fake-staff'}, other={type:'user',userId:'other-staff'}, group={type:'group',groupId:'fake-group',userId:'fake-staff'};
+const config={staffIds:['fake-staff','other-staff'],groupId:'fake-group',allowStaffDm:true,notionReadEnabled:true,notionWriteEnabled:true,redactedTest:false};
+const form='#สร้างการจอง\nลูกค้า: Fictional Person\nกล้อง: DemoCam\nวันรับ: ๕/๑/๒๕๗๐\nวันคืน: ๗ ม.ค. ๒๕๗๐\nวิธีรับ: นัดรับ\nวิธีคืน: EMS\nติดต่อ: fictional@example.invalid\nที่อยู่: Fictional Address';
+const clone=x=>structuredClone(x);
+function harness(overrides={}){
+  const inventory=Array.from({length:12},(_,i)=>({id:`00000000-0000-0000-0000-${String(i+1).padStart(12,'0')}`,name:i===0?'DemoCam':`OtherCam ${i}`,status:'Available',condition:'Good',pricePerDay:100+i}));
+  const bookings=[];const writes=[];let reads=0,refCount=0,tokens=0,modelCalls=0;
+  const store={
+    async listInventory(){reads++;return clone(inventory);},async listBookings(){reads++;return clone(bookings);},async getBooking(id){reads++;return clone(bookings.find(b=>b.id===id)??null);},
+    async createBooking(draft){writes.push({kind:'create',draft:clone(draft)});const {customer,customerContact,address,...rest}=draft;const b={...rest,id:`10000000-0000-0000-0000-${String(bookings.length+1).padStart(12,'0')}`,status:'Pending',paymentStatus:'Unpaid',amountPaid:null,pickedUpAt:null,returnedAt:null,totalRevenueEstimate:null};bookings.push(b);return clone(b);},
+    async updateBooking(id,patch){writes.push({kind:'update',patch:clone(patch)});let b=bookings.find(b=>b.id===id);Object.assign(b,patch);return clone(b);},
+  };
+  const cfg={...config,...overrides};const ops=createOperations(cfg,{store,state:createStaffState({now:()=>now().getTime(),tokenFactory:()=>`token-${++tokens}`}),now,refFactory:()=>`KC-TEST${++refCount}`});
+  const replies=new Map();let sequence=0;const handler=createHandler(cfg,{operations:ops,reply:async(token,messages)=>replies.set(token,messages.at(-1)),extract:async()=>{modelCalls++;throw new Error('mock');}});
+  const send=async(text,source=staff)=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'message',source,replyToken,message:{type:'text',text}});return replies.get(replyToken)??null;};
+  const postback=async(action,date,source=staff)=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'postback',source,replyToken,postback:{data:'action='+action,params:{date}}});return replies.get(replyToken)??null;};
+  return {inventory,bookings,writes,store,send,postback,reads:()=>reads,modelCalls:()=>modelCalls};
+}
+function json(m){return JSON.stringify(m);}
+function token(m){const confirm=m?.contents?.footer?.contents?.find(x=>x.action?.text?.startsWith('#ยืนยัน '));assert(confirm,`missing confirmation: ${JSON.stringify(m)}`);return confirm.action.text;}
+function refFrom(m){return json(m).match(/KC-TEST\d+/)?.[0];}
+
+test('all read-only menu features work against fake Notion, with paging and no writes',async()=>{
+  const h=harness();let m=await h.send('#สต็อกกล้อง');assert.equal(m.type,'flex');assert(json(m).includes('DemoCam'));assert(json(m).includes('หน้าถัดไป'));
+  m=await h.send('#สต็อกกล้อง | หน้า=2');assert(json(m).includes('OtherCam 11'));assert(!json(m).includes('DemoCam'));
+  m=await h.send('#เช็กกล้องว่าง ๕/๑/๒๕๗๐ | ๗/๑/๒๕๗๐');assert(json(m).includes('2027-01-05'));assert(json(m).includes('12/12'));assert(json(m).includes('หน้าถัดไป'));
+  m=await h.send('#เช็กกล้องว่าง 2027-01-05 | 2027-01-07 | หน้า=2');assert(json(m).includes('OtherCam'));
+  m=await h.send('#คำนวณราคา DemoCam | 3');assert(json(m).includes('300 บาท'));
+  m=await h.send('#ตารางเช่า');assert.equal(m.type,'flex');m=await h.send('#สรุปรายได้ 2027-01');assert.equal(m.type,'flex');
+  assert.equal(h.writes.length,0);assert.equal(h.modelCalls(),0);
+});
+
+test('create, revise a draft and confirm once; customer data never appears in replies or LLM',async()=>{
+  const h=harness();let m=await h.send(form);let first=token(m);assert.equal(h.writes.length,0);assert(!json(m).includes('Fictional Person'));assert(!json(m).includes('fictional@example.invalid'));assert(!json(m).includes('Fictional Address'));
+  m=await h.send(first,other);assert.equal(h.writes.length,0);assert(json(m).includes('ไม่พบร่าง'));
+  const editToken=first.split(' ')[1];m=await h.send(`#แก้ร่าง ${editToken}\nราคา: 275`);const second=token(m);assert.notEqual(first,second);
+  await h.send(first);assert.equal(h.writes.length,0);
+  m=await h.send(second);assert.equal(h.writes.length,1);assert.equal(h.bookings[0].quotedAmount,275);assert.equal(h.bookings[0].pickupMethod,'In person pickup');assert.equal(h.bookings[0].returnMethod,'EMS');assert.equal(h.bookings[0].status,'Pending');assert(refFrom(m));
+  assert.equal(h.writes[0].draft.customer,'Fictional Person');assert.equal(h.modelCalls(),0);assert(!json(m).includes('Fictional Person'));
+  m=await h.send(second);assert(json(m).includes('บันทึกแล้ว'));assert.equal(h.writes.length,1);
+});
+
+test('staff can edit, record cumulative payment, pick up, return and report revenue without implicit payment',async()=>{
+  const h=harness();let m=await h.send(form);const ref=refFrom(m);await h.send(token(m));
+  m=await h.send(`#แก้ไขการจอง ${ref}\nวันรับ: 5/1/2570\nวันคืน: 8/1/2570\nราคา: 400`);await h.send(token(m));assert.equal(h.bookings[0].endDate,'2027-01-08');assert.equal(h.bookings[0].quotedAmount,400);
+  m=await h.send(`#ชำระเงิน ${ref} | 100`);await h.send(token(m));assert.equal(h.bookings[0].amountPaid,100);assert.equal(h.bookings[0].paymentStatus,'Partial');
+  m=await h.send(`#รับกล้อง ${ref}`);await h.send(token(m));assert.equal(h.bookings[0].status,'Renting');assert.equal(h.bookings[0].paymentStatus,'Partial');assert(h.bookings[0].pickedUpAt);
+  m=await h.send(`#คืนกล้อง ${ref}`);await h.send(token(m));assert.equal(h.bookings[0].status,'Completed');assert(h.bookings[0].returnedAt);assert.equal(h.bookings[0].amountPaid,100);
+  m=await h.send(`#ชำระเงิน ${ref} | 400`);await h.send(token(m));assert.equal(h.bookings[0].paymentStatus,'Paid');
+  m=await h.send('#สรุปรายได้ 2027-01');assert(json(m).includes('400 บาท'));assert.equal(h.writes.length,6);
+  m=await h.send('#ตารางเช่า ทั้งหมด');assert(json(m).includes(ref));m=await h.send(`#ดูการจอง ${ref}`);assert(json(m).includes(ref));
+});
+
+test('pending booking blocks date overlap; cancel is confirmed, then releases reservation',async()=>{
+  const h=harness();const one=await h.send(form);const two=await h.send(form);await h.send(token(one));await h.send(token(two));assert.equal(h.writes.length,1);assert.equal(h.bookings.length,1);
+  const ref=refFrom(one);let m=await h.send('#เช็กกล้องว่าง 2027-01-05 | 2027-01-07 | DemoCam');assert(json(m).includes('0/1'));
+  m=await h.send(`#ยกเลิกการจอง ${ref}`);assert.equal(h.bookings[0].status,'Pending');await h.send(token(m));assert.equal(h.bookings[0].status,'Cancelled');
+  m=await h.send('#เช็กกล้องว่าง 2027-01-05 | 2027-01-07 | DemoCam');assert(json(m).includes('1/1'));
+});
+
+test('booking write flags, missing data, group PII, amount and expiry safety',async()=>{
+  let h=harness({notionWriteEnabled:false});let m=await h.send(form);assert(json(m).includes('ยังไม่เปิดบันทึก'));assert.equal(h.writes.length,0);
+  h=harness();m=await h.send(form,group);assert(json(m).includes('เฉพาะแชทส่วนตัว'));assert.equal(h.modelCalls(),0);assert.equal(h.reads(),0);
+  m=await h.send('#สร้างการจอง\nลูกค้า: Fictional\nกล้อง: DemoCam');assert(json(m).includes('วันรับและวันคืน'));
+  m=await h.send(form.replace('EMS','ส่งพัสดุ'));assert(json(m).includes('วิธีรับ/คืนต้องระบุให้ชัด'));assert.equal(h.writes.length,0);
+  const draft=await h.send(form);const ref=refFrom(draft);await h.send(token(draft));m=await h.send(`#ชำระเงิน ${ref} | 400`);assert(json(m).includes('ยอดชำระมากกว่า'));assert.equal(h.writes.length,1);
+  assert.equal(await h.send('#สต็อกกล้อง',{type:'user',userId:'outsider'}),null);
+});
+
+test('new command routing recognizes args and rejects unrelated messages',()=>{
+  assert.deepEqual(matchCommand('#เช็กกล้องว่าง 2027-01-05 | 2027-01-07'),{action:'available',input:'2027-01-05 | 2027-01-07'});
+  assert.equal(matchCommand('#สร้างการจอง\nลูกค้า: Fictional').action,'createbooking');assert.equal(matchCommand('#ยืนยัน token-1').action,'confirm');assert.equal(matchCommand('#สรุปวันนี้'),null);assert.equal(matchCommand('#ข่าว'),null);
+});
+
+test('read-only configured server queries mocked Notion through signed HTTP webhook and sends only reply payload',async t=>{
+  const directory=mkdtempSync(join(tmpdir(),'koichao-test-'));t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  const cfg={...readConfig({}),...config,notionWriteEnabled:false,channelSecret:'fake-secret',channelToken:'fake-line-key',notionToken:'fake-notion-token',inventoryDataSourceId:'demo-inventory',bookingsDataSourceId:'demo-bookings'};
+  const replies=[];const requests=[];const ready=Promise.withResolvers();
+  const page={id:'fake-camera',properties:{Camera:{title:[{plain_text:'DemoCam'}]},'Price / Day':{number:100},Status:{status:{name:'Available'}},Condition:{select:{name:'Good'}}}};
+  const fetchImpl=async(url,options)=>{requests.push({url,method:options.method});if(url.includes('/data_sources/demo-inventory/query'))return {ok:true,json:async()=>({results:[page],has_more:false})};if(url.includes('/data_sources/demo-bookings/query'))return {ok:true,json:async()=>({results:[],has_more:false})};if(url==='https://api.line.me/v2/bot/message/reply'){replies.push(JSON.parse(options.body));ready.resolve();return {ok:true};}throw new Error('Unexpected network');};
+  const server=createServer(cfg,{fetchImpl,log:()=>{}});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const payload=JSON.stringify({events:[{type:'message',source:staff,replyToken:'fake-reply',message:{type:'text',text:'#สต็อกกล้อง'}}]});const sig=createHmac('sha256',cfg.channelSecret).update(payload).digest('base64');
+  const res=await fetch('http://127.0.0.1:'+server.address().port+'/line/webhook',{method:'POST',headers:{'x-line-signature':sig},body:payload});assert.equal(res.status,200);await Promise.race([ready.promise,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(new Error('no reply')),1000);timer.unref();})]);assert.equal(replies[0].messages[0].type,'flex');assert(json(replies[0]).includes('DemoCam'));assert.equal(requests.length,3);assert(requests.filter(r=>r.url.includes('notion.com')).every(r=>r.method==='POST'&&r.url.includes('/query')));
+});
+
+
+test('competing draft revisions produce exactly one successor; old token is unusable',async()=>{
+  const h=harness();const initial=token(await h.send(form));const t=initial.split(' ')[1];
+  const attempts=await Promise.all([h.send(`#แก้ร่าง ${t}\nราคา: 200`),h.send(`#แก้ร่าง ${t}\nราคา: 300`)]);
+  const valid=attempts.filter(m=>m.type==='flex'&&m.contents.footer?.contents?.some(x=>x.action?.text?.startsWith('#ยืนยัน ')));assert.equal(valid.length,1);
+  await h.send(initial);assert.equal(h.writes.length,0);await h.send(token(valid[0]));assert.equal(h.writes.length,1);
+});
+
+test('native date picker preserves staff scope and supports cross-month availability/calendar',async()=>{
+  const h=harness();let m=await h.send('#เช็กกล้องว่าง');const pick=m.quickReply.items.find(x=>x.action.type==='datetimepicker');assert.equal(pick.action.data,'action=pick-available-start');
+  m=await h.postback('pick-available-start','2027-01-31');assert(m.quickReply.items.some(x=>x.action.type==='datetimepicker'&&x.action.initial==='2027-01-31'));
+  m=await h.postback('pick-available-end','2027-02-02',other);assert(json(m).includes('หมดเวลา'));
+  m=await h.postback('pick-available-end','2027-01-30');assert(json(m).includes('ก่อน'));
+  m=await h.postback('pick-available-end','2027-02-02');assert(json(m).includes('2027-01-31'));assert(json(m).includes('2027-02-02'));
+  m=await h.postback('pick-calendar-start','2027-01-05');assert(m.quickReply.items.some(x=>x.action.data==='action=pick-calendar-end'));
+  m=await h.postback('pick-calendar-end','2027-01-20');assert(json(m).includes('2027-01-20'));assert.equal(h.writes.length,0);
+});
+
+test('live shorthand booking uses only local form parser; custom raw text cannot reach the LLM',async()=>{
+  const h=harness({redactedTest:true});let m=await h.send(form.replace('#สร้างการจอง','#จอง'));assert(token(m));assert.equal(h.modelCalls(),0);
+  m=await h.send('#จอง Raw private identifiable chat');assert.equal(m.type,'text');assert.equal(h.modelCalls(),0);
+  await h.send(form.replace('#สร้างการจอง','#จอง'),group);assert.equal(h.writes.length,0);assert.equal(h.modelCalls(),0);
+});
+
+test('server drain waits for acknowledged webhook work to settle',async t=>{
+  const latch=Promise.withResolvers();const started=Promise.withResolvers();let finished=false;
+  const srv=createServer({channelSecret:'secret',channelToken:'token'},{handler:async()=>{started.resolve();await latch.promise;finished=true;}});
+  await new Promise(resolve=>srv.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>srv.close(resolve)));
+  const payload=JSON.stringify({events:[{}]});const sig=createHmac('sha256','secret').update(payload).digest('base64');const r=await fetch('http://127.0.0.1:'+srv.address().port+'/line/webhook',{method:'POST',body:payload,headers:{'x-line-signature':sig}});assert.equal(r.status,200);await started.promise;
+  let drained=false;const promise=srv.drain().then(()=>{drained=true;});await Promise.resolve();assert(!drained);latch.resolve();await promise;assert(finished&&drained);
+});
+
+test('overdue Renting record never appears available simply because its scheduled end passed',async()=>{
+  const h=harness();h.bookings.push({id:'10000000-0000-0000-0000-000000000099',ref:'KC-OVERDUE',cameraIds:[h.inventory[0].id],startDate:'2027-01-01',endDate:'2027-01-04',status:'Renting',quotedAmount:400,amountPaid:100});
+  const m=await h.send('#เช็กกล้องว่าง 2027-01-10 | 2027-01-12 | DemoCam');assert(json(m).includes('0/1'));assert(json(m).includes('ยังไม่บันทึกคืน'));
+  const rev=await h.send('#สรุปรายได้ ทั้งหมด');assert(json(rev).includes('ทุกเดือน'));assert(json(rev).includes('100 บาท'));
+});
+
+test('durable live-mode signed webhook stages and confirms a fake Notion booking exactly once',async t=>{
+  const directory=mkdtempSync(join(tmpdir(),'koichao-live-mock-'));t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  const cfg={...readConfig({}),...config,stateFile:join(directory,'staff-state.json'),channelSecret:'test-secret',channelToken:'test-line',notionToken:'test-notion',inventoryDataSourceId:'test-inventory',bookingsDataSourceId:'test-bookings'};
+  const rows=[],replies=new Map(),waiters=new Map();let writes=0,sequence=0;
+  const page={id:'test-camera',properties:{Camera:{title:[{plain_text:'DemoCam'}]},'Price / Day':{number:100},Status:{status:{name:'Available'}},Condition:{select:{name:'Good'}}}};
+  const reply=body=>({ok:true,status:200,json:async()=>clone(body)});
+  const fetchImpl=async(url,options)=>{
+    const request=new URL(url);const body=options.body?JSON.parse(options.body):{};
+    if(request.hostname==='api.notion.com'&&request.pathname.endsWith('/test-inventory/query'))return reply({results:[page],has_more:false});
+    if(request.hostname==='api.notion.com'&&request.pathname.endsWith('/test-bookings/query'))return reply({results:rows,has_more:false});
+    if(request.hostname==='api.notion.com'&&request.pathname==='/v1/pages'&&options.method==='POST'){
+      writes++;assert.equal(body.parent.data_source_id,'test-bookings');assert.equal(body.properties.Customer.title[0].text.content,'Fictional Person');
+      const b={id:'fake-booking-id',properties:{...body.properties,'Amount Paid':{number:null},'Picked Up At':{date:null},'Returned At':{date:null},'Total Revenue':{formula:{string:'THB 300'}}}};rows.push(b);return reply(b);
+    }
+    if(url==='https://api.line.me/v2/bot/message/reply'){replies.set(body.replyToken,body.messages[0]);waiters.get(body.replyToken)?.resolve();return reply({});}
+    throw new Error('Unexpected network');
+  };
+  const server=createServer(cfg,{fetchImpl,log:()=>{}});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  async function dispatch(text){const id=`reply-${++sequence}`;const waiter=Promise.withResolvers();waiters.set(id,waiter);const payload=JSON.stringify({events:[{webhookEventId:`event-${sequence}`,type:'message',source:staff,replyToken:id,message:{type:'text',text}}]});const sig=createHmac('sha256',cfg.channelSecret).update(payload).digest('base64');const res=await fetch(`http://127.0.0.1:${server.address().port}/line/webhook`,{method:'POST',body:payload,headers:{'x-line-signature':sig}});assert.equal(res.status,200);await Promise.race([waiter.promise,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(new Error('no LINE reply')),1500);timer.unref();})]);return replies.get(id);}
+  const draft=await dispatch(form);const command=token(draft);assert.equal(writes,0);assert(!json(draft).includes('Fictional Person'));
+  const confirmed=await dispatch(command);assert.equal(writes,1);assert(json(confirmed).includes('บันทึกใน Notion แล้ว'));
+  const duplicate=await dispatch(command);assert.equal(writes,1);assert(json(duplicate).includes('บันทึกแล้ว'));
+});

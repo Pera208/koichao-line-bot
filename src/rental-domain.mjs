@@ -1,0 +1,225 @@
+// Pure rental-domain functions. All dates are calendar dates in YYYY-MM-DD,
+// independent of runtime timezone; rental start and end are both inclusive.
+const DAY_MS = 86_400_000;
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+const normalize = value => typeof value === 'string'
+  ? value.trim().toLowerCase().replace(/\s+/gu, '')
+  : '';
+const statusOf = value => normalize(value);
+const isActive = booking => ['pending', 'renting'].includes(statusOf(booking?.status));
+const isAssociated = (booking, cameraId) => Array.isArray(booking?.cameraIds)
+  && booking.cameraIds.includes(cameraId);
+
+function parseDate(value) {
+  if (typeof value !== 'string' || !DATE_PATTERN.test(value) || value.startsWith('0000-')) {
+    throw new Error('วันที่ไม่ถูกต้อง: ใช้รูปแบบ YYYY-MM-DD');
+  }
+  const ms = Date.parse(value + 'T00:00:00.000Z');
+  if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== value) {
+    throw new Error('วันที่ไม่ถูกต้อง: ใช้วันที่จริงในรูปแบบ YYYY-MM-DD');
+  }
+  return ms;
+}
+
+export function dateRange(start, end) {
+  const first = parseDate(start);
+  const last = parseDate(end);
+  if (last < first) throw new Error('วันคืนต้องไม่ก่อนวันเริ่มเช่า');
+  return { start, end, days: (last - first) / DAY_MS + 1 };
+}
+
+export function addDays(date, days) {
+  const ms = parseDate(date);
+  if (!Number.isSafeInteger(days)) throw new Error('จำนวนวันที่เพิ่มต้องเป็นจำนวนเต็ม');
+  const shifted = new Date(ms + days * DAY_MS);
+  if (!Number.isFinite(shifted.getTime())) throw new Error('วันที่อยู่นอกช่วงที่รองรับ');
+  const result = shifted.toISOString().slice(0, 10);
+  parseDate(result);
+  return result;
+}
+
+function byCandidates(candidates) {
+  return { match: candidates.length === 1 ? candidates[0] : null, candidates };
+}
+
+export function resolveCamera(query, inventory) {
+  const needle = normalize(query);
+  if (!needle || !Array.isArray(inventory)) return byCandidates([]);
+  const named = inventory.filter(item => normalize(item?.name));
+  const exact = named.filter(item => normalize(item.name) === needle);
+  if (exact.length) return byCandidates(exact);
+  return byCandidates(named.filter(item => normalize(item.name).includes(needle)));
+}
+
+export function bookingRef(booking) {
+  if (typeof booking?.ref === 'string' && booking.ref.trim()) return booking.ref.trim();
+  const compactId = typeof booking?.id === 'string' ? booking.id.trim().replace(/-/g, '') : '';
+  if (!/^[0-9a-f]{8,}$/i.test(compactId)) throw new Error('ไม่สามารถสร้างรหัสอ้างอิงการจองได้');
+  return 'B-' + compactId.slice(0, 8).toUpperCase();
+}
+
+export function resolveBooking(query, bookings) {
+  const needle = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  if (!needle || !Array.isArray(bookings)) return byCandidates([]);
+  return byCandidates(bookings.filter(booking => {
+    if (typeof booking?.id === 'string' && booking.id.toLowerCase() === needle) return true;
+    try { return bookingRef(booking).toLowerCase() === needle; }
+    catch { return false; }
+  }));
+}
+
+function validRange(booking) {
+  try { return dateRange(booking?.startDate, booking?.endDate); }
+  catch { return null; }
+}
+
+const overlaps = (a, b) => a.start <= b.end && b.start <= a.end;
+const SHIPPING_WARNING = 'ช่วงเช่าต้องรวมเวลาที่กล้องอยู่กับลูกค้าและเวลาเผื่อรับส่ง/จัดส่ง (custody/delivery buffer); ระบบไม่เพิ่มวันเผื่อจัดส่งให้อัตโนมัติ';
+
+export function checkAvailability({ camera, startDate, endDate, bookings, excludeBookingId, referenceDate }) {
+  if (!camera?.id) throw new Error('ไม่พบกล้องที่ต้องการตรวจสอบ');
+  if (!Array.isArray(bookings)) throw new Error('ไม่สามารถตรวจสอบรายการจองได้');
+  const requested = dateRange(startDate, endDate);
+  if(referenceDate!==undefined)parseDate(referenceDate);
+  const reasons = [];
+  const warnings = [SHIPPING_WARNING];
+  const conflicts = [];
+  const cameraStatus = statusOf(camera.status);
+  const condition = statusOf(camera.condition);
+
+  if ([cameraStatus, condition].some(value => ['maintenance', 'broken', 'testing'].includes(value))) {
+    reasons.push('กล้องไม่พร้อมให้เช่า (Maintenance/Broken/Testing)');
+  }
+  if ([cameraStatus, condition].includes('flawed')) warnings.push('กล้องมีตำหนิ (Flawed): ตรวจสภาพก่อนอนุมัติ');
+
+  const active = bookings.filter(booking => isActive(booking) && isAssociated(booking, camera.id));
+  // A missing relation on an active record means the affected camera is unknown,
+  // so no availability check can safely assume the record belongs elsewhere.
+  for (const booking of bookings) {
+    if (!isActive(booking) || (excludeBookingId != null && booking.id === excludeBookingId)) continue;
+    if (!Array.isArray(booking.cameraIds) || !booking.cameraIds.length
+      || booking.cameraIds.some(id => typeof id !== 'string' || !id.trim())) {
+      conflicts.push(booking);
+      reasons.push('มีรายการจอง Pending/Renting ที่ไม่ได้ระบุกล้องครบถ้วน จึงยังยืนยันความว่างไม่ได้');
+    }
+  }
+  // A valid Renting record is required to justify an In Use inventory status.
+  // The excluded booking still counts as supporting evidence for edits, but never as a conflict.
+  if (cameraStatus === 'inuse') {
+    const renting = active.filter(booking => statusOf(booking.status) === 'renting' && validRange(booking));
+    if (!renting.length) {
+      reasons.push('กล้องอยู่ระหว่างใช้งาน (In Use) แต่ไม่มีรายการ Renting ที่มีช่วงวันที่ถูกต้อง');
+    } else if (renting.some(booking =>
+      booking.id !== excludeBookingId && requested.end < booking.startDate
+    )) {
+      reasons.push('กล้องอยู่ระหว่างใช้งาน (In Use): ตรวจสอบวันคืนก่อนยืนยันช่วงก่อนรายการ Renting');
+    }
+  }
+
+  for (const booking of active) {
+    if (excludeBookingId != null && booking.id === excludeBookingId) continue;
+    const range = validRange(booking);
+    if (!range) {
+      if (!conflicts.includes(booking)) conflicts.push(booking);
+      reasons.push('มีรายการจอง Pending/Renting ที่วันที่ไม่สมบูรณ์ จึงยังยืนยันความว่างไม่ได้');
+    } else if (referenceDate && statusOf(booking.status)==='renting' && range.end < referenceDate) {
+      conflicts.push(booking);
+      reasons.push('รายการเช่าเลยวันคืนแล้วแต่ยังไม่บันทึกคืน จึงยังยืนยันความว่างไม่ได้');
+    } else if (overlaps(range, requested)) {
+      if (!conflicts.includes(booking)) conflicts.push(booking);
+      reasons.push('ช่วงวันที่ทับซ้อนกับรายการจอง Pending/Renting');
+    }
+  }
+  // An active or damaged camera must never be accidentally marked available
+  // by an unrecognized inventory label.
+  if (!['available', 'inuse', 'maintenance', 'broken', 'testing', 'flawed'].includes(cameraStatus)) {
+    reasons.push('สถานะกล้องไม่ชัดเจน จึงยังยืนยันความว่างไม่ได้');
+  }
+  return { available: reasons.length === 0, conflicts, reasons: [...new Set(reasons)], warnings };
+}
+
+function moneyCents(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+  const cents = Math.round((value + Number.EPSILON) * 100);
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+// A Notion formula can return a currency label; parse only the known format,
+// not arbitrary user text, numeric strings, symbols, or other currencies.
+function estimateCents(value) {
+  if (typeof value !== 'string') return moneyCents(value);
+  const match = /^THB[ ]+((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?)$/.exec(value);
+  return match ? moneyCents(Number(match[1].replace(/,/g, ''))) : null;
+}
+function safeAdd(a, b) {
+  const sum = a + b;
+  if (!Number.isSafeInteger(sum)) throw new Error('ยอดเงินเกินช่วงที่ระบบรองรับ');
+  return sum;
+}
+
+export function quote({ cameras, startDate, endDate, days }) {
+  if (!Array.isArray(cameras) || !cameras.length) throw new Error('กรุณาระบุกล้องอย่างน้อยหนึ่งตัว');
+  if (startDate !== undefined || endDate !== undefined) {
+    const derived = dateRange(startDate, endDate).days;
+    if (days !== undefined && days !== derived) throw new Error('จำนวนวันไม่ตรงกับช่วงวันที่เช่า');
+    days = derived;
+  }
+  if (!Number.isSafeInteger(days) || days <= 0) throw new Error('จำนวนวันเช่าต้องเป็นจำนวนเต็มบวก');
+  let total = 0;
+  const seen = new Set();
+  const lines = cameras.map(camera => {
+    if (!camera?.id || seen.has(camera.id)) throw new Error('รายการกล้องไม่สมบูรณ์หรือซ้ำกัน');
+    seen.add(camera.id);
+    const rate = moneyCents(camera.pricePerDay);
+    if (rate === null) throw new Error('ราคาต่อวันของกล้องไม่ถูกต้อง');
+    const amount = rate * days;
+    if (!Number.isSafeInteger(amount)) throw new Error('ยอดเงินเกินช่วงที่ระบบรองรับ');
+    total = safeAdd(total, amount);
+    return { cameraId: camera.id, cameraName: camera.name, pricePerDay: rate / 100, days, total: amount / 100 };
+  });
+  return { days, total: total / 100, lines };
+}
+
+// Calendar returns only active rows with valid date ranges; malformed-date rows
+// cannot appear on a dated calendar and should be surfaced by availability checks.
+export function calendarBookings({ bookings, startDate, endDate }) {
+  if (!Array.isArray(bookings)) throw new Error('ไม่สามารถตรวจสอบรายการจองได้');
+  const requested = dateRange(startDate, endDate);
+  return bookings.filter(booking => {
+    if (!isActive(booking)) return false;
+    const range = validRange(booking);
+    return range && overlaps(range, requested);
+  }).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
+}
+
+// Rental start month, not cash receipt month. No payment inferred from status,
+// quoted price, estimated revenue, pickup, or rental completion.
+export function revenueSummary({ bookings, month }) {
+  if (!Array.isArray(bookings)) throw new Error('ไม่สามารถตรวจสอบรายการจองได้');
+  if (month!=='all' && (typeof month !== 'string' || !MONTH_PATTERN.test(month) || month.startsWith('0000-'))) {
+    throw new Error('เดือนไม่ถูกต้อง: ใช้รูปแบบ YYYY-MM');
+  }
+  const counts = { completed: 0, renting: 0, pending: 0 };
+  let bookedEstimate = 0, completedEstimate = 0, recordedPayments = 0;
+  let unknownPaymentCount = 0, unknownEstimateCount = 0;
+  for (const booking of bookings) {
+    const status = statusOf(booking?.status);
+    if (!Object.hasOwn(counts, status)) continue;
+    try { parseDate(booking?.startDate); } catch { continue; }
+    if (month!=='all' && !booking.startDate.startsWith(month + '-')) continue;
+    counts[status]++;
+    const estimate = moneyCents(booking.quotedAmount) ?? estimateCents(booking.totalRevenueEstimate);
+    if (estimate === null) unknownEstimateCount++;
+    else {
+      bookedEstimate = safeAdd(bookedEstimate, estimate);
+      if (status === 'completed') completedEstimate = safeAdd(completedEstimate, estimate);
+    }
+    const paid = moneyCents(booking.amountPaid);
+    if (paid === null) unknownPaymentCount++;
+    else recordedPayments = safeAdd(recordedPayments, paid);
+  }
+  return {
+    month, counts, bookedEstimate: bookedEstimate / 100, completedEstimate: completedEstimate / 100,
+    recordedPayments: recordedPayments / 100, unknownPaymentCount, unknownEstimateCount,
+  };
+}
