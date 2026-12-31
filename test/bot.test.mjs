@@ -16,6 +16,15 @@ test('allowlist fails closed',()=>{
   assert(authorized(source,config));assert(!authorized({...source,userId:'other'},config));
   assert(!authorized({...source,groupId:'other'},config));assert(!authorized({...source,type:'user'},config));assert(!authorized(source,{...config,staffIds:[]}));
 });
+test('staff DMs require explicit opt-in and existing staff membership',()=>{
+  const dm={type:'user',userId:'test-staff'};
+  assert(!authorized(dm,config));
+  assert(authorized(dm,{...config,allowStaffDm:true}));
+  assert(!authorized({...dm,userId:'stranger'},{...config,allowStaffDm:true}));
+  assert(!authorized({type:'room',userId:'test-staff'},{...config,allowStaffDm:true}));
+  assert(!authorized(dm,{...config,allowStaffDm:true,staffIds:[]}));
+  assert.equal(readConfig({}).allowStaffDm,false);
+});
 test('menu contains 12 quick reply actions and ignores ordinary chat',()=>{
   assert.equal(menu().quickReply.items.length,12);assert.equal(matchCommand('ค่อยเช่า').action,'menu');
   assert.equal(matchCommand('ค่อยเช่า วันนี้').action,'today');assert.equal(matchCommand('ค่อยเช่า จอง test').input,'test');
