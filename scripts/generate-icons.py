@@ -9,8 +9,8 @@ from PIL import Image, ImageDraw
 OUT = Path(__file__).resolve().parent.parent / 'assets' / 'icons'
 SIZE = 128
 SCALE = 4
-GREEN = '#31654E'
-WHITE = '#FFFFFF'
+# A neutral mid-gray remains visible on both light and dark LINE themes.
+STROKE = '#777777'
 NAMES = ['book','available','calendar','quote','pickup','return','edit','payment',
          'today','revenue','stock','help','menu','incomplete','chat','offline']
 
@@ -18,17 +18,16 @@ NAMES = ['book','available','calendar','quote','pickup','return','edit','payment
 def make(name):
     image=Image.new('RGBA',(SIZE*SCALE,SIZE*SCALE),(0,0,0,0))
     d=ImageDraw.Draw(image)
-    d.ellipse((2*SCALE,2*SCALE,(SIZE-2)*SCALE,(SIZE-2)*SCALE),fill=GREEN)
-    s=3.4*SCALE
+    s=4.5*SCALE
     o=SIZE*SCALE/2 - 12*s
     w=round(s*1.85)
     def p(pt): return (round(o+pt[0]*s),round(o+pt[1]*s))
     def line(*pts):
-        coords=[p(pt) for pt in pts]; d.line(coords,fill=WHITE,width=w,joint='curve')
+        coords=[p(pt) for pt in pts]; d.line(coords,fill=STROKE,width=w,joint='curve')
         r=w/2
-        for x,y in (coords[0],coords[-1]):d.ellipse((round(x-r),round(y-r),round(x+r),round(y+r)),fill=WHITE)
-    def rect(a,b,r=2):d.rounded_rectangle((*p(a),*p(b)),radius=round(r*s),outline=WHITE,width=w)
-    def circle(x,y,r):d.ellipse((*p((x-r,y-r)),*p((x+r,y+r))),outline=WHITE,width=w)
+        for x,y in (coords[0],coords[-1]):d.ellipse((round(x-r),round(y-r),round(x+r),round(y+r)),fill=STROKE)
+    def rect(a,b,r=2):d.rounded_rectangle((*p(a),*p(b)),radius=round(r*s),outline=STROKE,width=w)
+    def circle(x,y,r):d.ellipse((*p((x-r,y-r)),*p((x+r,y+r))),outline=STROKE,width=w)
     if name=='book':rect((3,6),(21,20));line((6,6),(8,3),(16,3),(18,6));circle(12,13,3.6)
     elif name=='available':circle(10.2,10.2,6);line((14.5,14.5),(20,20))
     elif name=='calendar':rect((3,5),(21,21));line((3,10),(21,10));line((8,3),(8,7));line((16,3),(16,7));line((8,14),(8.1,14));line((13,14),(13.1,14));line((8,18),(8.1,18))
