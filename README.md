@@ -1,36 +1,49 @@
 # koichao-line-bot
 Line bot for managing operations for koichao digicam rentals
 
-**Design stage only**: no application implementation, live integrations, or deployment yet.
+## v0.1 — test-only booking preview
 
-## First-time setup
+The signed LINE webhook implements the Thai wake word `ค่อยเช่า`, 12 quick-reply menu actions, help, and a synthetic booking extraction preview with Gemma 4 31B. Other menu actions are explicitly labeled as planned. It does not read or write Notion, calculate prices, check availability, post unsolicited messages or confirm bookings.
+
+### First-time setup (Node.js 22+)
 
 ```sh
 git clone https://github.com/Pera208/koichao-line-bot.git
 cd koichao-line-bot
-cp .env.example .env
+cp -n .env.example .env
+chmod 600 .env
+npm test
+npm start
 ```
 
-On Windows PowerShell use `Copy-Item .env.example .env`. Open `.env` locally in VS Code and enter the credentials. `.env` is ignored by Git; never force-add it, include it in commits, paste it into AI chats, or send it to teammates over messaging. This public repository contains placeholders only. Verify `git status --short` does not show `.env` before committing.
+If already cloned, use `git pull --ff-only`; don't overwrite a populated .env. On Windows PowerShell copy the example only if .env is absent. Keep credentials on the host, not in Git or chat. This repo is public. The bot uses Node's standard libraries and fetch, so there is no npm dependency installation.
 
-### Credentials
+### LINE setup
 
-- LINE: channel ID, channel secret (webhook verification), channel access token (outgoing requests).
-- Notion: internal integration token and the Inventory / Bookings data source IDs. Grant the integration only the databases required by the bot.
-- LLM: provider API key, base URL, and model; choose these after design approval.
-- Group and staff IDs: populate later from authorized signed webhook events. Never enable arbitrary groups or direct messages by default.
+1. Configure LINE channel secret and access token in .env. Channel ID is retained for future use.
+2. Start on port 3100, bound to loopback; confirm `curl http://127.0.0.1:3100/healthz`.
+3. Configure your existing HTTPS reverse proxy to forward `/line/webhook` to the bot's localhost port. Use a dedicated domain/path; do not expose raw port 3100 to the public internet. Leave PUBLIC_BASE_URL blank; the public HTTPS URL goes into LINE Developers Console, not .env.
+4. Paste the HTTPS URL into LINE Developers Console, click Verify, enable Use webhook, and invite the bot to a private staff test group. Disable greeting/auto replies.
+5. To discover allowlist values, temporarily set LINE_DISCOVERY_MODE=true and leave LINE_ALLOWED_GROUP_ID blank; restart. Each authorized staff member types the exact wake word. The server logs group/user IDs for these signed discovery events, without replying or processing customer content. Then disable discovery, set LINE_ALLOWED_GROUP_ID and comma-separated LINE_ALLOWED_STAFF_IDS, and restart. The bot is fail-closed by default; only that group and the allowlisted people may trigger it.
+6. Type `ค่อยเช่า`, then select จองกล้อง → ทดสอบด้วยข้อมูลจำลอง (or type `ค่อยเช่า ทดสอบ`). The result is a draft-only Flex card.
 
-On the deployment server, use a separate protected environment file or secret store. Do not transfer secrets through Git.
+### LLM and privacy
 
-## Intended architecture
+Use the Google AI Studio API key in LLM_API_KEY, with the OpenAI-compatible base URL `https://generativelanguage.googleapis.com/v1beta/openai/` and model `gemma-4-31b-it`. The default test sends a fixed fictional rental message only. Custom input is disabled. For explicit redacted test inputs only, setting LLM_REDACTED_TEST_INPUT=true enables `ค่อยเช่า จอง <synthetic or redacted text>`. Never paste real customer data into that mode; the regex guard only detects some identifiers. Before production, establish data-use terms, redaction and staff approval. No customer identifiers or business account IDs belong in this public repository.
 
-LINE staff group → signed HTTPS webhook → backend → structured extraction → deterministic validation → staff review/approval → Notion. Outgoing replies are rendered as Flex Messages and quick actions.
+### Notion
 
-## Next steps
+The internal integration token, inventory and booking data source IDs remain placeholders in the environment. Grant the dedicated integration only the required databases. Nothing writes or reads Notion in v0.1. We will define a complete schema and confirmation flow before enabling changes.
 
-1. Agree on interactions and scope.
-2. Define the Notion schema and validation rules; use synthetic test fixtures.
-3. Implement and test a minimal backend.
-4. Deploy over HTTPS and verify the webhook in a private test group.
+### Architecture
 
-Do not automatically confirm payments, create confirmed rentals, or send customer communications before the appropriate staff review. No customer details, account IDs, secrets, or private business material belong in this public repository.
+LINE staff group → signature-verified HTTPS webhook → staff/group allowlist → command routing → (synthetic preview only) LLM extraction → deterministic field validation → draft Flex card. Quick replies for navigation, typed command fallback for desktop. The future backend will enforce inventory, date overlaps, pricing and staff review before Notion writes.
+
+### Testing and next steps
+
+`npm test` runs the local test suite including signature verification, authorization, menu routing, input validation, mocked LLM responses and signed HTTP requests. The live LINE and Gemma endpoints still require a test on OCI with your own credentials. Configure process supervision, HTTPS and deployment before production.
+
+1. Bring up the test group and verify the menu and synthetic previews.
+2. Agree on booking fields and test Thai extraction with redacted fixtures.
+3. Implement read-only inventory and availability.
+4. Implement staff-reviewed booking writes, quotes and operations dashboard.
