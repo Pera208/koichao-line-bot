@@ -70,9 +70,9 @@ test('pending booking blocks date overlap; cancel is confirmed, then releases re
   m=await h.send('#เช็กกล้องว่าง 2027-01-05 | 2027-01-07 | DemoCam');assert(json(m).includes('1/1'));
 });
 
-test('booking write flags, missing data, group PII, amount and expiry safety',async()=>{
+test('booking write flags, missing data, staff-group draft, amount and expiry safety',async()=>{
   let h=harness({notionWriteEnabled:false});let m=await h.send(form);assert(json(m).includes('ยังไม่เปิดบันทึก'));assert.equal(h.writes.length,0);
-  h=harness();m=await h.send(form,group);assert(json(m).includes('เฉพาะแชทส่วนตัว'));assert.equal(h.modelCalls(),0);assert.equal(h.reads(),0);
+  h=harness();m=await h.send(form,group);assert(token(m));assert.equal(h.modelCalls(),0);assert.equal(h.writes.length,0);assert(!json(m).includes('Fictional Person'));
   m=await h.send('#สร้างการจอง\nลูกค้า: Fictional\nกล้อง: DemoCam');assert(json(m).includes('วันรับและวันคืน'));
   m=await h.send(form.replace('EMS','ส่งพัสดุ'));assert(json(m).includes('วิธีรับ/คืนต้องระบุให้ชัด'));assert.equal(h.writes.length,0);
   const draft=await h.send(form);const ref=refFrom(draft);await h.send(token(draft));m=await h.send(`#ชำระเงิน ${ref} | 400`);assert(json(m).includes('ยอดชำระมากกว่า'));assert.equal(h.writes.length,1);
@@ -211,4 +211,22 @@ test('AI amendment rejects stale booking changed while planner runs',async()=>{
   const m=await h.send(form);await h.send(token(m));
   const draft=await h.send(`#แก้คิว ${refFrom(m)} เลื่อนวันคืนเป็น 8 มกราคม 2570`);
   assert(json(draft).includes('เปลี่ยนระหว่างตีความ'));assert(!json(draft).includes('#ยืนยัน '));assert.equal(h.writes.length,1);
+});
+
+test('allowlisted staff group can create, revise and confirm bookings without exposing identity or calling AI',async()=>{
+  const h=harness();
+  const before=h.reads();
+  assert.equal(await h.send(form,{...group,userId:'outsider'}),null);
+  assert.equal(await h.send(form,{...group,groupId:'other-group'}),null);
+  assert.equal(h.reads(),before);
+  const formReply=await h.send('#แบบฟอร์มจอง',group);
+  assert(json(formReply).includes('#สร้างการจอง'));
+  assert(!json(formReply).includes('แชทส่วนตัว'));
+  const draft=await h.send(form,group), first=token(draft);
+  assert(!json(draft).includes('Fictional Person'));assert(!json(draft).includes('fictional@example.invalid'));assert(!json(draft).includes('Fictional Address'));
+  await h.send(first,staff);await h.send(first,{...group,userId:'other-staff'});assert.equal(h.writes.length,0);
+  const revised=await h.send('#แก้ร่าง '+first.split(' ')[1]+'\nราคา: 250',group);
+  const next=token(revised);await h.send(first,group);assert.equal(h.writes.length,0);
+  await h.send(next,group);assert.equal(h.writes.length,1);assert.equal(h.bookings[0].quotedAmount,250);assert.equal(h.modelCalls(),0);
+  assert.equal(h.writes[0].draft.customer,'Fictional Person');
 });

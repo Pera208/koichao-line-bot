@@ -9,7 +9,7 @@ Manage camera rentals without leaving the LINE conversation.
 ![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![LINE Messaging API](https://img.shields.io/badge/LINE-Messaging%20API-06C755?logo=line&logoColor=white)
 ![Notion](https://img.shields.io/badge/Notion-data%20store-000000?logo=notion&logoColor=white)
-![Status](https://img.shields.io/badge/status-v0.4%20operations-blue)
+![Status](https://img.shields.io/badge/status-v0.4.1%20operations-blue)
 
 [Overview](#overview) · [Staff guide](#staff-guide) · [Architecture](#architecture) · [Setup](#setup) · [Safety](#security-and-privacy)
 
@@ -23,7 +23,7 @@ Koichao is a **staff-only LINE bot** for a camera rental business. Send `ค่�
 
 | Feature | v0.3 behavior |
 | :--- | :--- |
-| จองกล้อง | Private structured booking intake, editable draft, availability and price review, explicit confirmation |
+| จองกล้อง | Staff-group and DM structured booking intake, editable draft, availability and price review, explicit confirmation |
 | เช็กกล้องว่าง | Date-based availability, native mobile date picker, conflict detection |
 | ตารางเช่า | Active rental calendar, date picker, full booking history and booking references |
 | สต็อกกล้อง | Inventory status, condition, price and pagination |
@@ -61,7 +61,7 @@ Use the next/previous buttons to view more result rows. Where supported, select 
 
 ### Booking intake and confirmation
 
-Real customer details must be entered in an **authorized staff DM**, not the group. Tap `#แบบฟอร์มจอง` to copy a template. Fields are parsed locally; customer information is never forwarded to a language model by this workflow.
+The booking form is available in the **allowlisted staff group and authorized staff DMs**. Do not use unrelated or customer-facing chats. Tap `#แบบฟอร์มจอง` to copy a template. Fields are parsed locally; customer information is never forwarded to a language model by this workflow.
 
 Fictional example, assuming write mode, inventory and availability are configured:
 
@@ -143,7 +143,7 @@ flowchart TD
     C -- Yes --> D[Hashtag + date-picker router]
     D --> E[Read-only operations]
     E --> N[(Notion inventory and bookings)]
-    D --> F[Private local form / operation draft]
+    D --> F[Staff local form / operation draft]
     F --> G[Validate dates, stock and price]
     G --> H[Persistent scoped confirmation]
     H --> I{Staff confirms?}
@@ -253,7 +253,7 @@ The live smoke check validates read access and LINE payload schema without mutat
 
 - No secrets, internal data-source IDs, customer records or state files in the public repository.
 - Incoming signatures and staff/chat allowlists are enforced; unrelated group text and unknown hashtags are ignored.
-- Real booking form data is handled locally in staff DMs and sent only to the authorized Notion store, never the free-tier model. Cards and logs omit names/contact/address. Protect the local state directory; pending drafts expire and are purged, and terminal records contain only safe metadata.
+- Real booking form data is handled locally in authorized staff group/DM chats and sent only to the authorized Notion store, never the free-tier model. Cards and logs omit names/contact/address. Protect the local state directory; pending drafts expire and are purged, and terminal records contain only safe metadata.
 - No automatic customer contact, unsolicited LINE pushes, banking or refund actions, ID-document handling or inferred historical payments.
 - Notion is not a transactional database; run one bot process and avoid direct concurrent edits during confirmed operations. If an operation's result is uncertain, inspect Notion before retrying.
 
