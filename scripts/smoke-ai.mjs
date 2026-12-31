@@ -1,32 +1,25 @@
-// Live Gemma verification using purely fictional booking/inventory, no LINE calls
-// or Notion access. Only opaque token placeholders leave the process for intents.
+// Live Gemma verification with fictional data. No Notion or LINE calls.
 import {readConfig} from '../src/server.mjs';
-import {extractBooking} from '../src/extraction.mjs';
-import {planIntent} from '../src/intent-provider.mjs';
-import {planAmendment} from '../src/amendment-intent.mjs';
-import {planBusinessQuery} from '../src/business-query.mjs';
-
-const config=readConfig(), now=new Date('2027-01-03T10:00:00Z');
-const inventory=[{id:'fake-cam-1',name:'DemoCam',status:'Available',condition:'Good',pricePerDay:100},{id:'fake-cam-2',name:'OtherCam',status:'Available',condition:'Good',pricePerDay:150}];
+import {parseBookingIntake,createIntakeModel} from '../src/booking-intake.mjs';
+import {planNaturalAmendment} from '../src/amendment-intent.mjs';
+import {planNaturalBusinessQuery} from '../src/business-query.mjs';
+const config=readConfig(),now=new Date('2026-12-31T14:00:00Z'),model=createIntakeModel(config);
+const inventory=[{id:'fake-cam-1',name:'Instax Mini 12',status:'Available',condition:'Good',pricePerDay:100},{id:'fake-cam-2',name:'OtherCam',status:'Available',condition:'Good',pricePerDay:150}];
 const booking={id:'fake-booking',cameraIds:['fake-cam-1'],startDate:'2027-01-05',endDate:'2027-01-07',status:'Pending',quotedAmount:300,amountPaid:null,pickupMethod:'In person pickup',returnMethod:'EMS'};
 const bookings=[booking,{...booking,id:'fake-booking-2',cameraIds:['fake-cam-2'],status:'Completed',quotedAmount:450,amountPaid:400}];
-const provider=(task,payload)=>planIntent(task,payload,config);
 let failures=0;
-async function check(test,fn){
-  const began=Date.now();
-  try{const ok=await fn();if(!ok)failures++;console.log(JSON.stringify({test,ok:Boolean(ok),elapsedMs:Date.now()-began}));}
-  catch{failures++;console.log(JSON.stringify({test,ok:false,elapsedMs:Date.now()-began}));}
-}
-await check('synthetic_amendment',async()=>{
-  const r=await planAmendment('เลื่อนวันคืนเป็น 8 มกราคม 2570',{inventory,booking,now,plan:provider});
-  return !r.issues.length&&r.fields.startDate==='2027-01-05'&&r.fields.endDate==='2027-01-08';
+async function check(test,fn){const began=Date.now();try{const r=await fn();if(!r.ok)failures++;console.log(JSON.stringify({test,...r,elapsedMs:Date.now()-began}));}catch{failures++;console.log(JSON.stringify({test,ok:false,elapsedMs:Date.now()-began}));}}
+await check('pasted_customer_template',async()=>{
+ const input='ฟอร์มรายละเอียดการเช่ากล้อง\nกรุณากรอกข้อมูล\nชื่อ : Fictional Person\nเบอร์โทร : 080-123-4567\nกล้อง : instax mini 12\nวันที่เช่า : 1 jan - 5 jan\nรูปแบบการรับกล้อง : grab\nวัน / เวลารับกล้อง : 1 jan 10 am\nที่อยู่จัดส่ง / สถานที่นัดรับ : Fictional pickup\nรูปแบบการคืนร้าน : grab\nวัน / เวลาส่งคืน : 5 jan 6 pm\nสถานที่นัดคืน : Fictional return';
+ const r=await parseBookingIntake(input,{inventory,now,model}),f=r.fields;
+ return {ok:!r.issues.length&&f.camera==='Instax Mini 12'&&f.startDate==='2027-01-01'&&f.endDate==='2027-01-05'&&f.pickupMethod==='Line Man / Grab'&&f.returnMethod==='Line Man / Grab'&&f.pickupScheduledAt==='2027-01-01T10:00:00+07:00'&&f.returnScheduledAt==='2027-01-05T18:00:00+07:00',usedModel:r.usedModel,issueCount:r.issues.length};
 });
-await check('synthetic_rank_query',async()=>{
-  const r=await planBusinessQuery('เดือนนี้กล้องตัวไหนทำรายได้เยอะสุด',{inventory,bookings,now,plan:provider});
-  return !r.issues.length&&r.report?.rows[0]?.cameraName==='OtherCam'&&r.report.rows[0].knownEstimate===450;
+await check('natural_availability',async()=>{
+ const r=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{inventory,bookings,now,model});
+ return {ok:!r.issues.length&&r.action==='available'&&r.input==='2027-01-01 | 2027-01-01',usedModel:!r.localFallback};
 });
-await check('synthetic_booking',async()=>{
-  const r=await extractBooking('ข้อมูลจำลอง: สนใจเช่ากล้อง DemoCam วันที่ 5 มกราคม 2570 คืน 7 มกราคม 2570 รับเองแล้วคืนส่งพัสดุค่ะ',config);
-  return r.camera==='DemoCam'&&r.start_date==='2027-01-05'&&r.end_date==='2027-01-07'&&r.pickup_method==='meetup'&&r.return_method==='shipping'&&!r.issues.length;
+await check('natural_amendment',async()=>{
+ const r=await planNaturalAmendment('เลื่อนวันคืนเป็น 8 มกราคม 2570',{inventory,booking,now,model});
+ return {ok:!r.issues.length&&r.fields.startDate==='2027-01-05'&&r.fields.endDate==='2027-01-08',usedModel:!r.localFallback};
 });
 if(failures)process.exitCode=1;

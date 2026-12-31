@@ -4,8 +4,9 @@ import {normalizeDate,bangkokDate} from './extraction.mjs';
 import {dateRange,addDays,resolveCamera,bookingRef,resolveBooking,checkAvailability,quote,calendarBookings,revenueSummary} from './rental-domain.mjs';
 import {textMessage,quickAction,dateAction,withQuick,stockCard,availabilityCard,calendarCard,quoteCard,revenueCard,confirmCard,operationResultCard} from './operation-cards.mjs';
 import {bookingFingerprint,createMutationExecutor} from './operation-executor.mjs';
-import {planAmendment} from './amendment-intent.mjs';
-import {planBusinessQuery} from './business-query.mjs';
+import {planNaturalAmendment} from './amendment-intent.mjs';
+import {planNaturalBusinessQuery} from './business-query.mjs';
+import {parseBookingIntake} from './booking-intake.mjs';
 
 const operations=new Set(['stock','available','calendar','quote','revenue','book','bookform','createbooking','input','editdraft','bookingdetails','allbookings','availabilityhelp','pickup','return','edit','payment','cancelbooking','confirm','canceldraft','pick-available-start','pick-available-end','pick-calendar-start','pick-calendar-end','amendment','businessquery']);
 const writeActions=new Set(['book','bookform','createbooking','input','editdraft','pickup','return','edit','payment','cancelbooking','confirm','canceldraft','amendment']);
@@ -13,7 +14,7 @@ const active=b=>['Pending','Renting'].includes(b.status);
 const formatMoney=n=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:2})+' บาท':'ไม่ระบุ';
 const statusText={Pending:'รอรับกล้อง',Renting:'กำลังเช่า',Completed:'เสร็จสิ้น',Cancelled:'ยกเลิก',Unpaid:'ยังไม่ชำระ',Partial:'ชำระบางส่วน',Paid:'ชำระแล้ว'};
 const methods=new Map(Object.entries({'in person pickup':'In person pickup','in person':'In person pickup','นัดรับ':'In person pickup','นัดคืน':'In person pickup','รับเอง':'In person pickup','คืนเอง':'In person pickup','นัดรับ/คืน':'In person pickup','รับที่ร้าน':'In person pickup','คืนที่ร้าน':'In person pickup','grab':'Line Man / Grab','line man':'Line Man / Grab','lineman':'Line Man / Grab','line man / grab':'Line Man / Grab','grab/line man':'Line Man / Grab','ems':'EMS','ไปรษณีย์':'EMS'}));
-const canonicalFields=new Map(Object.entries({'ลูกค้า':'customer','customer':'customer','ผู้เช่า':'customer','กล้อง':'camera','camera':'camera','วันเริ่มเช่า':'startDate','วันรับ':'startDate','เริ่มเช่า':'startDate','start_date':'startDate','วันคืน':'endDate','คืนกล้อง':'endDate','end_date':'endDate','วิธีรับ':'pickupMethod','รับ':'pickupMethod','pickup_method':'pickupMethod','วิธีคืน':'returnMethod','คืน':'returnMethod','return_method':'returnMethod','ราคา':'quotedAmount','ยอดตกลง':'quotedAmount','quoted_amount':'quotedAmount','ติดต่อ':'customerContact','เบอร์โทร':'customerContact','contact':'customerContact','customer_contact':'customerContact','ที่อยู่':'address','address':'address'}));
+const canonicalFields=new Map(Object.entries({'ลูกค้า':'customer','customer':'customer','ผู้เช่า':'customer','กล้อง':'camera','camera':'camera','วันเริ่มเช่า':'startDate','วันรับ':'startDate','เริ่มเช่า':'startDate','start_date':'startDate','วันคืน':'endDate','คืนกล้อง':'endDate','end_date':'endDate','วิธีรับ':'pickupMethod','รับ':'pickupMethod','pickup_method':'pickupMethod','วิธีคืน':'returnMethod','คืน':'returnMethod','return_method':'returnMethod','ราคา':'quotedAmount','ยอดตกลง':'quotedAmount','quoted_amount':'quotedAmount','ติดต่อ':'customerContact','เบอร์โทร':'customerContact','contact':'customerContact','customer_contact':'customerContact','ที่อยู่':'address','address':'address','สถานที่คืน':'returnLocation','สถานที่นัดคืน':'returnLocation','return_location':'returnLocation','เวลานัดรับ':'pickupScheduledAt','scheduled_pickup':'pickupScheduledAt','เวลานัดคืน':'returnScheduledAt','scheduled_return':'returnScheduledAt'}));
 class InputError extends Error {}
 const fail=message=>{throw new InputError(message);};
 const checked=fn=>{try{return fn();}catch(e){if(e instanceof InputError)throw e;throw new InputError(e?.message||'ข้อมูลไม่ถูกต้อง');}};
@@ -29,7 +30,7 @@ function amount(value){
 }
 function method(value){let v=methods.get(value.trim().toLowerCase());if(!v)fail('วิธีรับ/คืนต้องระบุให้ชัด: In person pickup, Line Man / Grab หรือ EMS');return v;}
 function fieldText(value,max,label){if(typeof value!=='string'||!value.trim()||value.length>max||/[\u0000-\u001f\u007f]/.test(value))fail(`${label} ไม่ถูกต้องหรือยาวเกินไป`);return value.trim();}
-const fieldNames={customer:'ลูกค้า',camera:'กล้อง',startDate:'วันรับ',endDate:'วันคืน',pickupMethod:'วิธีรับ',returnMethod:'วิธีคืน',quotedAmount:'ราคา',customerContact:'ติดต่อ',address:'ที่อยู่'};
+const fieldNames={customer:'ลูกค้า',camera:'กล้อง',startDate:'วันรับ',endDate:'วันคืน',pickupMethod:'วิธีรับ',returnMethod:'วิธีคืน',quotedAmount:'ราคา',customerContact:'ติดต่อ',address:'ที่อยู่',returnLocation:'สถานที่คืน',pickupScheduledAt:'เวลานัดรับ',returnScheduledAt:'เวลานัดคืน'};
 function parseFields(input,issues){
   if(typeof input!=='string'||input.length>2000)fail('กรุณาใช้แบบฟอร์มสั้นไม่เกิน 2,000 ตัวอักษร');
   const result={},seen=new Set(),duplicated=new Set();
@@ -45,6 +46,12 @@ function parseFields(input,issues){
     if(m[2].trim())result[key]=m[2].trim();
   }
   return result;
+}
+function canonicalForm(input){return input.split(/\r?\n|;/).filter(x=>x.trim()).every(line=>{const m=/^\s*([^:：]+)[:：]/.exec(line);return m&&canonicalFields.has(m[1].trim().toLowerCase());});}
+function scheduledTime(v,day){
+  if(typeof v!=='string')fail('ใช้วันและเวลา YYYY-MM-DDTHH:mm:00+07:00');
+  const text=v.trim();if(!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:00\+07:00$/.test(text)||!Number.isFinite(Date.parse(text))||normalizeDate(text.slice(0,10))!==text.slice(0,10))fail('ใช้วันและเวลา YYYY-MM-DDTHH:mm:00+07:00');
+  if(day&&text.slice(0,10)!==day)fail('วันที่นัดไม่ตรงกับวันเริ่ม/สิ้นสุดเช่า');return text;
 }
 function resolveDate(value,now){
   let v=value?.trim();if(v==='วันนี้'||v==='today')return bangkokDate(now);if(v==='พรุ่งนี้'||v==='tomorrow')return addDays(bangkokDate(now),1);
@@ -77,10 +84,10 @@ function calendarPage({rows,inventory,page,invalidCount,all=false,start,end}){
 }
 const rangeRows=(start,end)=>[{label:'ช่วงเช่า',value:`${start} – ${end}`}];
 const bookingRows=(b,inventory)=>[{label:'รหัสการจอง',value:bookingRef(b)},{label:'กล้อง',value:nameList(b.cameraIds,inventory)},...rangeRows(b.startDate??'—',b.endDate??'—'),{label:'สถานะ',value:statusText[b.status]??'ไม่ระบุ'},{label:'วิธีรับ',value:b.pickupMethod??'ไม่ระบุ'},{label:'วิธีคืน',value:b.returnMethod??'ไม่ระบุ'},{label:'ยอดที่ตกลง',value:formatMoney(b.quotedAmount)},{label:'ชำระสะสม',value:formatMoney(b.amountPaid)}];
-const formText=`#สร้างการจอง\nลูกค้า: \nกล้อง: \nวันรับ: \nวันคืน: \nวิธีรับ: \nวิธีคืน: \nราคา: \nติดต่อ: \nที่อยู่: `;
-const editHelp=(ref)=>`#แก้ไขการจอง ${ref}\nวันรับ: \nวันคืน: \nวิธีรับ: \nวิธีคืน: \nราคา: \n\nใส่เฉพาะช่องที่ต้องการแก้ไข (วันที่เปลี่ยนต้องระบุทั้งคู่)`;
+const formText=`#สร้างการจอง\nลูกค้า: \nกล้อง: \nวันรับ: \nวันคืน: \nวิธีรับ: \nวิธีคืน: \nราคา: \nติดต่อ: \nที่อยู่: \nสถานที่คืน: \nเวลานัดรับ: \nเวลานัดคืน: `;
+const editHelp=(ref)=>`#แก้ไขการจอง ${ref}\nวันรับ: \nวันคืน: \nวิธีรับ: \nวิธีคืน: \nราคา: \nเวลานัดรับ: \nเวลานัดคืน: \n\nใส่เฉพาะช่องที่ต้องการแก้ไข (วันที่เปลี่ยนต้องระบุทั้งคู่)`;
 
-export function createOperations(config,{store,state,plan,now=()=>new Date(),refFactory=()=>`KC-${randomBytes(6).toString('hex').toUpperCase()}`}={}){
+export function createOperations(config,{store,state,intakeModel,now=()=>new Date(),refFactory=()=>`KC-${randomBytes(6).toString('hex').toUpperCase()}`}={}){
   if(!store||!state)throw new Error('Missing operations dependencies');
   const executor=createMutationExecutor({store,now});
   const reads=()=>Promise.all([store.listInventory(),store.listBookings()]);
@@ -91,7 +98,7 @@ export function createOperations(config,{store,state,plan,now=()=>new Date(),ref
     if(op.kind==='create')return withQuick(card,[button('แก้ร่าง',`#แก้ร่าง ${token}`)]);
     return card;
   }
-  function buildDraft(fields,inventory,bookings,old,issues=[]){
+  function buildDraft(fields,inventory,bookings,old,issues=[],intakeWarnings=[]){
     const attempt=(label,fn)=>{try{return fn();}catch(e){if(!(e instanceof InputError))throw e;issues.push(label+': '+e.message);return undefined;}};
     const require=(key,oldValue,parse)=>{
       if(fields[key]!==undefined)return attempt(fieldNames[key],()=>parse(fields[key]));
@@ -113,6 +120,9 @@ export function createOperations(config,{store,state,plan,now=()=>new Date(),ref
     const explicitAmount=fields.quotedAmount!==undefined?attempt('ราคา',()=>amount(fields.quotedAmount)):old?.quotedAmount;
     const customerContact=fields.customerContact!==undefined?attempt('ติดต่อ',()=>fieldText(fields.customerContact,150,'ข้อมูลติดต่อ')):old?.customerContact;
     const address=fields.address!==undefined?attempt('ที่อยู่',()=>fieldText(fields.address,400,'ที่อยู่')):old?.address;
+    const returnLocation=fields.returnLocation!==undefined?attempt('สถานที่คืน',()=>fieldText(fields.returnLocation,400,'สถานที่คืน')):old?.returnLocation;
+    const pickupScheduledAt=(fields.pickupScheduledAt??old?.pickupScheduledAt)?attempt('เวลานัดรับ',()=>scheduledTime(fields.pickupScheduledAt??old.pickupScheduledAt,startDate)):undefined;
+    const returnScheduledAt=(fields.returnScheduledAt??old?.returnScheduledAt)?attempt('เวลานัดคืน',()=>scheduledTime(fields.returnScheduledAt??old.returnScheduledAt,endDate)):undefined;
     let availability=[],estimate;
     // Independent checks still run when unrelated required fields are missing.
     if(cameras?.length&&cameras.every(Boolean)&&range&&startDate>=today){
@@ -134,15 +144,22 @@ export function createOperations(config,{store,state,plan,now=()=>new Date(),ref
     const draft={ref,customer,cameraIds:cameras.map(c=>c.id),startDate,endDate,pickupMethod,returnMethod,quotedAmount};
     if(customerContact)draft.customerContact=customerContact;
     if(address)draft.address=address;
-    const rows=[{label:'รหัสการจอง',value:ref},{label:'กล้อง',value:nameList(draft.cameraIds,inventory)},...rangeRows(startDate,endDate),{label:'วิธีรับ',value:pickupMethod},{label:'วิธีคืน',value:returnMethod},{label:'ราคาเช่าประมาณ',value:formatMoney(estimate.total)},{label:'ยอดตกลง',value:formatMoney(quotedAmount)},{label:'ข้อมูลลูกค้า',value:'ระบุแล้ว (ไม่แสดงในร่าง)'}];
-    const warnings=[notes.date,notes.quote,...new Set(availability.flatMap(a=>a.warnings).filter(w=>!String(w).includes('custody/delivery buffer')))];
+    if(returnLocation)draft.returnLocation=returnLocation;
+    if(pickupScheduledAt)draft.pickupScheduledAt=pickupScheduledAt;
+    if(returnScheduledAt)draft.returnScheduledAt=returnScheduledAt;
+    const rows=[{label:'รหัสการจอง',value:ref},{label:'กล้อง',value:nameList(draft.cameraIds,inventory)},...rangeRows(startDate,endDate),{label:'วิธีรับ',value:pickupMethod},{label:'วิธีคืน',value:returnMethod},...(pickupScheduledAt?[{label:'เวลานัดรับ',value:pickupScheduledAt.slice(0,16).replace('T',' ')+' น.'}]:[]),...(returnScheduledAt?[{label:'เวลานัดคืน',value:returnScheduledAt.slice(0,16).replace('T',' ')+' น.'}]:[]),{label:'ราคาเช่าประมาณ',value:formatMoney(estimate.total)},{label:'ยอดตกลง',value:formatMoney(quotedAmount)},{label:'ข้อมูลลูกค้า',value:'ระบุแล้ว (ไม่แสดงในร่าง)'}];
+    const warnings=[...intakeWarnings,notes.date,notes.quote,...new Set(availability.flatMap(a=>a.warnings).filter(w=>!String(w).includes('custody/delivery buffer')))];
     return {operation:{kind:'create',draft,expectedRates:cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay}))},rows,warnings};
   }
   async function stageCreate(src,input,old,cancelToken){
-    if(!input)return msg('คัดลอกแบบฟอร์มนี้แล้วกรอกข้อมูล (ราคา/ติดต่อ/ที่อยู่เว้นได้)\n\n'+formText,[button('เช็กกล้องว่าง','#เช็กกล้องว่าง'),button('สต็อกกล้อง','#สต็อกกล้อง')]);
-    const issues=[],fields=parseFields(input,issues);const [inventory,bookings]=await reads();const result=buildDraft(fields,inventory,bookings,old,issues);
+    if(!input)return msg('วางข้อความการจองจากลูกค้าต่อท้าย #สร้างการจอง ได้เลย ระบบจะอ่านข้อมูลให้ หรือใช้แบบฟอร์มนี้ (ราคา/ติดต่อ/ที่อยู่/เวลานัดเว้นได้)\n\n'+formText,[button('เช็กกล้องว่าง','#เช็กกล้องว่าง'),button('สต็อกกล้อง','#สต็อกกล้อง')]);
+    const [inventory,bookings]=await reads();
+    let fields,issues=[],intakeWarnings=[];
+    if(canonicalForm(input))fields=parseFields(input,issues);
+    else {const parsed=await parseBookingIntake(input,{inventory,now:now(),model:intakeModel});fields=parsed.fields;issues=parsed.issues;intakeWarnings=parsed.warnings;}
+    const result=buildDraft(fields,inventory,bookings,old,issues,intakeWarnings);
     if(result.issues){
-      const next=cancelToken?'ร่างเดิมยังไม่เปลี่ยน กรุณาแก้ข้อความแล้วส่งคำสั่งแก้ร่างอีกครั้ง':'แก้แบบฟอร์มเดิมแล้วส่งใหม่ในแชทนี้';
+      const next=cancelToken?'ร่างเดิมยังไม่เปลี่ยน กรุณาแก้ข้อความแล้วส่งคำสั่งแก้ร่างอีกครั้ง':'เพิ่มหรือแก้เฉพาะข้อมูลที่แจ้งในข้อความจองเดิม แล้วส่งใหม่ในแชทนี้';
       return msg('⚠️ ยังไม่พร้อมยืนยันการจอง\n\n'+result.issues.map((issue,i)=>`${i+1}. ${issue}`).join('\n')+'\n\n'+next+' ยังไม่ได้บันทึกข้อมูล',[button('แบบฟอร์มจอง','#แบบฟอร์มจอง'),button('สต็อกกล้อง','#สต็อกกล้อง'),button('เช็กกล้องว่าง','#เช็กกล้องว่าง')]);
     }
     return stage(src,result.operation,'ตรวจสอบการจอง',result.rows,result.warnings,cancelToken??null);
@@ -176,9 +193,13 @@ export function createOperations(config,{store,state,plan,now=()=>new Date(),ref
       const first=value.indexOf('\n');ref=first<0?value:value.slice(0,first).trim();const b=getRef(ref,bookings);if(expectedOriginalFingerprint&&bookingFingerprint(b)!==expectedOriginalFingerprint)fail('รายการจองเปลี่ยนระหว่างตีความ กรุณาลองใหม่');if(first<0)return msg(editHelp(bookingRef(b)),[button('แก้ด้วยข้อความ',`#แก้คิว ${bookingRef(b)}`),button('ดูการจอง',`#ดูการจอง ${bookingRef(b)}`),button('ยกเลิกการจอง',`#ยกเลิกการจอง ${bookingRef(b)}`)]);
       if(!['Pending','Renting'].includes(b.status))fail('แก้ไขได้เฉพาะรายการ Pending/Renting');
       const fields=parseFields(value.slice(first+1));
-      if(fields.customer||fields.customerContact||fields.address)fail('การเปลี่ยนข้อมูลตัวตน/ติดต่อให้แก้โดยตรงใน Notion เพื่อความเป็นส่วนตัว');
+      if(fields.customer||fields.customerContact||fields.address||fields.returnLocation)fail('การเปลี่ยนข้อมูลตัวตน/ติดต่อให้แก้โดยตรงใน Notion เพื่อความเป็นส่วนตัว');
       if(fields.camera)patch.cameraIds=cameraList(fields.camera,inventory).map(c=>c.id);
       if(fields.startDate||fields.endDate){if(!fields.startDate||!fields.endDate)fail('เมื่อแก้วันที่ ต้องระบุวันรับและวันคืนทั้งคู่');patch.startDate=resolveDate(fields.startDate,now());patch.endDate=resolveDate(fields.endDate,now());checked(()=>dateRange(patch.startDate,patch.endDate));}
+      if(fields.pickupScheduledAt)patch.pickupScheduledAt=scheduledTime(fields.pickupScheduledAt,patch.startDate??b.startDate);
+      if(fields.returnScheduledAt)patch.returnScheduledAt=scheduledTime(fields.returnScheduledAt,patch.endDate??b.endDate);
+      if(patch.startDate&&patch.startDate!==b.startDate&&b.pickupScheduledAt&&!fields.pickupScheduledAt)patch.pickupScheduledAt=null;
+      if(patch.endDate&&patch.endDate!==b.endDate&&b.returnScheduledAt&&!fields.returnScheduledAt)patch.returnScheduledAt=null;
       if(fields.pickupMethod)patch.pickupMethod=method(fields.pickupMethod);if(fields.returnMethod)patch.returnMethod=method(fields.returnMethod);if(fields.quotedAmount!==undefined)patch.quotedAmount=amount(fields.quotedAmount);
       if(!Object.keys(patch).length)fail('ไม่พบช่องที่ต้องการแก้ไข');
       if(b.status==='Renting'&&patch.cameraIds&&JSON.stringify([...patch.cameraIds].sort())!==JSON.stringify([...b.cameraIds].sort()))fail('ไม่สามารถเปลี่ยนกล้องที่ส่งมอบไปแล้ว');
@@ -186,6 +207,7 @@ export function createOperations(config,{store,state,plan,now=()=>new Date(),ref
       const updated={...b,...patch};let expectedRates;
       if(patch.cameraIds||patch.startDate){const cameras=updated.cameraIds.map(id=>inventory.find(c=>c.id===id));if(cameras.some(c=>!c))fail('ไม่พบกล้องในคลัง');if(!updated.startDate||!updated.endDate)fail('ช่วงวันที่ไม่ครบ');const checks=cameras.map(camera=>checkAvailability({camera,startDate:updated.startDate,endDate:updated.endDate,bookings,excludeBookingId:b.id,referenceDate:bangkokDate(now())}));if(checks.some(c=>!c.available))fail('ช่วงวันที่ใหม่ยังไม่ว่าง กรุณาตรวจตาราง');expectedRates=cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay}));}
       const warnings=['ตรวจสอบรายการและยอดตกลงใหม่ก่อนยืนยัน'];
+      if(patch.pickupScheduledAt===null||patch.returnScheduledAt===null)warnings.push('วันที่เปลี่ยน: ล้างเวลานัดเดิมที่ไม่ตรงวัน โปรดระบุเวลานัดใหม่ถ้าทราบ');
       if((patch.startDate||patch.cameraIds)&&patch.quotedAmount===undefined)warnings.push('ยอดตกลงเดิมยังไม่เปลี่ยน หากราคาเปลี่ยนให้ระบุราคาใหม่ก่อนยืนยัน');
       return stage(src,{kind,bookingId:b.id,expectedFingerprint:bookingFingerprint(b),patch,expectedRates},'ยืนยันแก้ไขการจอง',bookingRows(updated,inventory),warnings);
     }
@@ -204,8 +226,7 @@ export function createOperations(config,{store,state,plan,now=()=>new Date(),ref
     const [inventory,bookings]=await reads();const booking=getRef(match[1],bookings);
     if(!['Pending','Renting'].includes(booking.status))return msg('แก้ไขได้เฉพาะรายการ Pending/Renting');
     if(!match[2])return msg('พิมพ์ #แก้คิว '+bookingRef(booking)+' ตามด้วยการเปลี่ยนแปลง เช่น เลื่อนวันคืนเป็น 7 มกราคม 2570 หรือ เปลี่ยนวิธีคืนเป็น EMS (ไม่ต้องใส่ข้อมูลลูกค้า)',[button('แก้แบบฟอร์ม',`#แก้ไขการจอง ${bookingRef(booking)}`)]);
-    if(typeof plan!=='function')return intentIssues(['AI ยังไม่พร้อม กรุณาใช้แบบฟอร์ม'],[button('แก้แบบฟอร์ม',`#แก้ไขการจอง ${bookingRef(booking)}`)]);
-    const result=await planAmendment(match[2],{inventory,booking,now:now(),plan});
+    const result=await planNaturalAmendment(match[2],{inventory,booking,now:now(),model:intakeModel});
     if(result.issues?.length||!result.fields||!Object.keys(result.fields).length)return intentIssues(result.issues,[button('แก้แบบฟอร์ม',`#แก้ไขการจอง ${bookingRef(booking)}`)]);
     const lines=Object.entries(result.fields).map(([k,v])=>fieldNames[k]+': '+v);
     if(Object.keys(result.fields).some(k=>!['camera','startDate','endDate','pickupMethod','returnMethod','quotedAmount'].includes(k)))return intentIssues(['รูปแบบคำขอไม่รองรับ'],[]);
@@ -215,8 +236,7 @@ export function createOperations(config,{store,state,plan,now=()=>new Date(),ref
     const examples='ถามร้านด้วยภาษาธรรมชาติ ไม่ใส่ชื่อหรือข้อมูลลูกค้า\n\n#ถามร้าน เดือนนี้กล้องตัวไหนทำรายได้เยอะสุด\n#ถามร้าน กล้องว่างพรุ่งนี้\n#ถามร้าน รายได้เดือนก่อน\n#ถามร้าน สต็อกกล้อง';
     const actions=[button('อันดับรายได้','#ถามร้าน เดือนนี้กล้องตัวไหนทำรายได้เยอะสุด'),button('กล้องว่างพรุ่งนี้','#ถามร้าน กล้องว่างพรุ่งนี้'),button('รายได้เดือนก่อน','#ถามร้าน รายได้เดือนก่อน')];
     if(!input.trim())return msg(examples,actions);
-    if(typeof plan!=='function')return intentIssues(['AI ยังไม่พร้อม กรุณาใช้เมนูปกติ'],[button('เมนู','#เมนู')]);
-    const [inventory,bookings]=await reads();const result=await planBusinessQuery(input,{inventory,bookings,now:now(),plan});
+    const [inventory,bookings]=await reads();const result=await planNaturalBusinessQuery(input,{inventory,bookings,now:now(),model:intakeModel});
     if(result.issues?.length)return intentIssues(result.issues,actions);
     if(result.report){
       const r=result.report;

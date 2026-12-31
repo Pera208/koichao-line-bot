@@ -259,3 +259,12 @@ test("rejects absent properties, malformed relations and request truncation", as
   await assert.rejects(store.listBookings(), { status: 502 });
   assert.equal((await store.listBookings()).length, 1);
 });
+
+test('scheduled pickup/return and return location written separately and PII stays out of normalized result',async()=>{
+ const page=booking();page.properties['Scheduled Pickup']={date:{start:'2027-01-02T10:00:00+07:00'}};page.properties['Scheduled Return']={date:{start:'2027-01-04T18:00:00+07:00'}};page.properties['Return Location']=text('Private return address');
+ const {store,requests}=fixture(response(page));
+ const r=await store.createBooking({...createDraft,pickupScheduledAt:'2027-01-02T10:00:00+07:00',returnScheduledAt:'2027-01-04T18:00:00+07:00',returnLocation:'Private return address'});
+ assert.equal(requests[0].body.properties['Scheduled Pickup'].date.start,'2027-01-02T10:00:00+07:00');
+ assert.equal(requests[0].body.properties['Return Location'].rich_text[0].text.content,'Private return address');
+ assert.equal(r.returnScheduledAt,'2027-01-04T18:00:00+07:00');assert(!JSON.stringify(r).includes('Private return address'));
+});

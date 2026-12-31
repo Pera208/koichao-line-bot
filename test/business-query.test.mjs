@@ -102,3 +102,17 @@ test('which cameras are available is an availability question, not a ranking',as
    action:'available',input:'2027-01-04 | 2027-01-04',issues:[],
  });
 });
+
+test('natural shop query goes directly to Gemma and falls back safely for suggested question',async()=>{
+ const {planNaturalBusinessQuery}=await import('../src/business-query.mjs');
+ const ctx={inventory,bookings,now};
+ let called=0;
+ const explicit=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{...ctx,model:async(text,prompt)=>{called++;assert.equal(text,'กล้องว่างพรุ่งนี้');assert(prompt.includes('2027-01-03'));return {intent:'available',start:'2027-01-04',end:'2027-01-04'};}});
+ assert.equal(explicit.action,'available');assert.equal(explicit.input,'2027-01-04 | 2027-01-04');assert.equal(called,1);
+ const fallback=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{...ctx,model:async()=>{throw Error('HTTP 503')}});
+ assert.equal(fallback.action,'available');assert.equal(fallback.input,'2027-01-04 | 2027-01-04');assert(fallback.localFallback);
+ const unknown=await planNaturalBusinessQuery('ขอทราบหน่อยว่ามีรายได้เท่าไหร่เดือนนี้ครับ',{...ctx,model:async()=>({intent:'revenue',period:'2027-01'})});
+ assert.equal(unknown.action,'revenue');assert.equal(unknown.input,'2027-01');
+ const privateResult=await planNaturalBusinessQuery('เบอร์โทร 0801234567',{...ctx,model:async()=>assert.fail('private request sent')});
+ assert(privateResult.issues.length);
+});

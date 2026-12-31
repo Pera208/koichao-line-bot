@@ -5,6 +5,8 @@ const BOOKING_PROPERTIES = [
   "Picked Up At", "Returned At", "Total Revenue",
 ];
 
+const OPTIONAL_BOOKING_PROPERTIES=["Scheduled Pickup","Scheduled Return"];
+const ALL_BOOKING_PROPERTIES=[...BOOKING_PROPERTIES,...OPTIONAL_BOOKING_PROPERTIES];
 const PROPERTY_TYPES = {
   Camera: ["title"],
   "Price / Day": ["number"],
@@ -136,6 +138,8 @@ function normalizeBooking(page) {
     paymentStatus: selection(p["Payment Status"]),
     pickedUpAt: p["Picked Up At"]?.date?.start ?? null,
     returnedAt: p["Returned At"]?.date?.start ?? null,
+    ...(Object.hasOwn(p,'Scheduled Pickup')?{pickupScheduledAt:p['Scheduled Pickup']?.date?.start??null}:{}),
+    ...(Object.hasOwn(p,'Scheduled Return')?{returnScheduledAt:p['Scheduled Return']?.date?.start??null}:{}),
     totalRevenueEstimate: typeof formula?.string === "string" ? formula.string || null : null,
   };
 }
@@ -149,6 +153,8 @@ const patchConverters = {
   paymentStatus: ["Payment Status", (value) => selectProperty(value, PAYMENT_STATUSES, true)],
   pickedUpAt: ["Picked Up At", dateProperty],
   returnedAt: ["Returned At", dateProperty],
+  pickupScheduledAt: ["Scheduled Pickup", dateProperty],
+  returnScheduledAt: ["Scheduled Return", dateProperty],
   status: ["Status", (value) => selectProperty(value, BOOKING_STATUSES)],
 };
 
@@ -232,10 +238,10 @@ export function createNotionStore(config, { fetchImpl = fetch } = {}) {
       return queryAll(inventoryDataSourceId, INVENTORY_PROPERTIES, normalizeInventory);
     },
     listBookings() {
-      return queryAll(bookingsDataSourceId, BOOKING_PROPERTIES, normalizeBooking);
+      return queryAll(bookingsDataSourceId, ALL_BOOKING_PROPERTIES, normalizeBooking);
     },
     async getBooking(id) {
-      return normalizeBooking(await request(filteredPath(pagePath(id), BOOKING_PROPERTIES)));
+      return normalizeBooking(await request(filteredPath(pagePath(id), ALL_BOOKING_PROPERTIES)));
     },
     async createBooking(draft) {
       if (!draft || typeof draft !== "object") throw invalid();
@@ -252,6 +258,9 @@ export function createNotionStore(config, { fetchImpl = fetch } = {}) {
       };
       if (draft.customerContact != null) properties["Customer Contact"] = textProperty(draft.customerContact);
       if (draft.address != null) properties.Address = textProperty(draft.address);
+      if (draft.returnLocation != null) properties["Return Location"] = textProperty(draft.returnLocation);
+      if (draft.pickupScheduledAt != null) properties["Scheduled Pickup"] = dateProperty(draft.pickupScheduledAt);
+      if (draft.returnScheduledAt != null) properties["Scheduled Return"] = dateProperty(draft.returnScheduledAt);
       return normalizeBooking(await request("/pages", "POST", {
         parent: { type: "data_source_id", data_source_id: bookingsDataSourceId },
         properties,

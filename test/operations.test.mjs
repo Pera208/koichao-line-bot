@@ -14,7 +14,7 @@ const staff={type:'user',userId:'fake-staff'}, other={type:'user',userId:'other-
 const config={staffIds:['fake-staff','other-staff'],groupId:'fake-group',allowStaffDm:true,notionReadEnabled:true,notionWriteEnabled:true,redactedTest:false};
 const form='#สร้างการจอง\nลูกค้า: Fictional Person\nกล้อง: DemoCam\nวันรับ: ๕/๑/๒๕๗๐\nวันคืน: ๗ ม.ค. ๒๕๗๐\nวิธีรับ: นัดรับ\nวิธีคืน: EMS\nติดต่อ: fictional@example.invalid\nที่อยู่: Fictional Address';
 const clone=x=>structuredClone(x);
-function harness(overrides={},plan){
+function harness(overrides={},plan,intakeModel){
   const inventory=Array.from({length:12},(_,i)=>({id:`00000000-0000-0000-0000-${String(i+1).padStart(12,'0')}`,name:i===0?'DemoCam':`OtherCam ${i}`,status:'Available',condition:'Good',pricePerDay:100+i}));
   const bookings=[];const writes=[];let reads=0,refCount=0,tokens=0,modelCalls=0;
   const store={
@@ -22,7 +22,7 @@ function harness(overrides={},plan){
     async createBooking(draft){writes.push({kind:'create',draft:clone(draft)});const {customer,customerContact,address,...rest}=draft;const b={...rest,id:`10000000-0000-0000-0000-${String(bookings.length+1).padStart(12,'0')}`,status:'Pending',paymentStatus:'Unpaid',amountPaid:null,pickedUpAt:null,returnedAt:null,totalRevenueEstimate:null};bookings.push(b);return clone(b);},
     async updateBooking(id,patch){writes.push({kind:'update',patch:clone(patch)});let b=bookings.find(b=>b.id===id);Object.assign(b,patch);return clone(b);},
   };
-  const cfg={...config,...overrides};const ops=createOperations(cfg,{store,plan,state:createStaffState({now:()=>now().getTime(),tokenFactory:()=>`token-${++tokens}`}),now,refFactory:()=>`KC-TEST${++refCount}`});
+  const cfg={...config,...overrides};const ops=createOperations(cfg,{store,plan,intakeModel,state:createStaffState({now:()=>now().getTime(),tokenFactory:()=>`token-${++tokens}`}),now,refFactory:()=>`KC-TEST${++refCount}`});
   const replies=new Map();let sequence=0;const handler=createHandler(cfg,{operations:ops,reply:async(token,messages)=>replies.set(token,messages.at(-1)),extract:async()=>{modelCalls++;throw new Error('mock');}});
   const send=async(text,source=staff)=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'message',source,replyToken,message:{type:'text',text}});return replies.get(replyToken)??null;};
   const postback=async(action,date,source=staff)=>{const replyToken=`fake-reply-${++sequence}`;await handler({type:'postback',source,replyToken,postback:{data:'action='+action,params:{date}}});return replies.get(replyToken)??null;};
@@ -177,11 +177,11 @@ test('booking feedback identifies range order and lists safe conflicts while no 
   assert.equal(h.writes.length,1);
 });
 
-test('AI amendment is staff DM only, opaque planner input, live availability and same-staff confirmation',async()=>{
+test('AI amendment is staff DM only, natural-language input, live availability and same-staff confirmation',async()=>{
   let calls=0;
-  const h=harness({},async(task,payload)=>{
-    calls++;assert.equal(task,'amendment');assert(!json(payload).includes('2027'));assert(!json(payload).includes('KC-TEST'));
-    return {endDate:payload.candidates.endDate[0]};
+  const h=harness({},undefined,async(text,prompt)=>{
+    calls++;assert.equal(text,'เลื่อนวันคืนเป็น 8 มกราคม 2570');assert(!text.includes('KC-TEST'));
+    return {endDate:'2027-01-08'};
   });
   const ref=refFrom(await h.send(form)); // staging another draft is fine; confirm only one.
   const m=await h.send(form);await h.send(token(m));const saved=refFrom(m);
@@ -194,10 +194,10 @@ test('AI amendment is staff DM only, opaque planner input, live availability and
 });
 test('AI query is read only, local data report and no raw PII crosses provider boundary',async()=>{
   let calls=0;
-  const h=harness({},async(task,payload)=>{
-    calls++;assert.equal(task,'business-query');assert(!json(payload).includes('DemoCam'));assert(!json(payload).includes('2027'));assert(!json(payload).includes('350'));
-    if(payload.tokens.includes('RANK'))return {intent:'rank_revenue',period:'PERIOD_1'};
-    return {intent:'available',start:'DATE_1'};
+  const h=harness({},undefined,async(text,prompt)=>{
+    calls++;assert(!text.includes('DemoCam'));assert(!text.includes('350'));
+    if(text.includes('รายได้'))return {intent:'rank_revenue',period:'2027-01'};
+    return {intent:'available',start:'2027-01-06',end:'2027-01-06'};
   });
   let m=await h.send(form);await h.send(token(m));
   m=await h.send('#ถามร้าน เดือนนี้กล้องตัวไหนทำรายได้เยอะสุด',group);
@@ -207,7 +207,7 @@ test('AI query is read only, local data report and no raw PII crosses provider b
 });
 test('AI amendment rejects stale booking changed while planner runs',async()=>{
   let h;
-  h=harness({},async(_,payload)=>{h.bookings[0].quotedAmount=275;return {endDate:payload.candidates.endDate[0]};});
+  h=harness({},undefined,async()=>{h.bookings[0].quotedAmount=275;return {endDate:'2027-01-08'};});
   const m=await h.send(form);await h.send(token(m));
   const draft=await h.send(`#แก้คิว ${refFrom(m)} เลื่อนวันคืนเป็น 8 มกราคม 2570`);
   assert(json(draft).includes('เปลี่ยนระหว่างตีความ'));assert(!json(draft).includes('#ยืนยัน '));assert.equal(h.writes.length,1);
@@ -240,4 +240,16 @@ test('production booking menu returns a real form immediately; former demo comma
   }
   for(const command of ['#ทดสอบ','#ทดสอบสั้น','#ทดสอบขาดข้อมูล','#ทดสอบแชท','#ทดสอบออฟไลน์'])assert.equal(await h.send(command,group),null);
   assert.equal(h.modelCalls(),0);assert.equal(h.writes.length,0);assert.equal(h.reads(),0);
+});
+
+test('pasted Thai customer form uses real extraction path then scheduled fields persist only when confirmed',async()=>{
+ let calls=0;
+ const h=harness({},undefined,async(input,prompt)=>{
+  calls++;assert(input.includes('วันที่เช่า : 5 jan - 7 jan'));assert(!input.includes('Fictional Person'));assert(!input.includes('Fake pickup'));
+  return {cameras:['DemoCam'],startDate:'2027-01-05',endDate:'2027-01-07',pickupMethod:'Line Man / Grab',returnMethod:'Line Man / Grab',quotedAmount:null,pickupScheduledAt:'2027-01-05T10:00:00+07:00',returnScheduledAt:'2027-01-07T18:00:00+07:00'};
+ });
+ const m=await h.send('#สร้างการจอง\nฟอร์มรายละเอียดการเช่า\nชื่อ : Fictional Person\nเบอร์โทร : 080-123-4567\nกล้อง : DemoCam\nวันที่เช่า : 5 jan - 7 jan\nรูปแบบการรับกล้อง : grab\nวัน / เวลารับกล้อง : 5 jan 10 am\nที่อยู่จัดส่ง / สถานที่นัดรับ : Fake pickup\nรูปแบบการคืนร้าน : grab\nวัน / เวลาส่งคืน : 7 jan 6 pm\nสถานที่นัดคืน : Fake return',group);
+ assert.equal(calls,1);assert.equal(h.writes.length,0);assert(json(m).includes('2027-01-05 10:00'));assert(json(m).includes('2027-01-07 18:00'));assert(!json(m).includes('Fictional Person'));
+ await h.send(token(m),group);
+ assert.equal(h.writes.length,1);assert.equal(h.writes[0].draft.returnLocation,'Fake return');assert.equal(h.writes[0].draft.pickupScheduledAt,'2027-01-05T10:00:00+07:00');
 });

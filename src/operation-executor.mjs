@@ -10,7 +10,7 @@ const sorted = value => Array.isArray(value) ? [...value].sort() : null;
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const equalField = (key, a, b) => {
   if (key === 'cameraIds') return same(sorted(a), sorted(b));
-  if (['pickedUpAt', 'returnedAt'].includes(key) && a != null && b != null) return Number.isFinite(Date.parse(a)) && Date.parse(a) === Date.parse(b);
+  if (['pickedUpAt', 'returnedAt','pickupScheduledAt','returnScheduledAt'].includes(key) && a != null && b != null) return Number.isFinite(Date.parse(a)) && Date.parse(a) === Date.parse(b);
   return same(a, b);
 };
 const matches = (row, wanted) => !!row && Object.entries(wanted).every(([key, value]) => equalField(key, row[key], value));
@@ -25,7 +25,7 @@ function cameraIds(value) {
 function method(value) { require(methods.includes(value), 'วิธีรับหรือคืนกล้องไม่ถูกต้อง'); }
 function money(value) { require(validMoney(value), 'ยอดเงินไม่ถูกต้อง'); }
 function paymentStatus(amount, quoted) { return amount === quoted ? 'Paid' : amount === 0 ? 'Unpaid' : 'Partial'; }
-const fingerprintFields = ['id', 'cameraIds', 'startDate', 'endDate', 'status', 'pickupMethod', 'returnMethod', 'quotedAmount', 'amountPaid', 'paymentStatus', 'pickedUpAt', 'returnedAt'];
+const fingerprintFields = ['id', 'cameraIds', 'startDate', 'endDate', 'status', 'pickupMethod', 'returnMethod', 'quotedAmount', 'amountPaid', 'paymentStatus', 'pickedUpAt', 'returnedAt','pickupScheduledAt','returnScheduledAt'];
 export function bookingFingerprint(booking) {
   return JSON.stringify(Object.fromEntries(fingerprintFields.map(key => [key, key === 'cameraIds' ? sorted(booking?.[key]) : booking?.[key] ?? null])));
 }
@@ -46,7 +46,8 @@ function findRef(bookings, ref) {
     try { return bookingRef(row).toLowerCase() === ref.toLowerCase(); } catch { return false; }
   });
 }
-function createIdentity(draft) { return Object.fromEntries(['cameraIds', 'startDate', 'endDate', 'pickupMethod', 'returnMethod', 'quotedAmount'].map(k => [k, draft[k]])); }
+function createIdentity(draft) { return Object.fromEntries(['cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt'].filter(k=>has(draft,k)).map(k=>[k,draft[k]])); }
+function scheduled(value,day){if(value!=null)require(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:00\+07:00$/.test(value)&&Number.isFinite(Date.parse(value))&&value.slice(0,10)===day,'เวลานัดไม่ตรงวันเช่า');}
 function verifyAvailability({inventory, bookings, draft, excludeBookingId, expectedRates, checkRates = true, referenceDate}) {
   cameraIds(draft.cameraIds);
   dateRange(draft.startDate, draft.endDate);
@@ -75,12 +76,13 @@ export function createMutationExecutor({store, now = () => new Date()}) {
   let tail = Promise.resolve();
   async function create(operation) {
     const {draft, expectedRates} = operation;
-    keys(draft, ['ref','customer','cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','customerContact','address']);
+    keys(draft, ['ref','customer','cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','customerContact','address','returnLocation','pickupScheduledAt','returnScheduledAt']);
     require(safeId(draft.ref) && validText(draft.customer), 'ข้อมูลการจองไม่ครบถ้วน');
     cameraIds(draft.cameraIds);
     dateRange(draft.startDate, draft.endDate);
     method(draft.pickupMethod); method(draft.returnMethod); money(draft.quotedAmount);
-    for (const key of ['customerContact','address']) if (draft[key] != null) require(validText(draft[key]), 'ข้อมูลการจองไม่ถูกต้อง');
+    for (const key of ['customerContact','address','returnLocation']) if (draft[key] != null) require(validText(draft[key]), 'ข้อมูลการจองไม่ถูกต้อง');
+    scheduled(draft.pickupScheduledAt,draft.startDate);scheduled(draft.returnScheduledAt,draft.endDate);
     const [inventory, bookings] = await Promise.all([store.listInventory(),store.listBookings()]);
     const existing = findRef(bookings, draft.ref);
     const identity = createIdentity(draft);
@@ -116,7 +118,7 @@ export function createMutationExecutor({store, now = () => new Date()}) {
     let warning;
     switch (kind) {
       case 'edit': {
-        keys(input, ['cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount']);
+        keys(input, ['cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt']);
         require(Object.keys(input).length > 0 && ['Pending','Renting'].includes(current.status), 'แก้ไขได้เฉพาะรายการรอรับหรือกำลังเช่า');
         patch = {...input};
         if (has(patch,'pickupMethod')) method(patch.pickupMethod);
@@ -128,6 +130,11 @@ export function createMutationExecutor({store, now = () => new Date()}) {
             patch.paymentStatus = paymentStatus(current.amountPaid, patch.quotedAmount);
           }
         }
+        const revisedTimes={...current,...patch};
+        if(has(patch,'pickupScheduledAt'))scheduled(patch.pickupScheduledAt,revisedTimes.startDate);
+        if(has(patch,'returnScheduledAt'))scheduled(patch.returnScheduledAt,revisedTimes.endDate);
+        if(has(patch,'startDate')&&current.pickupScheduledAt&&patch.startDate!==current.startDate&&!has(patch,'pickupScheduledAt'))require(false,'วันที่รับเปลี่ยนแต่ยังไม่ได้แก้เวลานัดรับ');
+        if(has(patch,'endDate')&&current.returnScheduledAt&&patch.endDate!==current.endDate&&!has(patch,'returnScheduledAt'))require(false,'วันที่คืนเปลี่ยนแต่ยังไม่ได้แก้เวลานัดคืน');
         if (['cameraIds','startDate','endDate'].some(key => has(patch,key))) {
           const revised = {...current,...patch};
           if (current.status === 'Renting') require(equalField('cameraIds', current.cameraIds, revised.cameraIds), 'ไม่สามารถเปลี่ยนกล้องที่ส่งมอบไปแล้ว');

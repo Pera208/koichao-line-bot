@@ -9,7 +9,7 @@ Manage camera rentals without leaving the LINE conversation.
 ![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![LINE Messaging API](https://img.shields.io/badge/LINE-Messaging%20API-06C755?logo=line&logoColor=white)
 ![Notion](https://img.shields.io/badge/Notion-data%20store-000000?logo=notion&logoColor=white)
-![Status](https://img.shields.io/badge/status-v0.4.2%20production-blue)
+![Status](https://img.shields.io/badge/status-v0.5%20production-blue)
 
 [Overview](#overview) · [Staff guide](#staff-guide) · [Architecture](#architecture) · [Setup](#setup) · [Safety](#security-and-privacy)
 
@@ -23,7 +23,7 @@ Koichao is a **staff-only LINE bot** for a camera rental business. Send `ค่�
 
 | Feature | v0.3 behavior |
 | :--- | :--- |
-| จองกล้อง | Staff-group and DM structured booking intake, editable draft, availability and price review, explicit confirmation |
+| จองกล้อง | Staff-group and DM natural-language booking intake, editable draft, availability and price review, explicit confirmation |
 | เช็กกล้องว่าง | Date-based availability, native mobile date picker, conflict detection |
 | ตารางเช่า | Active rental calendar, date picker, full booking history and booking references |
 | สต็อกกล้อง | Inventory status, condition, price and pagination |
@@ -34,7 +34,7 @@ Koichao is a **staff-only LINE bot** for a camera rental business. Send `ค่�
 | สรุปรายได้ | Monthly/all-time rental estimates vs recorded payments, unknown history explicitly indicated |
 | ช่วยเหลือ | Command reference |
 
-> **Mode matters.** The default write gate is disabled until the service is configured. `NOTION_READ_ENABLED` enables data-backed read operations; `NOTION_WRITE_ENABLED` enables staff-confirmed writes and requires a durable private state file. The LINE bot has no synthetic or demo commands; tests run only from the developer CLI. No real customer message is sent to the free-tier LLM in live mode.
+> **Mode matters.** The default write gate is disabled until the service is configured. `NOTION_READ_ENABLED` enables data-backed read operations; `NOTION_WRITE_ENABLED` enables staff-confirmed writes and requires a durable private state file. The LINE bot has no synthetic or demo commands; tests run only from the developer CLI. Customer name, phone and location fields are kept local; booking operational text and staff questions can be interpreted by Gemma.
 
 ## Staff guide
 
@@ -61,7 +61,7 @@ Use the next/previous buttons to view more result rows. Where supported, select 
 
 ### Booking intake and confirmation
 
-The booking form is available in the **allowlisted staff group and authorized staff DMs**. Do not use unrelated or customer-facing chats. Tap จองกล้อง or use `#แบบฟอร์มจอง` to receive a ready-to-copy template. Fields are parsed locally; customer information is never forwarded to a language model by this workflow.
+The booking form is available in the **allowlisted staff group and authorized staff DMs**. Do not use unrelated or customer-facing chats. Tap จองกล้อง or use `#แบบฟอร์มจอง` to receive a ready-to-copy template. Paste the existing customer message below #สร้างการจอง; Gemma reads the operational wording. Labelled names, contacts and locations are retained locally and removed from its input; the rest of the booking details remain natural language. The standard form is also supported.
 
 Fictional example, assuming write mode, inventory and availability are configured:
 
@@ -78,7 +78,7 @@ Fictional example, assuming write mode, inventory and availability are configure
 ที่อยู่:
 ```
 
-`#จอง` followed by the same labelled form also works in live mode. `ราคา` is optional: the bot proposes the current daily-rate estimate. Staff may enter the explicitly agreed amount instead. Contact and address are optional; the visible confirmation card does not echo them or the customer's name.
+`#จอง` followed by the same labelled form also works in live mode. `ราคา` is optional: the bot proposes the current daily-rate estimate. Staff may enter the explicitly agreed amount instead. Contact, pickup/return locations and scheduled times are optional; the visible confirmation card does not echo them or the customer's name.
 
 The draft shows the reference, camera, date range, pickup/return method, estimated price and agreed price. Tap **แก้ร่าง** to make a field-level revision, or **ยืนยัน** to create the booking after a fresh availability/rate check. The previous confirmation becomes unusable when a draft is revised. New bookings are Pending; the bot does not infer payment from a message.
 
@@ -119,7 +119,7 @@ For natural-language amendments, start with a known booking reference in a staff
 
 A valid request generates the same staff-confirmed edit draft, with fresh availability and payment checks. No change occurs until confirmation. Changing dates or camera preserves the previously agreed quote unless an explicit new quote is entered. Unsupported, ambiguous or unrecognized text prompts for a standard form; there is no unrestricted chatbot. Camera names must uniquely match inventory; use explicit full dates for unusual expressions. No customer name or contact details are needed.
 
-Both AI commands tokenize only approved intent words and replace actual names, dates, amounts and camera values with opaque request-local placeholders. Unknown fragments are rejected locally. The native Gemma provider receives only the safe token sequence and allowed placeholder labels. Its proposed plan is validated against locally derived constraints; no raw staff messages, actual records, business totals, PII or Notion IDs are sent to the model. Report calculations and actual mutations remain local code.
+Gemma receives the natural-language question or amendment wording, not the underlying business records, booking reference, or customer identity. Obvious private identifiers are rejected in queries and amendments. The booking intake removes labelled private customer name/contact/location values while preserving operational prose and validates the model result against the message, current inventory, dates and prices. Clearly supported queries and ordinary customer templates have a local fallback when Gemini is unavailable. Report calculations and actual mutations remain in deterministic code.
 
 ### Operational verification (developer CLI only)
 
@@ -150,7 +150,7 @@ flowchart TD
     I -- No --> J[Expire or cancel]
     I -- Yes --> K[Recheck and serialize mutation]
     K --> N
-    D --> S[Opaque AI intent planning]
+    D --> S[Natural-language AI planning]
     S --> M[Gemma / validated plan]
     E --> R[Thai Flex cards]
     K --> R
@@ -167,9 +167,9 @@ src/
   rental-domain.mjs           Date overlap, camera lookup, pricing and revenue
   operations.mjs              Staff workflows, fields, paged reads and confirmations
   operation-executor.mjs     Serialized, rechecked booking mutations
-  amendment-intent.mjs      Opaque natural-language amendment planning
+  amendment-intent.mjs      Natural-language amendment planning with local validation
   business-query.mjs        Safe reporting intent and local calculations
-  intent-provider.mjs       Strict provider-boundary token checks
+  booking-intake.mjs        Customer message extraction and private-field separation
   operation-cards.mjs        Compact Thai LINE Flex cards and date pickers
   staff-state.mjs            Durable scoped confirmation/session state
 assets/icons/                Original monochrome PNGs, immutable asset URLs
@@ -221,7 +221,7 @@ Use [`.env.example`](.env.example) as the complete configuration template.
 
 Inventory: `Camera`, `Price / Day`, `Status`, `Condition`.
 
-Bookings: `Customer`, `Cameras`, `Rental Dates`, `Status`, separate `Pickup Method` and `Return Method`, `Booking Ref`, `Quoted Amount`, `Amount Paid`, `Payment Status`, `Picked Up At`, `Returned At`, historical `Total Revenue`, optional `Customer Contact` and `Address`. Match property names and types to the actual data source. Only staff-confirmed mutations write booking fields. No schema migrations are performed by the bot itself.
+Bookings: `Customer`, `Cameras`, `Rental Dates`, `Status`, separate `Pickup Method` and `Return Method`, optional `Scheduled Pickup`, `Scheduled Return`, `Return Location`, `Booking Ref`, `Quoted Amount`, `Amount Paid`, `Payment Status`, `Picked Up At`, `Returned At`, historical `Total Revenue`, optional `Customer Contact` and `Address`. Match property names and types to the actual data source. Only staff-confirmed mutations write booking fields. No schema migrations are performed by the bot itself.
 
 ### LINE and service deployment
 
@@ -252,7 +252,7 @@ The live smoke check validates read access and LINE payload schema without mutat
 
 - No secrets, internal data-source IDs, customer records or state files in the public repository.
 - Incoming signatures and staff/chat allowlists are enforced; unrelated group text and unknown hashtags are ignored.
-- Real booking form data is handled locally in authorized staff group/DM chats and sent only to the authorized Notion store, never the free-tier model. Cards and logs omit names/contact/address. Protect the local state directory; pending drafts expire and are purged, and terminal records contain only safe metadata.
+- Customer identity/contact/location fields stay local and go only to the authorized Notion store. Operational booking text and staff questions are passed to Gemma without these private values. Cards and logs omit names/contact/address. Protect the local state directory; pending drafts expire and are purged, and terminal records contain only safe metadata.
 - No automatic customer contact, unsolicited LINE pushes, banking or refund actions, ID-document handling or inferred historical payments.
 - Notion is not a transactional database; run one bot process and avoid direct concurrent edits during confirmed operations. If an operation's result is uncertain, inspect Notion before retrying.
 
