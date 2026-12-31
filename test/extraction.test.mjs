@@ -68,47 +68,32 @@ test('unstructured LLM output stays a draft; untrusted user instructions remain 
   assert.deepEqual(draft,{...good,issues:[]});assert(!('approved' in draft));
 });
 
-test('booking menu offers tested fixtures and offline preview without network or Notion',async()=>{
+test('legacy synthetic commands are absent with no Notion service configured',async()=>{
   const sent=[];let calls=0;
-  const handler=createHandler(config,{reply:async(_,messages)=>sent.push(messages[0]),extract:async(input)=>{
-    calls++;return {...parseStructured(input),source:'local'};
-  }});
+  const handler=createHandler(config,{reply:async(_,messages)=>sent.push(messages[0]),extract:async()=>{calls++;throw Error('disabled');}});
   const event=text=>({type:'message',source:{type:'user',userId:'fake-user'},replyToken:'fake-reply',message:{type:'text',text}});
-  await handler(event('#จองกล้อง'));assert.equal(sent.at(-1).quickReply.items.length,6);
-  for (const item of sent.at(-1).quickReply.items) assert(matchCommand(item.action.text));
-  await handler(event('#ทดสอบออฟไลน์'));assert.equal(calls,0);assert.equal(sent.at(-1).type,'flex');
-  assert(sent.at(-1).contents.body.contents.some(x=>x.text.includes('ไม่มีผลจาก AI')));
-  await handler(event('#ทดสอบสั้น'));assert.equal(calls,1);assert(sent.at(-1).contents.body.contents.some(x=>x.text.includes('2027-01-05')));
-  await handler(event('#ทดสอบขาดข้อมูล'));assert(sent.at(-1).contents.body.contents.some(x=>x.text.includes('ไม่ชัดเจน')));
-  await handler(event('#จอง กล้อง: DemoCam'));assert.equal(calls,2);
-  const invalid=await handler({...event('#ทดสอบ'),source:{type:'user',userId:'unauthorized'}});assert.equal(invalid,false);
+  await handler(event('#จองกล้อง'));assert(sent.at(-1).text.includes('ระบบร้านยังไม่พร้อม'));
+  for(const command of ['#ทดสอบออฟไลน์','#ทดสอบสั้น','#ทดสอบขาดข้อมูล','#ทดสอบแชท','#ทดสอบ'])assert.equal(await handler(event(command)),false);
+  assert.equal(calls,0);assert.equal(sent.length,1);
 });
-
-test('even opt-in redacted tests reject common Thai-digit phone identifiers',async()=>{
+test('obsolete redacted flag cannot enable custom input to the model',async()=>{
   let calls=0;const sent=[];
   const handler=createHandler({...config,redactedTest:true},{reply:async(_,messages)=>sent.push(messages[0]),extract:async()=>{calls++;return {...good,issues:[]};}});
   const event={type:'message',source:{type:'user',userId:'fake-user'},replyToken:'fake-reply',message:{type:'text',text:'#จอง กล้อง: DemoCam; ๐๘๐-๑๒๓-๔๕๖๗'}};
-  await handler(event);assert.equal(calls,0);assert(sent[0].text.includes('ลบเบอร์โทร'));
+  await handler(event);assert.equal(calls,0);assert(sent[0].text.includes('ระบบร้านยังไม่พร้อม'));assert(!sent[0].text.includes('๐๘๐'));
 });
-
-test('signed staff DM webhook yields an offline Flex draft through the real HTTP entry point',async t=>{
-  const replies=[];
-  const ready=Promise.withResolvers();
+test('signed staff DM webhook ignores legacy offline command and remains healthy',async t=>{
+  const replies=[];let handled=0;
   const fullConfig={...config,channelSecret:'test-only-secret',channelToken:'test-only-token'};
-  const server=createServer(fullConfig,{handler:createHandler(fullConfig,{
-    reply:async(_,messages)=>{replies.push(...messages);ready.resolve();},
-    extract:async()=>{throw new Error('offline must not call extraction');}
-  })});
+  const handler=createHandler(fullConfig,{reply:async(_,messages)=>replies.push(...messages)});
+  const server=createServer(fullConfig,{handler:async event=>{await handler(event);handled++;}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>new Promise(resolve=>server.close(resolve)));
   const payload=JSON.stringify({events:[{type:'message',source:{type:'user',userId:'fake-user'},replyToken:'fake-reply',message:{type:'text',text:'#ทดสอบออฟไลน์'}}]});
   const sig=createHmac('sha256',fullConfig.channelSecret).update(payload).digest('base64');
   const result=await fetch('http://127.0.0.1:'+server.address().port+'/line/webhook',{method:'POST',body:payload,headers:{'x-line-signature':sig}});
-  assert.equal(result.status,200);
-  await Promise.race([ready.promise,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(new Error('no reply')),1000);timer.unref();})]);
-  assert.equal(replies[0].type,'flex');assert(replies[0].contents.body.contents.some(x=>x.text.includes('2027-01-05')));
+  assert.equal(result.status,200);assert.equal(handled,1);assert.equal(replies.length,0);
 });
-
 const googleConfig={...config,llmBase:'https://generativelanguage.googleapis.com/v1beta/openai/',llmModel:'gemma-4-26b-a4b-it',llmFallbackModel:'gemma-4-31b-it'};
 const nativeResponse=(parts,finishReason='STOP')=>({ok:true,json:async()=>({candidates:[{finishReason,content:{parts}}]})});
 

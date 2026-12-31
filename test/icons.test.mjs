@@ -34,9 +34,9 @@ test('booking, help, placeholder and error quick replies use icon assets with ex
   const config={staffIds:['fake'],allowStaffDm:true,groupId:'fake-group',redactedTest:false};
   const replies=[];
   const handler=createHandler(config,{reply:async(_,messages)=>replies.push(...messages),extract:async()=>{throw new Error('mock model failure');}});
-  for(const text of ['#จองกล้อง','#ช่วยเหลือ','#สต็อกกล้อง','#ทดสอบแชท']){
+  for(const text of ['#จองกล้อง','#ช่วยเหลือ','#สต็อกกล้อง']){
     await handler({type:'message',source:{type:'user',userId:'fake'},replyToken:'fake-reply',message:{type:'text',text}});
     check(replies.at(-1).quickReply.items);
   }
-  assert.equal(replies[0].quickReply.items[0].action.text,'#ทดสอบ');
+  assert.equal(replies[0].quickReply.items[0].action.text,'#เมนู');
 });

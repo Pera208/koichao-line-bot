@@ -68,7 +68,7 @@ export function textMessage(text) {
   return { type: 'text', text: safe(text, 5000) };
 }
 const iconRoot='https://raw.githubusercontent.com/Pera208/koichao-line-bot/f1e60640da32f2d47b16f70be61f87c81ee34e89/assets/icons/';
-const quickIcons=new Map([['#เมนู','menu'],['#เช็กกล้องว่าง','available'],['#สต็อกกล้อง','stock'],['#ตารางเช่า','calendar'],['#จองกล้อง','book'],['#คำนวณราคา','quote'],['#แก้ไขการจอง','edit'],['#รับกล้อง','pickup'],['#คืนกล้อง','return'],['#ชำระเงิน','payment'],['#สรุปรายได้','revenue'],['#แบบฟอร์มจอง','today'],['#ทดสอบออฟไลน์','offline'],['#ทดสอบ','today'],['#ทดสอบแชท','chat'],['#ทดสอบสั้น','calendar'],['#ทดสอบขาดข้อมูล','incomplete']]);
+const quickIcons=new Map([['#เมนู','menu'],['#เช็กกล้องว่าง','available'],['#สต็อกกล้อง','stock'],['#ตารางเช่า','calendar'],['#จองกล้อง','book'],['#คำนวณราคา','quote'],['#แก้ไขการจอง','edit'],['#รับกล้อง','pickup'],['#คืนกล้อง','return'],['#ชำระเงิน','payment'],['#สรุปรายได้','revenue'],['#แบบฟอร์มจอง','today']]);
 export function quickAction(label, text) {
   const key=String(text).split(/\s+/)[0], icon=quickIcons.get(key);
   return { type: 'action', ...(icon?{imageUrl:iconRoot+icon+'.png'}:{}), action: action(label, text) };

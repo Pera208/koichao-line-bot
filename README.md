@@ -9,7 +9,7 @@ Manage camera rentals without leaving the LINE conversation.
 ![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![LINE Messaging API](https://img.shields.io/badge/LINE-Messaging%20API-06C755?logo=line&logoColor=white)
 ![Notion](https://img.shields.io/badge/Notion-data%20store-000000?logo=notion&logoColor=white)
-![Status](https://img.shields.io/badge/status-v0.4.1%20operations-blue)
+![Status](https://img.shields.io/badge/status-v0.4.2%20production-blue)
 
 [Overview](#overview) · [Staff guide](#staff-guide) · [Architecture](#architecture) · [Setup](#setup) · [Safety](#security-and-privacy)
 
@@ -34,7 +34,7 @@ Koichao is a **staff-only LINE bot** for a camera rental business. Send `ค่�
 | สรุปรายได้ | Monthly/all-time rental estimates vs recorded payments, unknown history explicitly indicated |
 | ช่วยเหลือ | Command reference |
 
-> **Mode matters.** The defaults are preview-only. `NOTION_READ_ENABLED` enables data-backed read operations; `NOTION_WRITE_ENABLED` enables staff-confirmed writes and requires a durable private state file. In test mode the synthetic booking fixtures remain available. No real customer message is sent to the free-tier LLM in live mode.
+> **Mode matters.** The default write gate is disabled until the service is configured. `NOTION_READ_ENABLED` enables data-backed read operations; `NOTION_WRITE_ENABLED` enables staff-confirmed writes and requires a durable private state file. The LINE bot has no synthetic or demo commands; tests run only from the developer CLI. No real customer message is sent to the free-tier LLM in live mode.
 
 ## Staff guide
 
@@ -44,7 +44,7 @@ Open the menu with `ค่อยเช่า` or `#เมนู`. The menu prior
 
 | Command | Example or result |
 | :--- | :--- |
-| `#จองกล้อง` | Start a booking or choose a synthetic fixture |
+| `#จองกล้อง` | Open the real booking form |
 | `#เช็กกล้องว่าง` | Check today's availability; tap the date picker for another range |
 | `#เช็กกล้องว่าง 5/1/2570 \| 7/1/2570` | Check an inclusive date range for all cameras |
 | `#เช็กกล้องว่าง 2027-01-05 \| 2027-01-07 \| DemoCam` | Check one camera |
@@ -61,7 +61,7 @@ Use the next/previous buttons to view more result rows. Where supported, select 
 
 ### Booking intake and confirmation
 
-The booking form is available in the **allowlisted staff group and authorized staff DMs**. Do not use unrelated or customer-facing chats. Tap `#แบบฟอร์มจอง` to copy a template. Fields are parsed locally; customer information is never forwarded to a language model by this workflow.
+The booking form is available in the **allowlisted staff group and authorized staff DMs**. Do not use unrelated or customer-facing chats. Tap จองกล้อง or use `#แบบฟอร์มจอง` to receive a ready-to-copy template. Fields are parsed locally; customer information is never forwarded to a language model by this workflow.
 
 Fictional example, assuming write mode, inventory and availability are configured:
 
@@ -121,9 +121,9 @@ A valid request generates the same staff-confirmed edit draft, with fresh availa
 
 Both AI commands tokenize only approved intent words and replace actual names, dates, amounts and camera values with opaque request-local placeholders. Unknown fragments are rejected locally. The native Gemma provider receives only the safe token sequence and allowed placeholder labels. Its proposed plan is validated against locally derived constraints; no raw staff messages, actual records, business totals, PII or Notion IDs are sent to the model. Report calculations and actual mutations remain local code.
 
-### Synthetic model tests
+### Operational verification (developer CLI only)
 
-The existing commands `#ทดสอบ`, `#ทดสอบสั้น`, `#ทดสอบขาดข้อมูล`, `#ทดสอบแชท` and `#ทดสอบออฟไลน์` use fictional examples only. The last tests the local labeled-form parser with no model request. `#ทดสอบแชท` uses the configured Gemma model for a fictional unstructured message. Official Google-hosted Gemma requests use the native API with high thinking for the primary Gemma 4 26B A4B and minimal thinking for an optional 31B fallback on transient failures. The free-tier API may temporarily return service-unavailable errors; this never blocks the real local structured workflow. Custom redacted LLM tests are off by default and disabled in live mode.
+There are no demo or synthetic commands in LINE. Run `npm test`, `npm run smoke:read` and optionally `npm run smoke:ai` on the server separately. The AI smoke checks use fictional examples only. Official Google-hosted Gemma uses the native API with high thinking for the primary 26B A4B model and minimal thinking for the optional 31B fallback. Provider overload does not affect local structured booking intake.
 
 ## Business rules
 
@@ -150,8 +150,8 @@ flowchart TD
     I -- No --> J[Expire or cancel]
     I -- Yes --> K[Recheck and serialize mutation]
     K --> N
-    D --> S[Synthetic fixture only]
-    S --> M[Gemma / local parser]
+    D --> S[Opaque AI intent planning]
+    S --> M[Gemma / validated plan]
     E --> R[Thai Flex cards]
     K --> R
     M --> R
@@ -183,7 +183,7 @@ test/                        Mocked adapter, domain, routing, state and HTTP tes
 
 - Node.js **22+**, Git, LINE Official Account with Messaging API.
 - A dedicated Notion integration shared with only the Inventory and Bookings data sources; grant read capabilities, and insert/update only if enabling staff-confirmed writes.
-- An optional Google AI Studio key for synthetic model tests.
+- An optional Google AI Studio key for privacy-preserving AI queries and amendments.
 - An HTTPS reverse proxy for `/line/webhook`.
 
 ```bash
@@ -213,9 +213,8 @@ Use [`.env.example`](.env.example) as the complete configuration template.
 | `NOTION_READ_ENABLED` | Explicit read gate; false by default |
 | `NOTION_WRITE_ENABLED` | Explicit write gate; false by default; requires durable state |
 | `BOT_STATE_FILE` | Absolute file path inside a private owner-only state directory, outside Git |
-| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | Synthetic model test config; default model `gemma-4-26b-a4b-it` |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | AI intent planner config; default model `gemma-4-26b-a4b-it` |
 | `LLM_FALLBACK_MODEL` | Optional second hosted Gemma model; only native Google API and bounded deadline |
-| `LLM_REDACTED_TEST_INPUT` | Preview-only custom tests, disabled in live mode |
 | `PORT` / `TZ` | 3100 / Asia/Bangkok |
 
 ### Notion schema

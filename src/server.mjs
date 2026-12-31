@@ -15,7 +15,7 @@ export function readConfig(env = process.env) {
     staffIds: (env.LINE_ALLOWED_STAFF_IDS || '').split(',').map(s=>s.trim()).filter(Boolean),
     discovery: env.LINE_DISCOVERY_MODE === 'true',
     allowStaffDm: env.LINE_ALLOW_STAFF_DM === 'true',
-    redactedTest: env.LLM_REDACTED_TEST_INPUT === 'true',
+    appMode: env.APP_MODE || 'production',
     llmKey: env.LLM_API_KEY || '',
     llmBase: env.LLM_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/',
     llmModel: env.LLM_MODEL || 'gemma-4-26b-a4b-it',
@@ -96,7 +96,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   const config=readConfig();
   if (!Number.isInteger(config.port) || config.port<1 || config.port>65535) throw new Error('Invalid PORT');
   const server=createServer(config);
-  server.listen(config.port,'127.0.0.1',()=>console.log('Koichao bot listening on 127.0.0.1:'+config.port+(config.notionReadEnabled?' (Notion operations enabled)':' (preview only)')));
+  server.listen(config.port,'127.0.0.1',()=>console.log('Koichao bot listening on 127.0.0.1:'+config.port+(config.notionReadEnabled?' (Notion operations enabled)':' (Notion operations disabled)')));
   let stopping=false;
   const shutdown=async()=>{if(stopping)return;stopping=true;
     const stop=new Promise(resolve=>server.close(resolve));

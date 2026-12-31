@@ -8,7 +8,7 @@ import {planAmendment} from './amendment-intent.mjs';
 import {planBusinessQuery} from './business-query.mjs';
 
 const operations=new Set(['stock','available','calendar','quote','revenue','book','bookform','createbooking','input','editdraft','bookingdetails','allbookings','availabilityhelp','pickup','return','edit','payment','cancelbooking','confirm','canceldraft','pick-available-start','pick-available-end','pick-calendar-start','pick-calendar-end','amendment','businessquery']);
-const writeActions=new Set(['createbooking','input','editdraft','pickup','return','edit','payment','cancelbooking','confirm','canceldraft','amendment']);
+const writeActions=new Set(['book','bookform','createbooking','input','editdraft','pickup','return','edit','payment','cancelbooking','confirm','canceldraft','amendment']);
 const active=b=>['Pending','Renting'].includes(b.status);
 const formatMoney=n=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('en-US',{maximumFractionDigits:2})+' บาท':'ไม่ระบุ';
 const statusText={Pending:'รอรับกล้อง',Renting:'กำลังเช่า',Completed:'เสร็จสิ้น',Cancelled:'ยกเลิก',Unpaid:'ยังไม่ชำระ',Partial:'ชำระบางส่วน',Paid:'ชำระแล้ว'};
@@ -139,7 +139,7 @@ export function createOperations(config,{store,state,plan,now=()=>new Date(),ref
     return {operation:{kind:'create',draft,expectedRates:cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay}))},rows,warnings};
   }
   async function stageCreate(src,input,old,cancelToken){
-    if(!input)return msg('คัดลอกแบบฟอร์มนี้แล้วกรอกข้อมูล (ราคา/ติดต่อ/ที่อยู่เว้นได้)\n\n'+formText,[button('ทดสอบออฟไลน์','#ทดสอบออฟไลน์')]);
+    if(!input)return msg('คัดลอกแบบฟอร์มนี้แล้วกรอกข้อมูล (ราคา/ติดต่อ/ที่อยู่เว้นได้)\n\n'+formText,[button('เช็กกล้องว่าง','#เช็กกล้องว่าง'),button('สต็อกกล้อง','#สต็อกกล้อง')]);
     const issues=[],fields=parseFields(input,issues);const [inventory,bookings]=await reads();const result=buildDraft(fields,inventory,bookings,old,issues);
     if(result.issues){
       const next=cancelToken?'ร่างเดิมยังไม่เปลี่ยน กรุณาแก้ข้อความแล้วส่งคำสั่งแก้ร่างอีกครั้ง':'แก้แบบฟอร์มเดิมแล้วส่งใหม่ในแชทนี้';
@@ -234,7 +234,7 @@ export function createOperations(config,{store,state,plan,now=()=>new Date(),ref
     if(!config.notionReadEnabled){if(action==='book'||action==='input')return null;return msg('ยังไม่ได้เปิดการเชื่อมต่อ Notion สำหรับคำสั่งนี้');}
     if(writeActions.has(action)&&!config.notionWriteEnabled)return msg('เปิดใช้งานเฉพาะอ่านข้อมูล Notion ยังไม่เปิดบันทึกการจอง');
     try{
-      if(action==='book')return msg('จองกล้อง: กรอกแบบฟอร์ม ตรวจความว่างและยืนยันก่อนบันทึก',[button('แบบฟอร์มจอง','#แบบฟอร์มจอง'),button('ทดสอบแบบฟอร์ม','#ทดสอบ'),button('ทดสอบแชท','#ทดสอบแชท'),button('ทดสอบวันที่ย่อ','#ทดสอบสั้น'),button('ข้อมูลไม่ครบ','#ทดสอบขาดข้อมูล'),button('ทดสอบออฟไลน์','#ทดสอบออฟไลน์')]);
+      if(action==='book')return await stageCreate(src,'');
       if(action==='amendment')return await amend(input,src);
       if(action==='businessquery')return await business(input,event);
       if(action==='availabilityhelp')return msg('เช็กช่วงอื่น: #เช็กกล้องว่าง 5/1/2570 | 7/1/2570 (ใส่ชื่อกล้องต่อท้ายด้วย | เพื่อกรอง)');
@@ -248,7 +248,7 @@ export function createOperations(config,{store,state,plan,now=()=>new Date(),ref
         const end=resolveDate(input,now());checked(()=>dateRange(session.start,end));state.clearSession(scope(src));
         return await handle({action:purpose,input:`${session.start} | ${end}`},event);
       }
-      if(action==='bookform')return msg('คัดลอกแบบฟอร์มนี้แล้วกรอกข้อมูล\n\n'+formText);
+      if(action==='bookform')return await stageCreate(src,'');
       if(action==='createbooking'||action==='input')return await stageCreate(src,input);
       if(action==='editdraft'){
         const i=input.indexOf('\n');const token=(i<0?input:input.slice(0,i)).trim();const existing=state.inspect(scope(src),token);if(!existing||existing.kind!=='create')return msg('ไม่พบร่างที่แก้ไขได้ กรุณาสร้างร่างใหม่');

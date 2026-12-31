@@ -230,3 +230,14 @@ test('allowlisted staff group can create, revise and confirm bookings without ex
   await h.send(next,group);assert.equal(h.writes.length,1);assert.equal(h.bookings[0].quotedAmount,250);assert.equal(h.modelCalls(),0);
   assert.equal(h.writes[0].draft.customer,'Fictional Person');
 });
+
+test('production booking menu returns a real form immediately; former demo commands are inert',async()=>{
+  const h=harness({appMode:'production',redactedTest:true});
+  for(const command of ['#จองกล้อง','#จองคิว','#จอง','#แบบฟอร์มจอง','#สร้างการจอง']){
+    const m=await h.send(command,group);
+    assert(m.text.includes('#สร้างการจอง'));assert(!json(m).includes('ทดสอบ'));assert(!json(m).includes('ทดลอง'));
+    assert(!json(m).includes('DemoCam'));
+  }
+  for(const command of ['#ทดสอบ','#ทดสอบสั้น','#ทดสอบขาดข้อมูล','#ทดสอบแชท','#ทดสอบออฟไลน์'])assert.equal(await h.send(command,group),null);
+  assert.equal(h.modelCalls(),0);assert.equal(h.writes.length,0);assert.equal(h.reads(),0);
+});

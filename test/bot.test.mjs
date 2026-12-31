@@ -54,18 +54,21 @@ test('Gemma extraction validates a simulated OpenAI response',async()=>{
   });
   assert.deepEqual(result,{...booking,issues:[]});
 });
-test('webhook handler returns menu and synthetic preview; custom input disabled',async()=>{
+test('webhook handler offers only operational menu and ignores legacy demo commands',async()=>{
   const replies=[];let count=0;
-  const handle=createHandler(config,{reply:async(_,messages)=>replies.push(messages[0]),extract:async()=>{count++;return validateExtraction(booking);}});
+  const handle=createHandler(config,{reply:async(_,messages)=>replies.push(messages[0]),extract:async()=>{count++;throw Error('never call model');}});
   assert.equal(await handle(event('ค่อยเช่า',{...source,userId:'other'})),false);
   assert.equal(await handle(event('random chat')),false);
   await handle(event('ค่อยเช่า'));assert.equal(replies[0].quickReply.items.length,11);
   await handle(event('ค่อยเช่า จอง test'));assert.equal(count,0);
-  await handle(event('#จองกล้อง'));assert.equal(replies.at(-1).quickReply.items[0].action.text,'#ทดสอบ');
-  await handle(event('#ทดสอบ'));assert.equal(replies.at(-1).type,'flex');assert.equal(count,1);
-  assert.equal(replies.at(-1).contents.footer.contents[1].action.text,'#เมนู');
+  await handle(event('#จองกล้อง'));assert.equal(replies.at(-1).quickReply.items[0].action.text,'#เมนู');
+  const before=replies.length;
+  for(const command of ['#ทดสอบ','#ทดสอบสั้น','#ทดสอบขาดข้อมูล','#ทดสอบแชท','#ทดสอบออฟไลน์']){
+    assert.equal(matchCommand(command),null);assert.equal(await handle(event(command)),false);
+  }
+  assert.equal(replies.length,before);assert.equal(count,0);
   await handle(event('#เมนู'));assert(replies.at(-1).text.length<60);
-  await handle(event('#ช่วยเหลือ'));assert(replies.at(-1).text.includes('#จองกล้อง'));assert(!replies.at(-1).text.includes('#สรุปวันนี้'));
+  await handle(event('#ช่วยเหลือ'));assert(replies.at(-1).text.includes('#จองกล้อง'));assert(!JSON.stringify(replies).includes('ทดสอบ'));
 });
 test('signed HTTP requests, unsigned rejection and health endpoint',async(t)=>{
   let received=0;
@@ -81,4 +84,4 @@ test('signed HTTP requests, unsigned rejection and health endpoint',async(t)=>{
   assert.equal((await fetch(base+'/line/webhook',{method:'POST',body:raw,headers})).status,200);
   assert.equal(received,1);
 });
-test('safe defaults',()=>{const c=readConfig({});assert.equal(c.port,3100);assert.equal(c.redactedTest,false);assert.equal(c.discovery,false);assert.equal(c.llmModel,'gemma-4-26b-a4b-it');});
+test('safe defaults',()=>{const c=readConfig({});assert.equal(c.port,3100);assert.equal(c.appMode,'production');assert.equal(c.discovery,false);assert.equal(c.llmModel,'gemma-4-26b-a4b-it');});
