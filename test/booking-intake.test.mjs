@@ -8,7 +8,7 @@ test('actual-style pasted customer template reaches model as natural Thai with p
  const r=await parseBookingIntake(msg,{inventory,now,model:async(input,prompt)=>{
    for(const s of ['Fictional Person','080-123-4567','Fictional pickup','Fictional return','fake-id'])assert(!input.includes(s));
    for(const s of ['กล้อง : instax mini 12','วันที่เช่า : 1 jan - 5 jan','รูปแบบการรับกล้อง : grab','วัน / เวลาส่งคืน : 5 jan 6 pm'])assert(input.includes(s));
-   assert(prompt.includes('2026-12-31'));return expected;
+   assert(prompt.includes('2026-12-31'));assert(prompt.includes('literal camera-model names exactly as written'));assert(!prompt.includes('CAMERA_n'));return expected;
  }});
  assert(r.usedModel);assert.deepEqual(r.issues,[]);
  assert.equal(r.fields.customer,'Fictional Person');assert.equal(r.fields.customerContact,'080-123-4567');
