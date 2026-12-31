@@ -108,3 +108,42 @@ test('signed staff DM webhook yields an offline Flex draft through the real HTTP
   await Promise.race([ready.promise,new Promise((_,reject)=>{const timer=setTimeout(()=>reject(new Error('no reply')),1000);timer.unref();})]);
   assert.equal(replies[0].type,'flex');assert(replies[0].contents.body.contents.some(x=>x.text.includes('2027-01-05')));
 });
+
+const googleConfig={...config,llmBase:'https://generativelanguage.googleapis.com/v1beta/openai/',llmModel:'gemma-4-26b-a4b-it',llmFallbackModel:'gemma-4-31b-it'};
+const nativeResponse=(parts,finishReason='STOP')=>({ok:true,json:async()=>({candidates:[{finishReason,content:{parts}}]})});
+
+test('native hosted Gemma uses minimal thinking, separate prompt, and only final text',async()=>{
+  const input='ข้อมูลจำลอง เช่า DemoCam รับเองที่ร้าน คืนส่งพัสดุ';
+  const draft=await extractBooking(input,googleConfig,async(url,opts)=>{
+    assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/gemma-4-26b-a4b-it:generateContent');
+    assert.equal(opts.headers['x-goog-api-key'],'fake-key');
+    assert(!opts.headers.authorization);
+    const body=JSON.parse(opts.body);
+    assert.equal(body.generationConfig.thinkingConfig.thinkingLevel,'MINIMAL');
+    assert.equal(body.contents[0].parts[0].text,input);
+    assert(body.systemInstruction.parts[0].text.includes('รับเองที่ร้าน'));
+    return nativeResponse([{thought:true,text:'not valid JSON'},{text:JSON.stringify(good)}]);
+  });
+  assert.deepEqual(draft,{...good,issues:[]});
+});
+
+test('native Gemma falls back only once on overload; auth errors never retry',async()=>{
+  let calls=[];
+  const draft=await extractBooking('synthetic chat',googleConfig,async(url)=>{
+    calls.push(url);return calls.length===1?{ok:false,status:503}:nativeResponse([{text:JSON.stringify(good)}]);
+  });
+  assert.deepEqual(draft,{...good,issues:[]});
+  assert.equal(calls.length,2);assert(calls[1].includes('gemma-4-31b-it'));
+  calls=[];
+  await assert.rejects(extractBooking('synthetic chat',googleConfig,async(url)=>{calls.push(url);return {ok:false,status:401};}),/HTTP 401/);
+  assert.equal(calls.length,1);
+  calls=[];
+  await assert.rejects(extractBooking('synthetic chat',googleConfig,async(url)=>{calls.push(url);return {ok:false,status:503};}),/HTTP 503/);
+  assert.equal(calls.length,2);
+});
+
+test('native incomplete output never becomes a draft; labelled fallback remains intact',async()=>{
+  const fetcher=async()=>nativeResponse([{text:JSON.stringify(good)}],'MAX_TOKENS');
+  await assert.rejects(extractBooking('synthetic chat',googleConfig,fetcher),/Incomplete/);
+  assert.deepEqual(await extractBooking(complete,googleConfig,fetcher),{...good,issues:[],source:'local'});
+});

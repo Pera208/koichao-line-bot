@@ -9,7 +9,7 @@ Manage camera rentals without leaving the LINE conversation.
 ![Node.js 22+](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![LINE Messaging API](https://img.shields.io/badge/LINE-Messaging%20API-06C755?logo=line&logoColor=white)
 ![Notion](https://img.shields.io/badge/Notion-data%20store-000000?logo=notion&logoColor=white)
-![Status](https://img.shields.io/badge/status-v0.3%20operations-blue)
+![Status](https://img.shields.io/badge/status-v0.3.1%20operations-blue)
 
 [Overview](#overview) · [Staff guide](#staff-guide) · [Architecture](#architecture) · [Setup](#setup) · [Safety](#security-and-privacy)
 
@@ -101,7 +101,7 @@ Edits support camera selection (before pickup), both dates, pickup/return method
 
 ### Synthetic model tests
 
-The existing commands `#ทดสอบ`, `#ทดสอบสั้น`, `#ทดสอบขาดข้อมูล`, `#ทดสอบแชท` and `#ทดสอบออฟไลน์` use fictional examples only. The last tests the local labeled-form parser with no model request. `#ทดสอบแชท` uses the configured Gemma model for a fictional unstructured message. The free-tier API may temporarily return service-unavailable errors; this never blocks the real local structured workflow. Custom redacted LLM tests are off by default and disabled in live mode.
+The existing commands `#ทดสอบ`, `#ทดสอบสั้น`, `#ทดสอบขาดข้อมูล`, `#ทดสอบแชท` and `#ทดสอบออฟไลน์` use fictional examples only. The last tests the local labeled-form parser with no model request. `#ทดสอบแชท` uses the configured Gemma model for a fictional unstructured message. Official Google-hosted Gemma requests use the native API with thinking disabled; the default is Gemma 4 26B A4B, with an optional 31B fallback on transient failures. The free-tier API may temporarily return service-unavailable errors; this never blocks the real local structured workflow. Custom redacted LLM tests are off by default and disabled in live mode.
 
 ## Business rules
 
@@ -188,7 +188,8 @@ Use [`.env.example`](.env.example) as the complete configuration template.
 | `NOTION_READ_ENABLED` | Explicit read gate; false by default |
 | `NOTION_WRITE_ENABLED` | Explicit write gate; false by default; requires durable state |
 | `BOT_STATE_FILE` | Absolute file path inside a private owner-only state directory, outside Git |
-| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | Synthetic model test config; default model `gemma-4-31b-it` |
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` | Synthetic model test config; default model `gemma-4-26b-a4b-it` |
+| `LLM_FALLBACK_MODEL` | Optional second hosted Gemma model; only native Google API and bounded deadline |
 | `LLM_REDACTED_TEST_INPUT` | Preview-only custom tests, disabled in live mode |
 | `PORT` / `TZ` | 3100 / Asia/Bangkok |
 

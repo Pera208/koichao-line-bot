@@ -81,4 +81,4 @@ test('signed HTTP requests, unsigned rejection and health endpoint',async(t)=>{
   assert.equal((await fetch(base+'/line/webhook',{method:'POST',body:raw,headers})).status,200);
   assert.equal(received,1);
 });
-test('safe defaults',()=>{const c=readConfig({});assert.equal(c.port,3100);assert.equal(c.redactedTest,false);assert.equal(c.discovery,false);assert.equal(c.llmModel,'gemma-4-31b-it');});
+test('safe defaults',()=>{const c=readConfig({});assert.equal(c.port,3100);assert.equal(c.redactedTest,false);assert.equal(c.discovery,false);assert.equal(c.llmModel,'gemma-4-26b-a4b-it');});
