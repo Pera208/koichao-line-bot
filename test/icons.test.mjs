@@ -19,7 +19,7 @@ const check=(items)=>{
 };
 
 test('monochrome icon assets are square transparent PNGs and main menu uses pinned URLs',()=>{
-  assert.equal(assetFiles.length,16);
+  assert.equal(assetFiles.length,25);
   for(const file of assetFiles){
     const png=readFileSync(new URL(file,assetDirectory));
     assert.deepEqual(png.subarray(0,8),Buffer.from([137,80,78,71,13,10,26,10]));
@@ -28,6 +28,10 @@ test('monochrome icon assets are square transparent PNGs and main menu uses pinn
   }
   assert.equal(menu().type,'flex');
   if(menu().quickReply?.items?.length)check(menu().quickReply.items.filter(item=>item.imageUrl));
+  const imgs=[];function walk(n){if(n&&typeof n==='object'){if(n.type==='image'&&n.url)imgs.push(n.url);for(const v of Object.values(n))walk(v);}}walk(menu());
+  for(const name of ['calendar-plus-light','calendar-search','brand-camera','wallet','arrow-up-right','arrow-down-left'])assert(imgs.some(x=>x.endsWith('/'+name+'.png')),name);
+  assert(imgs.every(x=>x.includes('/c361b649cc08a2c14ff03504bdf6d345a91046a6/')||x.includes('/f1e60640da32f2d47b16f70be61f87c81ee34e89/')));
+
 });
 
 test('booking, help, placeholder and error quick replies use icon assets with existing commands',async()=>{

@@ -35,26 +35,24 @@ export function matchCommand(input) {
   const value = input.normalize('NFC').trim();
   if (value === WAKE) return { action: 'menu' };
   const tagged = value.startsWith('#');
-  if (!tagged && !value.startsWith(WAKE + ' ')) return null;
-  const remainder = value.slice(tagged ? 1 : WAKE.length).trim();
+  if (!tagged) return null;
+  const remainder = value.slice(1).trim();
   for(const alias of ['จองกล้อง','จองคิว','จอง']) {
     if(remainder===alias)return {action:'book'};
     if(remainder.startsWith(alias+' ')||remainder.startsWith(alias+'\n'))return {action:'input',input:remainder.slice(alias.length).trim()};
   }
   if (remainder === 'เมนู' || remainder === 'กลับเมนู') return { action: 'menu' };
+  if(remainder==='ยกเลิกร่าง')return {action:'cancel-workflow'};
   if (remainder === 'สรุปวันนี้') return {action:'today'};
-  const aliases = [['finance','การเงิน'],['stock','คลังกล้อง'],['today','งานวันนี้'],['available','เช็กวันว่าง'],['pickup','ส่งมอบกล้อง'],['return','รับคืนกล้อง'],['resume-workflow','ดำเนินการต่อ'],['booking-resume','ทำร่างต่อ'],['resume-input','ส่งข้อความ'],['available','ว่าง'],['edit','แก้ไขการจอง'],['editform','แก้แบบฟอร์ม'],['paymentmode','เลือกยอดชำระ'],['editprice','แก้ราคา'],['select-payment','รายการค้างชำระ'],['quote','ราคา'],['bookform','แบบฟอร์มจอง'],['cancelinput','ยกเลิก'],['createbooking','สร้างการจอง'],['editdraft','แก้ร่าง'],['bookingdetails','ดูการจอง'],['availabilityhelp','วิธีเช็กว่าง'],['allbookings','ดูบิลทั้งหมด'],['cancelbooking','ยกเลิกการจอง'],['amendment','แก้คิว'],['businessquery','ถามร้าน'],['businessquery','ถาม'],['confirm','ยืนยัน'],['canceldraft','ยกเลิกร่าง']];
+  const aliases = [['finance','รายได้และการชำระเงิน'],['finance','การเงิน'],['quote','คำนวณค่าเช่า'],['stock','คลังกล้อง'],['today','งานวันนี้'],['available','เช็กวันว่าง'],['pickup','ส่งมอบกล้อง'],['return','รับคืนกล้อง'],['resume-workflow','ดำเนินการต่อ'],['booking-resume','ทำร่างต่อ'],['resume-input','ส่งข้อความ'],['available','ว่าง'],['edit','แก้ไขการจอง'],['editform','แก้แบบฟอร์ม'],['paymentmode','เลือกยอดชำระ'],['editprice','แก้ราคา'],['select-payment','รายการค้างชำระ'],['quote','ราคา'],['bookform','แบบฟอร์มจอง'],['cancelinput','ยกเลิก'],['createbooking','สร้างการจอง'],['editdraft','แก้ร่าง'],['bookingdetails','ดูการจอง'],['availabilityhelp','วิธีเช็กว่าง'],['allbookings','ดูบิลทั้งหมด'],['cancelbooking','ยกเลิกการจอง'],['amendment','แก้คิว'],['businessquery','ถามร้าน'],['businessquery','ถาม'],['confirm','ยืนยัน'],['canceldraft','ยกเลิกร่าง']];
   const found = [...COMMANDS,...aliases].find(([,label]) => label === remainder || remainder.startsWith(label+' ') || remainder.startsWith(label+'\n'));
   // Ordinary hashtags in the staff group are not bot commands.
   if (found) { const input=remainder.slice(found[1].length).trim(); return input?{action:found[0],input}:{action:found[0]}; }
-  return tagged ? null : {action:'businessquery',input:remainder};
+  return null;
 }
 export function menu(options={}) { return mainMenuCard(options); }
 function help() {
-  return {
-    ...text('จองกล้อง: วางข้อความลูกค้าได้เลย\nเช็กวันว่าง/คำนวณราคา: ถามได้โดยตรงในแชทส่วนตัว\nในกลุ่ม เลือกเมนู แท็กบอท หรือตอบข้อความบอทเพื่อส่งข้อมูล\nแก้ไข ส่งมอบ รับคืน หรือชำระเงิน: เลือกรายการจากตารางเช่า\nพิมพ์ ค่อยเช่า เพื่อกลับเมนู'),
-    quickReply:{items:[button('กลับเมนู','menu')]}
-  };
+  return {...text('ใช้เมนู ค่อยเช่า หรือคำสั่ง #จองกล้อง #คำนวณราคา #ถามร้าน\nส่งข้อมูลในรายการที่กำลังทำ: พิมพ์ #ส่งข้อความ ตามด้วยคำตอบ หรือกดตัวเลือก\nข้อความทั่วไปในทุกแชทจะไม่เรียกบอท'),quickReply:{items:[button('กลับเมนู','menu')]}};
 }
 export function parsePostback(postback){
   if(typeof postback?.data!=='string'||postback.data.length>300)return null;
@@ -70,58 +68,74 @@ export function createHandler(config, {reply, log = console.log, operations} = {
   const sourceKey=src=>JSON.stringify([src?.type,src?.groupId??'',src?.userId]);
   async function send(event,response){
     const result=await reply(event.replyToken,[response]);
-    const now=Date.now();
-    for(const [id,x] of ownReplies)if(x.expires<=now)ownReplies.delete(id);
+    const now=Date.now(),key=sourceKey(event.source);
+    // A new response supersedes old input prompts. Only a text response
+    // with a currently open intentional input step is quote-eligible.
+    for(const [id,x] of ownReplies)if(x.expires<=now||x.key===key)ownReplies.delete(id);
+    if(response.type!=='text'||!response.text.includes('#ส่งข้อความ')||!operations?.inputPromptKey)return;
+    const promptKey=operations.inputPromptKey(event.source);
+    if(!promptKey)return;
     for(const m of (result?.sentMessages??[])){
       if(typeof m.id!=='string')continue;
       if(ownReplies.size>=1000)ownReplies.delete(ownReplies.keys().next().value);
-      ownReplies.set(m.id,{key:sourceKey(event.source),expires:now+15*60*1000});
+      ownReplies.set(m.id,{key,promptKey,expires:now+15*60*1000});
     }
   }
-  function invocation(event){
-    if(event.type!=='message'||event.message?.type!=='text')return event;
+  function deliberateInput(event){
+    if(event.type!=='message'||event.message?.type!=='text')return null;
+    const raw=event.message.text;
+    if(typeof raw!=='string'||!raw.trim()||raw.length>2200)return null;
     const mentionees=event.message.mention?.mentionees;
-    const mentions=Array.isArray(mentionees)?mentionees.filter(m=>m?.isSelf===true):[];
-    const quote=ownReplies.get(event.message.quotedMessageId);
-    const quoted=quote?.key===sourceKey(event.source)&&quote.expires>Date.now();
-    if(!mentions.length&&!quoted)return event;
-    let value=String(event.message.text??'');
-    for(const m of mentions.sort((a,b)=>b.index-a.index)){
-      if(Number.isSafeInteger(m.index)&&Number.isSafeInteger(m.length)&&m.index>=0&&m.length>0&&m.index+m.length<=value.length)value=value.slice(0,m.index)+value.slice(m.index+m.length);
+    const mentions=Array.isArray(mentionees)?mentionees.filter(m=>m?.isSelf===true&&Number.isSafeInteger(m.index)&&Number.isSafeInteger(m.length)&&m.index>=0&&m.length>0&&m.index+m.length<=raw.length&&raw[m.index]==='@'):[];
+    if(mentions.length){
+      let value=raw;
+      for(const m of mentions.sort((a,b)=>b.index-a.index))value=value.slice(0,m.index)+value.slice(m.index+m.length);
+      return value.trim()?{text:value.trim(),invocation:'mention'}:null;
     }
-    return {...event,botInvoked:true,message:{...event.message,text:value.trim()}};
+    // A quoted ID alone is NOT an invocation: it must match our latest
+    // scoped text input prompt and the exact still-current input context.
+    const quote=ownReplies.get(event.message.quotedMessageId);
+    if(quote?.key===sourceKey(event.source)&&quote.expires>Date.now()&&operations?.inputPromptKey?.(event.source)===quote.promptKey){
+      return {text:raw.trim(),invocation:'quote'};
+    }
+    return null;
   }
   async function processEvent(event) {
-    event=invocation(event);
-    const command = event.type === 'message' && event.message?.type === 'text' ? matchCommand(event.message.text)
-      : event.type === 'postback' ? parsePostback(event.postback) : null;
+    const isText=event.type==='message'&&event.message?.type==='text';
+    let command=isText?matchCommand(event.message.text):event.type==='postback'?parsePostback(event.postback):null;
     if (!authorized(event.source, config)) {
       if (config.discovery && !config.groupId && command?.action === 'menu' && event.source?.type === 'group') {
         log('Signed discovery event: group=' + event.source.groupId + ' staff=' + event.source.userId);
       }
       return false;
     }
-    if (!event.replyToken) return false;
-    let response;
-    if (!command) {
-      if(event.type==='message'&&event.message?.type==='text'&&operations?.handleIncoming){
-        response=await operations.handleIncoming(event);
-        if(response){await send(event,response);return true;}
-      }
+    if(!event.replyToken)return false;
+    // The ONLY code path for uncommanded text: deliberate, verified invocation.
+    // Ambient messages never enter operations, intent classification or state.
+    let invocation=command?(isText?'command':'postback'):null;
+    if(!command){
+      const deliberate=deliberateInput(event);
+      if(!deliberate)return false;
+      invocation=deliberate.invocation;
+      event={...event,message:{...event.message,text:deliberate.text}};
+      command=matchCommand(deliberate.text);
+      if(deliberate.text.startsWith('#')&&!command)return false;
+    }
+    if(command&&operations?.isRecognizedAction&&!operations.isRecognizedAction(command.action))return false;
+    const accepted={...event,activated:true,invocation};
+    if(!command){
+      if(!operations?.handleIncoming)return false;
+      const response=await operations.handleIncoming(accepted);
+      if(response){await send(accepted,response);return true;}
       return false;
     }
-    if (operations) { response=await operations.handle(command,event);if(response){await send(event,response);return true;} }
-    switch(command.action){
-      case 'menu': response=menu();break;
-      case 'help': response=help();break;
-      case 'unknown': response={...text('ไม่พบคำสั่ง พิมพ์ #ช่วยเหลือ เพื่อดูคำสั่ง'),quickReply:{items:[button('กลับเมนู','menu')]}};break;
-      default:
-        // No synthetic booking path exists in the LINE runtime. If the real
-        // operations service is unavailable, fail closed without using AI.
-        response={...text('ระบบร้านยังไม่พร้อม กรุณาลองใหม่ภายหลัง'),quickReply:{items:[button('กลับเมนู','menu')]}};
-    }
-    await send(event,response);
-    return true;
+    let response=operations?await operations.handle(command,accepted):null;
+    if(response){await send(accepted,response);return true;}
+    if(command.action==='menu')response=menu();
+    else if(command.action==='help')response=help();
+    else if(event.type==='postback'&&!operations?.isRecognizedAction)return false;
+    else response={...text('ระบบร้านยังไม่พร้อม กรุณาลองใหม่ภายหลัง'),quickReply:{items:[button('กลับเมนู','menu')]}};
+    await send(accepted,response);return true;
   }
   // LINE can deliver separate webhook requests concurrently. Serialize only
   // one staff/chat's interactions so a slow inference cannot overwrite a

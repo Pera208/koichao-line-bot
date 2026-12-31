@@ -1,6 +1,7 @@
 // Validate representative fictional Flex messages against LINE's real validation endpoint.
 // Does not send a message, contact a customer, access Notion, or mutate anything.
 import {readConfig} from '../src/server.mjs';
+import {commands,snapshot,createPreview,findAction} from './preview/fixtures.mjs';
 import {
   postbackAction, uriAction, dateAction, quickAction, stockCard, availabilityCard, calendarCard,
   bookingDetailCard, cameraDetailCard, quoteCard, revenueCard, bookingSelectorCard,
@@ -43,6 +44,17 @@ const variants=[
   ['payment_confirm',confirmCard({title:'บันทึกการชำระเงิน',kind:'payment',token:'fixture-token',rows:[{label:'ยอดตกลง',value:875},{label:'ชำระก่อนหน้า',value:350},{label:'รับเพิ่ม',value:200},{label:'ชำระสะสมใหม่',value:550},{label:'ค้างชำระ',value:325}],usePostback:true})],
   ['success',operationResultCard({title:'บันทึกการจองแล้ว',rows:[{label:'กล้อง',value:camera.name},{label:'ช่วงเช่า',value:'2027-01-08 – 2027-01-10'}],actions})]
 ];
+// In addition to builder edge cases, validate the actual handler's responses.
+for(const name of Object.keys(commands)){
+ const {messages}=await snapshot(name);
+ if(!messages?.length)throw Error('Missing handler fixture: '+name);
+ for(const [i,m] of messages.entries())variants.push(['handler_'+name+'_'+i,m]);
+}
+const h=createPreview();const first=await h.event(commands.review);
+const confirm=findAction(first.replies,'confirm');
+for(const [name,result] of [['success',await h.event(confirm)],['replay',await h.event(confirm)]]){
+ for(const [i,m] of result.replies.entries())variants.push(['handler_'+name+'_'+i,m]);
+}
 // Local JSON fixture generation for visual inspection; no external calls.
 if(process.argv.includes('--json')){console.log(JSON.stringify(Object.fromEntries(variants)));process.exit(0);}
 const cfg=readConfig();

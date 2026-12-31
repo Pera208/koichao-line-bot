@@ -103,13 +103,13 @@ test('which cameras are available is an availability question, not a ranking',as
  });
 });
 
-test('natural shop query goes directly to Gemma and falls back safely for suggested question',async()=>{
+test('explicit synthetic semantic smoke can force provider and fall back safely',async()=>{
  const {planNaturalBusinessQuery}=await import('../src/business-query.mjs');
  const ctx={inventory,bookings,now};
  let called=0;
- const explicit=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{...ctx,model:async(text,prompt)=>{called++;assert.equal(text,'กล้องว่างพรุ่งนี้');assert(prompt.includes('2027-01-03'));return {intent:'available',start:'2027-01-04',end:'2027-01-04'};}});
+ const explicit=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{...ctx,forceModel:true,model:async(text,prompt)=>{called++;assert.equal(text,'กล้องว่างพรุ่งนี้');assert(prompt.includes('2027-01-03'));return {intent:'available',start:'2027-01-04',end:'2027-01-04'};}});
  assert.equal(explicit.action,'available');assert.equal(explicit.input,'2027-01-04 | 2027-01-04');assert.equal(called,1);
- const fallback=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{...ctx,model:async()=>{throw Error('HTTP 503')}});
+ const fallback=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{...ctx,forceModel:true,model:async()=>{throw Error('HTTP 503')}});
  assert.equal(fallback.action,'available');assert.equal(fallback.input,'2027-01-04 | 2027-01-04');assert(fallback.localFallback);
  const unknown=await planNaturalBusinessQuery('ขอทราบหน่อยว่ามีรายได้เท่าไหร่เดือนนี้ครับ',{...ctx,model:async()=>({intent:'revenue',period:'2027-01'})});
  assert.equal(unknown.action,'revenue');assert.equal(unknown.input,'2027-01');
@@ -128,7 +128,7 @@ test('natural availability supports compact Thai dates, model aliases and multip
  const {planNaturalBusinessQuery}=await import('../src/business-query.mjs');
  const question='A2300 ว่าง 8-10 ม.ค. 2570 ไหม';
  let called=0;
- const r=await planNaturalBusinessQuery(question,{...qctx,model:async(text,prompt)=>{
+ const r=await planNaturalBusinessQuery(question,{...qctx,forceModel:true,model:async(text,prompt)=>{
   called++;assert.equal(text,question);assert(prompt.includes('2027-01-05'));
   assert(!prompt.includes('camera-a'));assert(!prompt.includes('Jane Private Name'));
   return {intent:'available',camera:'A2300',start:'2027-01-08',end:'2027-01-10'};
@@ -141,13 +141,13 @@ test('natural availability supports compact Thai dates, model aliases and multip
  const multi=await planNaturalBusinessQuery('A2300 กับ Canon FTb ว่าง 8 ม.ค. ถึง 10 ม.ค. ไหม',{...qctx,model:async()=>({intent:'available',cameras:['A2300','Canon FTb'],start:'2027-01-08',end:'2027-01-10'})});
  assert.deepEqual(multi.cameraNames,['Canon PowerShot A2300','Canon FTb (Manual)']);assert.deepEqual(multi.issues,[]);
 });
-test('local fallback supports future relative days, weekend and preserved selected camera',async()=>{
+test('local-first relative days, weekend and selected camera need no provider',async()=>{
  const {planNaturalBusinessQuery}=await import('../src/business-query.mjs');
  const fail=async()=>{throw Error('503')};
  const tomorrow=await planNaturalBusinessQuery('พรุ่งนี้มีกล้องอะไรบ้าง',{...qctx,model:fail});
- assert.equal(tomorrow.input,'2027-01-06 | 2027-01-06');assert(tomorrow.localFallback);
+ assert.equal(tomorrow.input,'2027-01-06 | 2027-01-06');assert.equal(tomorrow.localFallback,undefined);
  const weekend=await planNaturalBusinessQuery('มีตัวไหนว่างสุดสัปดาห์นี้บ้าง',{...qctx,model:fail});
- assert.equal(weekend.input,'2027-01-09 | 2027-01-10');assert(weekend.localFallback);
+ assert.equal(weekend.input,'2027-01-09 | 2027-01-10');assert.equal(weekend.localFallback,undefined);
  const selected=await planNaturalBusinessQuery('พรุ่งนี้',{...qctx,defaultIntent:'available',context:{cameraNames:['Instax Mini 9']},model:fail});
  assert.equal(selected.input,'2027-01-06 | 2027-01-06 | Instax Mini 9');
  const weekday=await planNaturalBusinessQuery('Canon FTb ว่างวันศุกร์ไหม',{...qctx,model:fail});
@@ -178,7 +178,7 @@ test('daily, rentals, customer payment, availability ranges and revenue route de
   assert(!Object.hasOwn(r,'paid'));assert(!Object.hasOwn(r,'balance'));
  }
  const pay=await planNaturalBusinessQuery('ลูกค้าแพรวจ่ายครบหรือยัง',{...qctx,model:async()=>{throw Error('503')}});
- assert.equal(pay.action,'select-payment');assert.equal(pay.input,'แพรว');assert(pay.localFallback);
+ assert.equal(pay.action,'select-payment');assert.equal(pay.input,'แพรว');assert.equal(pay.localFallback,undefined);
 });
 test('quote accepts digit/Thai word durations, multiple cameras and date ranges, without model arithmetic',async()=>{
  const {planNaturalQuote}=await import('../src/business-query.mjs');
@@ -194,7 +194,7 @@ test('quote accepts digit/Thai word durations, multiple cameras and date ranges,
   assert(!Object.hasOwn(r,'total'));
  }
  const ctx=await planNaturalQuote('สามวัน',{...qctx,context:{cameraNames:['Instax Mini 12']},model:async()=>{throw Error('503')}});
- assert.equal(ctx.input,'Instax Mini 12 | 3');assert(ctx.localFallback);
+ assert.equal(ctx.input,'Instax Mini 12 | 3');assert.equal(ctx.localFallback,undefined);
  const selectedDate=await planNaturalQuote('คำนวณราคา',{...qctx,context:{cameraNames:['Instax Mini 12'],startDate:'2027-01-08',endDate:'2027-01-09'},model:async()=>({intent:'quote'})});
  assert.equal(selectedDate.input,'Instax Mini 12 | 2027-01-08 | 2027-01-09');assert.equal(selectedDate.days,2);
 });
@@ -261,7 +261,7 @@ test('explicit natural mutation requests only open the appropriate confirmation-
   ['ช่วย เปลี่ยนวันคืนของ Canon FTb เป็น 10 ม.ค.',{intent:'draft-edit'},'draft-edit','Canon FTb (Manual)'],
  ];
  for(const [input,output,action,target,request] of cases){
-  const r=await planNaturalBusinessQuery(input,{...qctx,model:async(text,prompt)=>{
+  const r=await planNaturalBusinessQuery(input,{...qctx,forceModel:true,model:async(text,prompt)=>{
    assert.equal(text,input);assert(prompt.includes('draft-book'));assert(!prompt.includes('Jane Private Name'));
    return output;
   }});
@@ -282,7 +282,7 @@ test('a read question or ambiguous chat never becomes a mutation even when model
   ['พรุ่งนี้มีกล้องอะไรบ้าง',{intent:'draft-book'}],
   ['กินข้าวกันไหม',{intent:'draft-cancel'}],
  ]){
-  const r=await planNaturalBusinessQuery(input,{...qctx,model:async()=>output,defaultIntent:'available'});
+  const r=await planNaturalBusinessQuery(input,{...qctx,forceModel:true,model:async()=>output,defaultIntent:'available'});
   assert(!r.action?.startsWith('draft-'),input);
  }
  const r=await planNaturalBusinessQuery('ลูกค้าแพรวจ่ายครบหรือยัง',{...qctx,model:async()=>({intent:'draft-payment',customer:'แพรว'})});
@@ -303,14 +303,9 @@ test('ambiguous mutation targets are left to the human selector and payment phra
  assert.equal(conflict.request,conflictText);
 });
 
-test('private-chat operational detection ignores conversation and requires a clear shop scope',async()=>{
- const {looksLikeOperationalRequest}=await import('../src/business-query.mjs');
- for(const text of ['Instax Mini 12 ว่าง 1–5 ม.ค. 2570 ไหม','พรุ่งนี้ต้องส่งกล้องอะไรบ้าง','กล้องอะไรพร้อมให้เช่าวันนี้','ขอเลื่อนวันคืนเป็น 11 ม.ค.','คำนวณราคา Canon FTb 3 วัน','มีลูกค้าค้างชำระกี่คน','รายได้เดือนนี้เท่าไหร่','Canon FTb ว่างวันเสาร์ไหม'])assert.equal(looksLikeOperationalRequest(text),true,text);
- for(const text of ['สวัสดีครับ','วันนี้ว่างไหม','วันนี้มึงว่างป่ะ','กินข้าวไหม','กล้องสวยมาก','พรุ่งนี้ไปไหน','จ่ายแล้ว','โอเค','555','คุยเรื่องกล้องกันไหม','#ถามร้าน','ค่อยเช่า'])assert.equal(looksLikeOperationalRequest(text),false,text);
-});
-test('deterministic private queries avoid provider latency, keep day task scope and payment status explicit',async()=>{
+test('deterministic explicitly invoked queries avoid provider latency, keep day task scope and payment status explicit',async()=>{
  const {planNaturalBusinessQuery}=await import('../src/business-query.mjs');
- const opts={...qctx,preferLocal:true,model:async()=>{assert.fail('deterministic request unexpectedly used LLM');}};
+ const opts={...qctx,model:async()=>{assert.fail('deterministic request unexpectedly used LLM');}};
  for(const [text,action,input,extra] of [
   ['Instax Mini 12 ว่าง 1–5 ม.ค. 2570 ไหม','available','2027-01-01 | 2027-01-05 | Instax Mini 12',{}],
   ['พรุ่งนี้ต้องส่งกล้องอะไรบ้าง','today','2027-01-06',{task:'pickup'}],
@@ -326,11 +321,39 @@ test('deterministic private queries avoid provider latency, keep day task scope 
 });
 test('direct query calendar uses Bangkok date rollover and rejects ambiguous short years, invalid dates and unknown models',async()=>{
  const {planNaturalBusinessQuery}=await import('../src/business-query.mjs');
- const opts={inventory:camerasForNatural,now:new Date('2026-12-31T17:01:00Z'),preferLocal:true,model:async()=>{throw Error('HTTP 429');}};
+ const opts={inventory:camerasForNatural,now:new Date('2026-12-31T17:01:00Z'),model:async()=>{throw Error('HTTP 429');}};
  for(const [text,expected] of [
   ['กล้องอะไรพร้อมให้เช่าวันนี้','2027-01-01 | 2027-01-01'],['กล้องอะไรพร้อมให้เช่าพรุ่งนี้','2027-01-02 | 2027-01-02'],
   ['Instax Mini 12 ว่าง 31 ธ.ค. 2569 ถึง 2 ม.ค. 2570','2026-12-31 | 2027-01-02 | Instax Mini 12'],
   ['Instax Mini 12 ว่าง 1-5 January 2027 ไหม','2027-01-01 | 2027-01-05 | Instax Mini 12'],
  ]){const r=await planNaturalBusinessQuery(text,opts);assert.equal(r.input,expected,text);assert.deepEqual(r.issues,[],text);}
  for(const text of ['Canon FTb ว่าง 5/1/70','กล้องตัวไหนว่าง 31/12/26 ถึง 2/1/27','Canon FTb ว่าง 31 ก.พ. 2570','Canon FTb ว่าง 8–5 ม.ค. 2570','Canon Unknown 999 ว่าง 8 ม.ค.']){const r=await planNaturalBusinessQuery(text,opts);assert(r.issues.length,text);assert(!r.action,text);}
+});
+
+test('local-first is default for explicit shop and quote routes; actual model call counts 0',async()=>{
+ const {planNaturalBusinessQuery,planNaturalQuote}=await import('../src/business-query.mjs');
+ let calls=0;const model=async()=>{calls++;throw Error('provider 503');};const opts={...qctx,model};
+ for(const planner of [planNaturalBusinessQuery,planNaturalQuote]){
+  const r=await planner('คำนวณราคา Canon FTb 3 วัน',opts);assert.equal(r.action,'quote');assert.equal(r.input,'Canon FTb (Manual) | 3');assert.deepEqual(r.issues,[]);
+ }
+ const available=await planNaturalBusinessQuery('Instax Mini 12 ว่าง 1–5 ม.ค. 2570 ไหม',opts);assert.equal(available.input,'2027-01-01 | 2027-01-05 | Instax Mini 12');
+ const calendar=await planNaturalBusinessQuery('ตารางเช่าเดือนนี้',opts);assert.equal(calendar.action,'calendar');
+ const malformed=await planNaturalBusinessQuery('Instax Mini 12 ว่าง 31 ก.พ. 2570 ไหม',opts);assert(malformed.issues.length);
+ const shortYear=await planNaturalBusinessQuery('Canon FTb ว่าง 5/1/70',opts);assert(shortYear.issues.length);
+ const invalidDuration=await planNaturalQuote('Canon FTb -3 วัน',opts);assert(invalidDuration.issues.length);
+ const detail=await planNaturalBusinessQuery('ดูรายละเอียดการจอง KC-TEST',opts);assert.equal(detail.action,'bookingdetails');assert.equal(detail.input,'KC-TEST');
+ const targetless=await planNaturalBusinessQuery('ยกเลิกการจอง',opts);assert.equal(targetless.action,'draft-cancel');assert.equal(targetless.input,'');
+ const create=await planNaturalBusinessQuery('ช่วยจอง Canon FTb ให้ลูกค้าแพรว วันที่ 8-9 ม.ค. รับเองคืนเอง',opts);assert.equal(create.action,'draft-book');
+ const edit=await planNaturalBusinessQuery('เลื่อนวันคืน KC-TEST เป็น 11 ม.ค.',opts);assert.equal(edit.action,'draft-edit');assert.equal(edit.input,'KC-TEST');
+ assert.equal(calls,0);
+});
+test('explicit contextual route switches clear stale context, bare input preserves it, ambiguous query uses one provider',async()=>{
+ const {planNaturalBusinessQuery}=await import('../src/business-query.mjs');
+ let calls=0;const model=async(input,prompt)=>{calls++;assert.equal(input,'แพรวจ่ายครบหรือยัง');assert(!prompt.includes('Jane Private Name'));return {intent:'select-payment',customer:'แพรว'};};
+ const opts={...qctx,model,defaultIntent:'available',context:{cameraNames:['Instax Mini 12'],startDate:'2027-01-08',endDate:'2027-01-09'}};
+ const switched=await planNaturalBusinessQuery('คำนวณราคา Canon FTb 3 วัน',opts);assert.equal(switched.input,'Canon FTb (Manual) | 3');
+ const continued=await planNaturalBusinessQuery('พรุ่งนี้',opts);assert.equal(continued.input,'2027-01-06 | 2027-01-06 | Instax Mini 12');
+ const selected=await planNaturalBusinessQuery('แพรวจ่ายครบหรือยัง',opts);assert.equal(selected.input,'แพรว');assert.equal(selected.action,'select-payment');assert(!selected.cameraNames);assert.equal(calls,1);
+ let failures=0;const noModel=async()=>{failures++;throw Error('429');};
+ const failed=await planNaturalBusinessQuery('แพรวจ่ายครบหรือยัง',{...opts,model:noModel});assert(failed.issues[0].includes('ชื่อลูกค้า'));assert(!failed.action);assert.equal(failures,1);
 });

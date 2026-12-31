@@ -17,8 +17,8 @@ await check('pasted_customer_template',async()=>{
 });
 await check('natural_availability',async()=>{
  const r=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{inventory,bookings,now,model});
- return {ok:!r.localFallback&&!r.issues.length&&r.action==='available'&&r.input==='2027-01-01 | 2027-01-01',usedModel:!r.localFallback};
-});
+ return {ok:!r.issues.length&&r.action==='available'&&r.input==='2027-01-01 | 2027-01-01',usedModel:false};
+},{requireModel:false});
 await check('natural_amendment',async()=>{
  const r=await planNaturalAmendment('จริงๆ คืนวันที่ 8 มกราคม 2570 และเปลี่ยนเป็นคืนผ่าน Grab',{inventory,booking,now,model});
  return {ok:!r.localFallback&&!r.issues.length&&!Object.hasOwn(r.fields,'startDate')&&r.fields.endDate==='2027-01-08'&&r.fields.returnMethod==='Line Man / Grab',usedModel:!r.localFallback};
@@ -29,22 +29,26 @@ await check('abbreviated_thai_booking',async()=>{
 });
 await check('natural_quote',async()=>{
  const r=await planNaturalQuote('Instax Mini 12 เช่า 5 วันเท่าไหร่',{inventory,now,model});
- return {ok:r.action==='quote'&&!r.issues.length&&!r.localFallback&&r.input.includes('Instax Mini 12')&&r.input.includes('5'),usedModel:!r.localFallback};
-});
+ return {ok:r.action==='quote'&&!r.issues.length&&r.input.includes('Instax Mini 12')&&r.input.includes('5'),usedModel:false};
+},{requireModel:false});
 await check('thai_word_duration',async()=>{
  const r=await planNaturalQuote('A2300 สามวัน',{inventory,now,model});
- return {ok:r.action==='quote'&&!r.issues.length&&r.input.includes('Canon A2300')&&r.input.includes('3'),usedModel:!r.localFallback};
-});
+ return {ok:r.action==='quote'&&!r.issues.length&&r.input.includes('Canon A2300')&&r.input.includes('3'),usedModel:false};
+},{requireModel:false});
 await check('compact_availability',async()=>{
  const r=await planNaturalBusinessQuery('A2300 ว่าง 8-10 ม.ค. 2570 ไหม',{inventory,bookings,now,model});
- return {ok:r.action==='available'&&!r.issues.length&&r.startDate==='2027-01-08'&&r.endDate==='2027-01-10'&&r.cameraNames?.includes('Canon A2300'),usedModel:!r.localFallback};
-});
+ return {ok:r.action==='available'&&!r.issues.length&&r.startDate==='2027-01-08'&&r.endDate==='2027-01-10'&&r.cameraNames?.includes('Canon A2300'),usedModel:false};
+},{requireModel:false});
 await check('local_contextual_method',async()=>{
  const r=await parseBookingIntake('EMS',{inventory,now,model,existingFields:{pickupMethod:'Line Man / Grab'},requestedFields:['returnMethod']});
  return {ok:r.handledLocally&&!r.issues.length&&r.fields.returnMethod==='EMS',usedModel:r.usedModel};
 },{requireModel:false});
 await check('local_private_question',async()=>{
- const r=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{inventory,bookings,now,model,preferLocal:true});
+ const r=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{inventory,bookings,now,model});
  return {ok:!r.issues.length&&r.action==='available'&&r.input==='2027-01-01 | 2027-01-01'};
 },{requireModel:false});
+await check('provider_semantic_query',async()=>{
+ const r=await planNaturalBusinessQuery('อยากรู้ว่ารุ่นไหนว่างในวันพรุ่งนี้',{inventory,bookings,now,model,forceModel:true});
+ return {ok:r.action==='available'&&!r.issues.length&&r.startDate==='2027-01-01'};
+});
 if(failures)process.exitCode=1;

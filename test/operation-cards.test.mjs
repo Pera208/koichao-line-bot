@@ -42,7 +42,9 @@ test('plain text and quick replies enforce safe length caps and include menu', (
   assert(action.action.label.length <= 20);
   assert(!/\p{Surrogate}/u.test(action.action.label));
   const full = withQuick(msg, Array.from({ length: 20 }, (_, i) => quickAction('ตัวเลือก', '#' + i)));
-  assert.equal(full.quickReply.items.length, 13);
+  assert.equal(full.quickReply.items.length, 5);
+  const selector=withQuick(textMessage('เลือกตัวกรอง'),Array.from({length:20},(_,i)=>quickAction('ตัวเลือก','#'+i)));
+  assert.equal(selector.quickReply.items.length,13);
   assert.equal(full.quickReply.items.at(-1).action.text, '#เมนู');
 });
 
@@ -74,9 +76,9 @@ test('availability distinguishes checked from unavailable and summarizes conflic
     { camera: { ...camera, name: 'Second' }, available: true, conflicts: [], reasons: [], warnings: [] },
   ] });
   assertFlex(msg);
-  assert.match(json(msg), /ว่าง 1 ตัว · ไม่ว่าง 1 ตัว/);
-  assert.match(json(msg), /ไม่ว่าง \/ ต้องตรวจสอบ/);
-  assert.match(json(msg), /พร้อมให้เช่า/);
+  assert.match(json(msg), /ว่างให้เช่า/);
+  assert.match(json(msg), /ไม่ว่าง/);
+  assert.equal((json(msg).match(/\"text\":\"1\"/g)||[]).length,2);
   assert.match(json(msg), /ติดจอง: 1–2 ม.ค. 2570/);
   assert.match(json(msg), /ไม่ใช่การจอง/);
   assert.doesNotMatch(json(msg), /SECRET|0800000000|internal-booking-id/);
@@ -95,7 +97,7 @@ test('quote and revenue show distinct estimated and recorded values', () => {
   const quote = quoteCard({ days: 2, total: 350, lines: [{ cameraId: camera.id, cameraName: camera.name, pricePerDay: 175, days: 2, total: 350 }] });
   assertFlex(quote);
   assert.match(json(quote), /฿350/);
-  assert.match(json(quote), /ราคาเช่าโดยประมาณ/);
+  assert.match(json(quote), /ราคาประมาณการ/);
   assert.doesNotMatch(json(quote), /internal-camera-id/);
   const revenue = revenueCard({ month: '2027-01', counts: { completed: 1, renting: 2, pending: 3 }, bookedEstimate: 2000, completedEstimate: 800, recordedPayments: 50, unknownPaymentCount: 2, unknownEstimateCount: 1 });
   assertFlex(revenue);
@@ -158,10 +160,10 @@ test('persistent record actions preserve exact inputs; distinct postbacks surviv
   assertFlex(stock);assert.match(json(stock.contents),/bookingdetails/);assert.match(json(stock.contents),/payment/);
 });
 
-test('availability sorts booked items ahead and avoids repetitive boilerplate',()=>{
+test('availability sorts free items ahead and avoids repetitive boilerplate',()=>{
  const entries=[{camera:{name:'FreeCam',pricePerDay:100},available:true},{camera:{name:'BookedCam'},available:false,conflicts:[booking],reasons:['ช่วงวันที่ทับซ้อนกับรายการจอง Pending/Renting']}];
  const item=availabilityCard({...dates,results:entries});
- assertFlex(item);assert(json(item).indexOf('BookedCam')<json(item).indexOf('FreeCam'));
+ assertFlex(item);assert(json(item).indexOf('FreeCam')<json(item).indexOf('BookedCam'));
  assert.doesNotMatch(json(item),/ไม่พบข้อขัดแย้งตามข้อมูลล่าสุด/);
 });
 
@@ -226,7 +228,7 @@ test('menu groups six major tasks into persistent navigation and offers explicit
  const m=mainMenuCard({resumeDraft:true,resumeWorkflow:true});
  assert.equal(m.type,'flex');assert.match(m.altText,/ค่อยเช่า 📷/);
  const routes=nestedActions(m.contents).filter(x=>x.type==='postback').map(x=>new URLSearchParams(x.data).get('action'));
- assert.deepEqual(routes.slice(0,8),['booking-resume','resume-workflow','book','available','today','calendar','stock','finance']);
+ assert.deepEqual(routes,['today','booking-resume','resume-workflow','book','available','calendar','stock','quote','pickup','return','finance','businessquery','help']);
  assert(routes.includes('quote')&&routes.includes('businessquery')&&routes.includes('help'));
  assert(!m.quickReply||m.quickReply.items.length<=13);
  assertFlex(financeMenuCard());
@@ -264,7 +266,7 @@ test('dashboard compact summary hides empty sections and keeps urgency, deduped 
  assert(body.indexOf('เกินกำหนด (5)')<body.indexOf('ส่งมอบกล้อง (1)'));
  assert.match(body,/เวลาไม่ระบุ/);assert.match(body,/ยังไม่ทราบยอดชำระ/);assert.match(body,/ดูทั้งหมด/);
  assert.match(body,/อีก 2 รายการ/);
- assert.equal((body.match(/DemoCam · แพรว/g)||[]).length,1);
+ assert.equal((body.match(/\"text\":\"แพรว · เวลาไม่ระบุ/g)||[]).length,1);
 });
 test('filters and empty state remain visible in calendar and inventory, camera detail separates stock from date availability',()=>{
  const summary=['กล้อง: Instax Mini 12','ช่วงเวลา: 30 วัน','สถานะ: ทั้งหมด'];
@@ -287,4 +289,34 @@ test('draft, creation review, edit and destructive confirmation clarify price an
  assert.equal(confirmCard({kind:'cancel',token:'x'}).contents.footer.contents[0].color,'#B32635');
  const diff=confirmCard({kind:'edit',token:'x',rows:[{label:'กล้อง',value:'DemoCam'},{label:'ยอดตกลง',value:200}],changes:[{label:'ช่วงเช่า',before:'8–10 ม.ค.',after:'8–11 ม.ค.'}]});
  assert(bodyText(diff).indexOf('ใหม่: 8–11 ม.ค.')<bodyText(diff).indexOf('ยอดตกลง'));
+});
+
+test('unified home displays live metrics and future-task dates, fixed icon URLs, not fake zeros',()=>{
+ const route=postbackAction('งานวันนี้','today','scope'),m=mainMenuCard({today:'2027-01-01',metrics:{pickups:1,returns:0,overdue:2,latePickup:1,overdueReturn:1},metricActions:{pickup:route,return:route,overdue:route},nextTask:{kind:'return',date:'2027-01-02',cameraNames:'DemoCam',booking:{returnScheduledAt:'2027-01-02T18:00:00+07:00'},action:route}});
+ const rendered=json(m);assert.match(rendered,/18:00 น./);assert.match(rendered,/งานถัดไป · 2 ม.ค. 2570/);assert.match(rendered,/เลยกำหนดส่งมอบ 1/);assert.match(rendered,/เลยกำหนดคืน 1/);
+ for(const name of ['calendar-plus-light','calendar-search','camera','arrow-up-right','arrow-down-left','wallet'])assert.match(rendered,new RegExp('/c361b649cc08a2c14ff03504bdf6d345a91046a6/assets/icons/'+name+'.png'));
+ assert.doesNotMatch(json(mainMenuCard({dataUnavailable:true})),/"text":"0"/);
+});
+test('list layout uses tappable row, scoped totals once and capped nondangling quick actions',()=>{
+ const detail=postbackAction('รายละเอียด','inventorydetail','camera-a'),filter=postbackAction('ตัวกรอง','stock-filter','scope');
+ const m=stockCard({inventory:[{...camera,availabilityToday:true}],totals:{available:11,unavailable:1},actionFor:()=>[detail],filterSummary:['ทุกกล้อง','ทุกสถานะ','เรียงชื่อ'],quick:[filter,quickAction('ทดสอบ','#ทดสอบ')]});
+ assert.match(json(m),/ว่างวันนี้ 11 · ไม่ว่าง 1/);assert.doesNotMatch(json(m),/ทุกกล้อง|ทุกสถานะ|เรียงชื่อ/);
+ assert.equal(nestedActions(m.contents).filter(a=>a.data===detail.data).length,1);
+ assert(m.quickReply.items.length<=5);assert(!m.quickReply.items.some(x=>x.action.data===filter.data));
+ const a=availabilityCard({...dates,results:[{camera,available:true}],totals:{available:3,unavailable:2},quick:[filter]});
+ assert.match(json(a),/"text":"3"/);assert.match(json(a),/"text":"2"/);
+});
+
+test('daily rows navigate via one detail target, counts clarify already-listed payment attention',()=>{
+ const d=postbackAction('รายละเอียด','bookingdetails','KC-1'),p=postbackAction('ส่งมอบกล้อง','pickup','KC-1');
+ const b={...booking,amountPaid:null,quotedAmount:200};
+ const m=dailyCard({today:dates.startDate,inventory:[camera],summary:{pickups:1,paymentAttention:2},sections:[{title:'ส่งมอบกล้อง',kind:'pickup',bookings:[b],actionFor:()=>[d,p]}]});
+ assert.equal(nestedActions(m.contents).filter(a=>a.data===d.data).length,1);
+ assert(!nestedActions(m.contents).some(a=>a.data===p.data));
+ assert.match(bodyText(m),/รวมงานที่แสดงแล้ว/);
+});
+test('create confirmation shows verified availability only if explicitly passed',()=>{
+ const opts={kind:'create',booking,inventory:[camera],estimate:{total:200},includeCustomerFields:true,token:'test'};
+ assert.equal((json(confirmCard({...opts,verifiedAvailable:true})).match(/ว่างตลอดช่วงเช่า/g)||[]).length,1);
+ assert.doesNotMatch(json(confirmCard(opts)),/ว่างตลอดช่วงเช่า/);
 });

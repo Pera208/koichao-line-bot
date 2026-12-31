@@ -30,11 +30,11 @@ function allActions(node,out=[]){
 }
 test('menu has six primary persistent routes plus secondary actions, and ignores ordinary chat',()=>{
  const m=menu();assert.equal(m.type,'flex');
- const actions=allActions(m);for(const a of ['book','available','today','calendar','stock','finance','quote','businessquery','help'])assert(actions.includes(a),a);
+ const actions=allActions(m);for(const a of ['book','available','today','calendar','stock','finance','quote','businessquery','help','pickup','return'])assert(actions.includes(a),a);
  assert.equal(matchCommand('ค่อยเช่า').action,'menu');assert.equal(matchCommand('#จองกล้อง').action,'book');
  assert.equal(matchCommand('#เมนู').action,'menu');assert.equal(matchCommand('#ช่วยเหลือ').action,'help');
  assert.equal(matchCommand('#จอง synthetic').input,'synthetic');assert.equal(matchCommand('#มหาลัย'),null);
- assert.equal(matchCommand('ค่อยเช่า วันนี้').action,'today');assert.equal(matchCommand('#สรุปวันนี้').action,'today');assert.equal(matchCommand('#วันนี้').action,'today');assert.equal(matchCommand('ค่อยเช่า จอง test').input,'test');
+ assert.equal(matchCommand('ค่อยเช่า วันนี้'),null);assert.equal(matchCommand('#สรุปวันนี้').action,'today');assert.equal(matchCommand('#วันนี้').action,'today');assert.equal(matchCommand('ค่อยเช่า จอง test'),null);
  assert.equal(matchCommand('วันนี้กินไร'),null);
  assert.equal(matchCommand('#การเงิน').action,'finance');
 });
@@ -111,18 +111,26 @@ test('concurrent webhooks serialize only the same staff member and chat',async()
  gate.resolve();await Promise.all([first,next]);assert.deepEqual(seen.at(-1),['test-staff','book']);
 });
 
-test('self mention and a reply to own bot response invoke group handler, other quotes do not',async()=>{
- const events=[],replies=[];const h=createHandler({...config,allowGroupMembers:true},{reply:async(_,messages)=>{replies.push(messages[0]);return {sentMessages:[{id:'bot-message-'+replies.length}]};},operations:{
-   handle:async()=>({type:'text',text:'reply'}),
-   handleIncoming:async e=>{events.push(e);return e.botInvoked?{type:'text',text:'answer'}:null;}
+test('only verified self mention or latest own TEXT prompt activate; other quotes, bare text and unknown postbacks never enter operations',async()=>{
+ const events=[],replies=[],cmds=[];let promptKey='step-1';const h=createHandler({...config,allowGroupMembers:true},{reply:async(_,messages)=>{replies.push(messages[0]);return {sentMessages:[{id:'bot-message-'+replies.length}]};},operations:{
+   isRecognizedAction:a=>['book','menu'].includes(a),
+   inputPromptKey:()=>promptKey,
+   handle:async(cmd,e)=>{assert(e.activated);cmds.push(cmd);return {type:'text',text:'พิมพ์ #ส่งข้อความ ตามด้วยข้อมูล'};},
+   handleIncoming:async e=>{events.push(e);assert(e.activated);return {type:'text',text:'พิมพ์ #ส่งข้อความ ตามด้วยคำตอบ'};}
  }});
- await h(event('#เมนู'));
+ await h(event('#จองกล้อง'));assert.equal(cmds.length,1);
+ await h({...event('ชื่อสมมติ'),message:{type:'text',text:'ชื่อสมมติ',quotedMessageId:'bot-message-1'}});
+ assert.equal(events.at(-1).invocation,'quote');assert.equal(events.length,1);
+ // Previous prompt superseded by new response; quote of another staff's bot
+ // response, unrelated human message and bare text do not invoke operations.
+ await h({...event('old'),message:{type:'text',text:'old',quotedMessageId:'bot-message-1'}});
+ await h({...event('other',{...source,userId:'other'}),message:{type:'text',text:'other',quotedMessageId:'bot-message-2'}});
+ await h(event('คำนวณราคา Canon FTb 3 วัน'));await h(event('ยกเลิก'));await h(event('ค่อยเช่า unknown'));
+ await h({type:'postback',source,replyToken:'fake',postback:{data:'action=admin'}});assert.equal(events.length,1);assert.equal(cmds.length,1);
+ promptKey='step-2';
+ await h({...event('expired'),message:{type:'text',text:'expired',quotedMessageId:'bot-message-2'}});assert.equal(events.length,1);
  await h({...event('@Bot กล้องว่างพรุ่งนี้'),message:{type:'text',text:'@Bot กล้องว่างพรุ่งนี้',mention:{mentionees:[{type:'user',isSelf:true,index:0,length:4}]}}});
- assert.equal(events.at(-1).message.text,'กล้องว่างพรุ่งนี้');assert.equal(events.at(-1).botInvoked,true);
- await h({...event('กล้องว่างพรุ่งนี้'),message:{type:'text',text:'กล้องว่างพรุ่งนี้',quotedMessageId:'bot-message-1'}});
- assert.equal(events.at(-1).botInvoked,true);
- await h({...event('กล้องว่างพรุ่งนี้',{...source,userId:'other'}),message:{type:'text',text:'กล้องว่างพรุ่งนี้',quotedMessageId:'bot-message-1'}});
- assert.equal(events.at(-1).botInvoked,undefined);
+ assert.equal(events.at(-1).message.text,'กล้องว่างพรุ่งนี้');assert.equal(events.at(-1).invocation,'mention');
  await h({...event('กล้องว่างพรุ่งนี้'),message:{type:'text',text:'กล้องว่างพรุ่งนี้',mention:{mentionees:[{type:'user',isSelf:false,index:0,length:4}]}}});
- assert.equal(events.at(-1).botInvoked,undefined);
+ assert.equal(events.length,2);
 });

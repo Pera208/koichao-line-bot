@@ -487,6 +487,9 @@ function inferIntent(input,defaultIntent,today){
  if(/(?:คำนวณราคา|ราคาเช่า|เช่า.*(?:เท่าไหร่|เท่าไร|กี่บาท)|ราคา.*(?:เท่าไหร่|เท่าไร|กี่บาท)|\bquote\b|how\s+much|rental\s+price|\bcost\b)/iu.test(q))return 'quote';
  if(/(?:พรุ่งนี้|วันนี้|มะรืน|สุดสัปดาห์|เสาร์อาทิตย์|tomorrow|today|weekend)/iu.test(q)&&/(?:มีกล้องอะไรบ้าง|มีกล้องไหม|กล้องอะไร|which\s+cameras?)/iu.test(q))return 'available';
  if(/^(?:วันนี้|พรุ่งนี้|today|tomorrow)[?？! ]*$/iu.test(q)&&!defaultIntent)return 'today';
+ // Explicit booking-reference lookups and details are ordinary read actions.
+ if(explicitRefs(input).length===1&&(!defaultIntent||/(?:รายละเอียด|สถานะ|ดู(?:การจอง|คิว)|\b(?:details?|status|lookup)\b)/iu.test(q)))return 'bookingdetails';
+ if(/(?:ดูรายละเอียด(?:การจอง|คิว)|รายละเอียดการจอง|สถานะการจอง|\bbooking\s+(?:details?|status)\b)/iu.test(q))return 'bookingdetails';
  return contextualIntents.has(defaultIntent)?defaultIntent:null;
 }
 function inferredStatus(input,intent){
@@ -514,25 +517,6 @@ function literalCustomer(input){
  const name=m[1].trim();
  if(/^(?:ใคร|ค้าง|จ่าย|ชำระ|ยอด|ไม่ทราบ|ยังไม่|ที่(?:จ่าย|ชำระ|ค้าง)|ทั้งหมด|กี่คน|มีใคร|คนไหน|who|with\b)/iu.test(name))return null;
  return safeLiteral(name,100)&&!/^(?:คนไหน|ใคร|ทุกคน|ทั้งหมด|รายไหน|อะไร|who|which|all)$/iu.test(name)?name:null;
-}
-// Conservative opt-in for unprompted private-chat interaction. A familiar
-// operational verb plus an identifiable shop object/context is required. No
-// call to Notion or the model is needed, and ordinary conversation is ignored.
-export function looksLikeOperationalRequest(input,{inventory=[]}={}){
- if(typeof input!=='string'||!input.trim()||input.length>500)return false;
- const q=foldQuery(input);
- if(/^(?:#|ค่อยเช่า(?:\s|$))/u.test(q))return false; // explicit command route
- const intent=inferIntent(q,null,null);
- const camera=/(?:กล้อง|อุปกรณ์|camera|equipment|\b(?:canon|instax|fuji(?:film)?|nikon|sony|samsung|olympus|kodak|polaroid)\b|\b[a-z]{1,7}\d{1,6}[a-z]?\b|\bmini\s*\d+\b)/iu.test(q)||(Array.isArray(inventory)&&mentioned(inventory,q).cameras.length>0);
- const shop=/(?:ลูกค้า|การจอง|ตารางเช่า|ตารางจอง|คิวเช่า|คิวจอง|ค่าเช่า|ยอดชำระ|ยอดค้าง|การชำระ|ค้างชำระ|สต็อก|สต๊อก|คลังกล้อง|\b(?:customer|booking|rental|inventory|payment|handover)\b)/iu.test(q);
- const asking=/(?:ไหม|มั้ย|หรือยัง|หรือไม่|หรือเปล่า|อะไร|ไหน|ใคร|กี่|เท่าไหร่|เท่าไร|ช่วย|กรุณา|ขอ|เช็ก|เช็ค|ดู|คำนวณ|แสดง|\?|\b(?:please|how|what|who|which|when|is|are|check|show|calculate|list|quote)\b)/iu.test(q);
- if(!intent)return false;
- if(intent==='quote'&&/^(?:ช่วย\s*)?(?:คำนวณราคา|คิดค่าเช่า|quote|calculate price)/iu.test(q))return true;
- if(draftIntents.has(intent))return (camera||shop||explicitRefs(q).length>0||/^(?:ขอ|ช่วย|กรุณา)?\s*(?:เลื่อน(?:วันรับ|วันคืน)|เปลี่ยน(?:วันรับ|วันคืน)|ต่อ(?:วัน)?เช่า|ขยาย(?:วัน|เวลา|ระยะเวลา)เช่า|รับเงินเพิ่ม|บันทึก(?:การ)?ชำระ|ลงยอดชำระ|ยกเลิกการจอง|ส่งมอบกล้อง|รับคืนกล้อง|สร้างการจอง)/iu.test(q));
- if(intent==='available'||intent==='available-ranges'||intent==='quote')return camera&&(asking||/(?:ว่าง|พร้อม(?:ให้)?เช่า|ราคาเช่า|\d+\s*(?:วัน|days?))/iu.test(q))||shop&&asking;
- if(intent==='calendar'||intent==='today'||intent==='select-pickup'||intent==='select-return'||intent==='stock')return (camera||shop)&&asking||/^(?:คลังกล้อง|งานวันนี้|ตารางเช่า|ตารางจอง|ดูสต็อก|เช็กสต็อก|กล้องว่าง(?:วันนี้|พรุ่งนี้)?)$/iu.test(q);
- if(intent==='select-payment'||intent==='revenue'||intent.startsWith('rank_'))return (camera||shop||/(?:รายได้|รายรับ|ยอดจอง|ยอดขาย|revenue|income)/iu.test(q))&&(asking||/^(?:รายได้|รายรับ|ยอดค้าง|ค้างชำระ|รายได้เดือนนี้)$/iu.test(q));
- return shop&&asking;
 }
 function taskScope(input){
  const q=foldQuery(input),pickup=/(?:ส่ง(?:มอบ)?กล้อง|ต้องส่ง|นัดรับ|รอรับ|กำหนดรับ|\bpickups?\b|\bhandovers?\b)/iu.test(q),returns=/(?:รับคืน|กำหนดคืน|ต้องคืน|นัดคืน|\breturns?\b)/iu.test(q);
@@ -807,38 +791,62 @@ function localPlan(input,inventory,today,context,facts,defaultIntent){
  // The remaining values are assigned using unambiguous local evidence.
  return normalizedPlan(raw,input,inventory,today,context,facts,{defaultIntent});
 }
-export async function planNaturalBusinessQuery(input,{inventory,bookings=[],now,model,defaultIntent,context,preferLocal=false}={}){
+// This planner is called only after explicit activation and access checks.
+// A classification model is not a prerequisite for routes with a complete,
+// validated local plan. Force-model exists only for bounded synthetic tests;
+// no production read-workflow should supply it.
+export async function planNaturalBusinessQuery(input,{inventory,bookings=[],now,model,defaultIntent,context,forceModel=false}={}){
  if(typeof input!=='string'||!input.trim()||input.length>500||!Array.isArray(inventory)||!Array.isArray(bookings))return uncertain();
- const today=localNow(now),selected=selectedContext(context,inventory),facts=buildFacts(input,inventory,today,selected,defaultIntent);
- // An explicit malformed date/range is already a recoverable clarification,
- // not a license for the AI to guess a different date.
- const local=()=>localPlan(input,inventory,today,selected,facts,defaultIntent);
- let modelIssue=null;
- // Explicit requests can use the same planner, but deterministic queries
- // with complete local evidence need not wait for the semantic provider.
- if(preferLocal&&facts.intent&&!draftIntents.has(facts.intent)&&!(facts.intent==='select-payment'&&!facts.customer&&!explicitRefs(input).length&&!/(?:ใคร|กี่คน|กี่รายการ|ทั้งหมด|ทุกคน|รายการ|ลูกค้าคนไหน|มีลูกค้า|มีใคร|who|how many|all|which)/iu.test(input))){
-  try{const result=presentResult(local(),inventory,bookings);if(!result.issues?.length&&(result.action||result.report))return result;}catch{}
+ const today=localNow(now),selected=selectedContext(context,inventory);
+ // A fully explicit request selecting a different route must not inherit the
+ // preceding read screen's camera, date or duration. A bare contextual answer
+ // still preserves those selections (e.g. changing a date or quote duration).
+ const explicitIntent=/^(?:วันนี้|พรุ่งนี้|today|tomorrow)[?？! ]*$/iu.test(input.trim())&&defaultIntent?null:inferIntent(input,null,today);
+ const activeContext=defaultIntent&&explicitIntent&&explicitIntent!==defaultIntent?selectedContext({},inventory):selected;
+ const facts=buildFacts(input,inventory,today,activeContext,defaultIntent);
+ const local=()=>localPlan(input,inventory,today,activeContext,facts,defaultIntent);
+ const collect=/(?:ใคร|กี่คน|กี่รายการ|ทั้งหมด|ทุกคน|รายการ|ลูกค้าคนไหน|มีลูกค้า|มีใคร|who|how many|all|which)/iu;
+ const needsCustomer=facts.intent==='select-payment'&&!facts.customer&&!explicitRefs(input).length&&!facts.names.cameras.length&&!collect.test(input);
+ const requestedTime=/\b(?:next|last|following)\s+week\b|(?:สัปดาห์หน้า|อาทิตย์หน้า|สัปดาห์ที่แล้ว|เดือนหน้า|เดือนก่อน|อีก\s*\d+\s*วัน|วันหลัง|หลังจาก|ก่อนวันที่|ไม่เกินวันที่)/iu;
+ const missingDateScope=['available','available-ranges','calendar','today'].includes(facts.intent)&&requestedTime.test(input)&&!facts.periods.length&&!facts.dates.dates.length;
+ const hardIssue=facts.dates.issues.length?[...new Set(facts.dates.issues)].join(' · '):facts.names.ambiguous?'ชื่อกล้องซ้ำกันหลายรุ่น กรุณาระบุชื่อเต็มหรือเลือกจากสต็อก':facts.invalidDuration||facts.durations.some(n=>n<1||n>366)?'จำนวนวันเช่าต้องเป็นจำนวนเต็ม 1–366 วัน':facts.durations.length>1?'พบหลายระยะเวลา กรุณาระบุจำนวนวันเดียวกันสำหรับกล้องทุกตัว หรือคำนวณแยก':facts.periods.length>1||facts.dates.dates.length>2||facts.dates.ranges.length>1?'พบหลายช่วงเวลา กรุณาระบุช่วงที่ต้องการเพียงช่วงเดียว':null;
+ if(hardIssue&&!draftIntents.has(facts.intent))return issue(hardIssue);
+ // An unspecified week/month is not today's date. Ask for an exact scope
+ // rather than silently ignoring unsupported temporal qualifiers. No AI is
+ // needed for an input that the business cannot safely resolve yet.
+ if(missingDateScope)return issue('กรุณาระบุวันเริ่มและวันสิ้นสุดของช่วงที่ต้องการ');
+ let localResult=null,localIssue=null,modelIssue=null;
+ try{localResult=presentResult(local(),inventory,bookings);}catch(error){localIssue=error?.message;}
+ const intentKnown=!!facts.intent;
+ const draftNeedsTarget=draftIntents.has(facts.intent)&&facts.intent!=='draft-book'&&localResult&&!localResult.input&&!explicitRefs(input).length&&!facts.names.cameras.length&&!facts.customer&&/(?:ของ|ให้|ลูกค้า|\bfor\b|\bof\b)\s*[^\s]+/iu.test(input);
+ const ambiguous=needsCustomer||draftNeedsTarget;
+ if(!forceModel&&localResult&&!ambiguous)return localResult;
+ // Compatibility: exact fixed-vocabulary questions were supported before
+ // natural interpretation. This helper uses a local planner, not a provider.
+ // Prefer it over AI only when the newer parser found no intent at all.
+ if(!forceModel&&!intentKnown&&!defaultIntent&&!facts.category){
+  try{const previous=await deterministicQuery(input,{inventory,bookings,now});if(!previous.issues?.length&&(previous.action||previous.report))return previous;}catch{}
  }
+ // Known intent with visibly missing/invalid fields is an actionable prompt,
+ // not another AI request. Reserve model for genuinely unclear language or
+ // uncertain target extraction. If the local parser has no recognised camera
+ // but the input has a name alias, the model may try its literal interpretation.
+ const localClarification=/จำนวนวันเช่า|ระยะเวลา|ช่วงวันที่|ช่วงเวลา|วันคืนต้องไม่ก่อนวันเริ่ม|วันเริ่มและสิ้นสุด|ยังไม่มีข้อมูลแบ่งประเภท|ไม่พบรุ่นกล้องที่ระบุ|กรุณาเลือกรุ่นกล้องหนึ่งตัว|กรุณาระบุรุ่นกล้องที่ต้องการคำนวณราคา|กรุณาระบุจำนวนวัน|สถานะไม่รองรับ|คำถามสต็อกไม่ใช่/u;
+ if(!forceModel&&!ambiguous&&intentKnown&&localIssue&&localClarification.test(localIssue))return issue(localIssue);
  try{
   if(typeof model!=='function')bad('AI ไม่พร้อม');
-  const prompt=RAW_QUERY_INSTRUCTIONS+today+'.'+(contextualIntents.has(defaultIntent)?' Selected workflow: '+defaultIntent+'.':'')+(Object.keys(selected).length?' Selected context: '+JSON.stringify(selected)+'.':'');
+  const prompt=RAW_QUERY_INSTRUCTIONS+today+'.'+(contextualIntents.has(defaultIntent)?' Selected workflow: '+defaultIntent+'.':'')+(Object.keys(activeContext).length?' Selected context: '+JSON.stringify(activeContext)+'.':'');
   const output=await model(input,prompt);
-  const r=normalizedPlan(output,input,inventory,today,selected,facts,{defaultIntent});
+  const r=normalizedPlan(output,input,inventory,today,activeContext,facts,{defaultIntent});
+  // Missing standalone customer identity cannot degrade into listing all
+  // payments. A failed model interpretation must remain a clarification.
+  if(needsCustomer&&r.action==='select-payment'&&!r.customer&&!r.query&&!r.cameraNames?.length)bad('กรุณาระบุชื่อลูกค้าหรือรหัสการจอง');
   return presentResult(r,inventory,bookings);
  }catch(error){modelIssue=error?.message;}
- try{return {...presentResult(local(),inventory,bookings),localFallback:true};}catch(error){
-  const localIssue=error?.message;
-  // Retain the exact legacy structured/ranking grammar if it can produce a
-  // deterministic answer; not a second model call or another input mask.
-  if(!defaultIntent&&!facts.intent&&!facts.dates.issues.length&&!facts.names.ambiguous&&!facts.category){
-   try{
-    const previous=await deterministicQuery(input,{inventory,bookings,now});
-    if(!previous.issues?.length&&(previous.action||previous.report))return {...previous,localFallback:true};
-   }catch{}
-  }
-  const isThai=s=>typeof s==='string'&&/[ก-๙]/u.test(s);
-  return issue(isThai(localIssue)&&!localIssue.startsWith('ยังไม่พบการดำเนินการ')?localIssue:isThai(modelIssue)&&modelIssue!=='AI ไม่พร้อม'?modelIssue:'AI ยังอ่านคำถามนี้ไม่สำเร็จ ลองระบุรุ่นกล้อง ชื่อลูกค้า หรือช่วงวันที่ที่ต้องการ');
- }
+ if(localResult&&!needsCustomer)return {...localResult,localFallback:true};
+ if(needsCustomer)return issue('กรุณาระบุชื่อลูกค้าหรือรหัสการจอง');
+ const isThai=s=>typeof s==='string'&&/[ก-๙]/u.test(s);
+ return issue(isThai(localIssue)&&!localIssue.startsWith('ยังไม่พบการดำเนินการ')?localIssue:isThai(modelIssue)&&modelIssue!=='AI ไม่พร้อม'?modelIssue:'AI ยังอ่านคำถามนี้ไม่สำเร็จ ลองระบุรุ่นกล้อง ชื่อลูกค้า หรือช่วงวันที่ที่ต้องการ');
 }
 export async function planNaturalQuote(input,options={}){
  const result=await planNaturalBusinessQuery(input,{...options,defaultIntent:'quote',bookings:options.bookings??[]});

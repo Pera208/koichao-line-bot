@@ -1,6 +1,6 @@
 {
   "name": "koichao-line-bot",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,6 +12,9 @@
     "smoke:read": "node --env-file=.env scripts/smoke-read.mjs",
     "smoke:ai": "node --env-file=.env scripts/smoke-ai.mjs",
     "smoke:ux-cards": "node --env-file=.env scripts/smoke-ux-cards.mjs",
-    "smoke:ux-live": "node --env-file=.env scripts/smoke-ux-live.mjs"
+    "smoke:ux-live": "node --env-file=.env scripts/smoke-ux-live.mjs",
+    "preview": "node scripts/preview/server.mjs",
+    "preview:snapshots": "node scripts/preview/server.mjs --json .preview/snapshots.json",
+    "preview:render": "python scripts/preview/render.py .preview/snapshots.json"
   }
 }

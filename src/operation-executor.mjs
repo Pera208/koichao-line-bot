@@ -127,7 +127,11 @@ export function createMutationExecutor({store, now = () => new Date()}) {
     const {kind, bookingId, expectedFingerprint, expectedRates} = operation;
     const input = operation.patch ?? {};
     require(safeId(bookingId) && typeof expectedFingerprint === 'string', 'รหัสรายการหรือข้อมูลยืนยันไม่ครบถ้วน');
-    const [inventory, bookings, current] = await Promise.all([store.listInventory(),store.listBookings(),store.getBooking(bookingId)]);
+    // Only custody/term/rate-sensitive operations need inventory and the full active booking snapshot.
+    // Payment, return, cancellation and contact-only corrections still read the authoritative record
+    // immediately before saving, without unrelated database pagination. No cached reads are used.
+    const needsSnapshot=kind==='pickup'||kind==='edit'&&(['cameraIds','startDate','endDate'].some(key=>has(input,key))||expectedRates!==undefined);
+    const [inventory,bookings,current]=await Promise.all([needsSnapshot?store.listInventory():[],needsSnapshot?store.listBookings():[],store.getBooking(bookingId)]);
     require(current && current.id === bookingId && statuses.includes(current.status) && bookingFingerprint(current) === expectedFingerprint, 'รายการเปลี่ยนแล้ว กรุณาตรวจสอบและยืนยันใหม่');
     let patch;
     let warning;

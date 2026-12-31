@@ -1,0 +1,48 @@
+# Third pass release evidence — v0.9.0
+
+Baseline: v0.8.0 `edfd4d58974b8c0637001aef8dd58141362a7387`; Linux baseline 245/245. Original audit identified ambient requests, duplicate home screens, inconsistent AI routing, contradictory overdue counts and noisy cards. This pass changes the behavior, visual hierarchy and regression strategy, not the Notion business model. The icon-only asset commit is `c361b649cc08a2c14ff03504bdf6d345a91046a6`.
+
+## Requirement traceability and evidence
+
+| Priority / requirement | Implementation | Regression / review | Status |
+|---|---|---|---|
+| P0 explicit activation, isolated active state | [bot](../src/bot.mjs), [operations](../src/operations.mjs), [state](../src/staff-state.mjs) | [handler](../test/bot.test.mjs), [operations](../test/operations.test.mjs): counters for DM/group, draft/read/payment/edit/selector, verified prompt, unknown hashtags and unrelated chat; exact wake only | Verified synthetic |
+| P0 stale actions / safe writes | [operations](../src/operations.mjs), [mutations](../src/mutation-workflows.mjs), [executor](../src/operation-executor.mjs) | [mutation](../test/mutation-workflows.test.mjs), [state](../test/staff-state.test.mjs), [executor](../test/operation-executor.test.mjs): old nonce-bound cancel/resume, one-time scope, unknown outcome, fresh conflicts/rates/fingerprints, no fake success | Verified synthetic |
+| P0 unknown vs zero payment / custody | [domain](../src/rental-domain.mjs), [mutations](../src/mutation-workflows.mjs) | [domain](../test/rental-domain.test.mjs), [mutations](../test/mutation-workflows.test.mjs), [executor](../test/operation-executor.test.mjs), custody/payment preview | Verified synthetic; no live writes |
+| P1 local-first | [query](../src/business-query.mjs), [read](../src/read-workflows.mjs), [intake](../src/booking-intake.mjs), [amendment](../src/amendment-intent.mjs) | [query](../test/business-query.test.mjs), [read](../test/read-workflows.test.mjs), [intake](../test/booking-intake.test.mjs), [amendment](../test/amendment-intent.test.mjs): exact quotes both routes zero model and one inventory list each; natural date/availability, one bounded call for ambiguous text, graceful fallback. Removed obsolete ambient classifier. | Verified synthetic; live provider validation opt-in |
+| P1 home / dashboard | [cards](../src/operation-cards.mjs), [read](../src/read-workflows.mjs) | [cards](../test/operation-cards.test.mjs), [read](../test/read-workflows.test.mjs); home, late pickup/return/both/neither/error fixtures | Verified synthetic, preview inspected |
+| P1 availability / inventory / calendar | [cards](../src/operation-cards.mjs), [read](../src/read-workflows.mjs) | Filter and page preservation, accurate totals even when status filtered, clickable availability metrics, free-first, multiple conflicts and exact back, current actionable return date, no duplicate detail buttons. | Verified synthetic, preview inspected |
+| P1 quotation / draft / context | [booking flow](../src/booking-flow.mjs), [read](../src/read-workflows.mjs), [operations](../src/operations.mjs) | [booking tests](../test/booking-flow.test.mjs), [read](../test/read-workflows.test.mjs), [mutations](../test/mutation-workflows.test.mjs): selected dates/duration/estimate, restored exact list on create cancellation, fresh-rate old-token replacement, verified availability badge, preservation of agreed rates, context across edits | Verified synthetic |
+| P1 real end-to-end interaction | [preview fixtures](../scripts/preview/fixtures.mjs), [preview tests](../test/preview.test.mjs) | Full synthetic staff lifecycle via real handler and actual UI postback payloads. Second staff, ambient chatter, expired/replayed token, provider error, empty/unknown. | 3 integration tests, no live writes |
+| P1 visual system and harness | [design system](design-system.md), [preview README](../scripts/preview/README.md), [renderer](../scripts/preview/render.py) | 30 synthetic scenes × 5 widths × 2 themes = 300 PNGs, 0 potential overflow flags in offline approximation. Reviewed images at 320, 360, 390, 430, 640. Actual renderer outputs regenerated after changes. | Approximation verified; **native LINE pending** |
+| P2 network efficiency | [read](../src/read-workflows.mjs), [Notion adapter](../src/notion-store.mjs) | Home one inventory+one booking list; exact duration quote one inventory list, date quote additionally booking list; selected payments targeted getBooking, custody/edit fresh checks. Reuse fetched snapshot on routing. No new cache/infrastructure; list requests may paginate. | Verified call counters, no measured production latency |
+| P2 permanent process | [AGENTS](../AGENTS.md), [product](product-spec.md), [acceptance](acceptance-tests.md), [CI](../.github/workflows/ci.yml) | Linux CI tests + secretless preview/card generation; external smokes opt-in | Repository deliverable |
+
+## Iteration and visual findings
+
+The owner references guided the original combined dashboard and grouped booking-confirmation structure. Deliberate presentational choice: warm white card surface with neutral/brown brand, green secure confirmation; readable against both light and dark surrounding chat. Calendar-plus and calendar-search assets follow the requested icon concepts. Not a theme-dependent or pixel-for-pixel copy. No unrelated design/brand assumption.
+
+First pass was not sufficient: task list still showed redundant detail buttons and a misleading payment count. Second iteration replaces these with compact tappable rows, clarifies that the six active payment-review records include rows already visible, separates only additional cases, and reduces representative daily view from 1482 to 959 CSS px (approximately 35% in the offline renderer). The availability list now prioritizes free cameras with direct status metric filters while blocked counts remain visible. The schedule's Renting date tile now reflects the return day. Final booking review explicitly sends the freshly verified availability flag. Independent audits found old workflow-cancel controls could act on a replacement draft and fresh quote command could inherit stale camera; both were corrected and covered. A resumed booking with a changed camera rate gets a new review token, not a confirmation of stale terms.
+
+Generate evidence with:
+```
+npm test
+npm run preview:snapshots
+npm run preview:render
+python scripts/preview/contact-sheet.py
+python scripts/preview/contact-sheet.py --out .preview/edge-overview.png --screens tasks,detail,unknown,long,empty,error
+node scripts/smoke-ux-cards.mjs --json
+```
+See `.preview/png/{screen}-{320|360|390|430|640}-{light|dark}.png`, `layout-report.json`, overview and edge contact sheets. Baseline preview was captured using the old production builders and synthetic fixtures before redesign, then compared with final screenshots. Generated previews are deliberately ignored by Git and can be regenerated from actual handler sources. Python offline rendering uses Pillow/RAQM and Noto Thai fonts. Optional Playwright Chromium browser render was attempted; browser binary unavailable on the cloud executor. The small HTML preview works and its HTTP actions were exercised; neither CSS nor Pillow equates to native LINE.
+
+## Test and release gates
+
+- Local Linux Node **24.24.0** (compatible with declared Node >=22): **280/280 tests passed**, no excluded tests. Baseline 245, obsolete ambient-classifier regression removed (policy intentionally changed; replaced by handler-level negative tests). Other test expectations updated for explicit activation and new layouts, not removed safeguards.
+- Visual harness 300 offline screenshots, no approximated overflow flags. Native layout / tap behavior **not verified**.
+- Synthetic payload generation uses actual handler messages plus builder edge cases. `smoke:ux-cards` validates against LINE's reply schema, not a send. `smoke:read` verifies authorized read-only data access. `smoke:ai` sends only fictional inputs to configured paid provider and checks zero model calls where local. These external validations are separate from CI; execute on approved environment before deployment and record exact results.
+- No live booking, payment, cancellation, real-customer test, production data rewrite, schema/policy change or credential change performed in this pass. Do not run `smoke:ux-live` without specific authorization.
+- Windows POSIX private-state tests remain intentionally unsupported; CI targets Linux Node22. Notion is not transactional; one bot process and fresh reads prevent bot-side collisions, but external manual writes can race. Paid-provider outages remain possible; explicit fallback/clarification not silent guesses. Large full-list reads can paginate, no production latency claim. Historical accounting gaps are not resolved automatically.
+
+## Final QA assessment
+
+Functional and data invariants are substantially strengthened by real-handler tests and explicit counter checks. Navigation now retains the intended context and rejects stale control tokens. The reference-based layout, reduced height/noise and typography were inspected repeatedly; actual native rendering/interaction and LINE schema remain separate acceptance gates. Stronger efficiency for precise requests and explicit ambiguity handling, with model quality dependent on configured provider. Maintainability improved through reusable builders, permanent product/design/acceptance rules and preview. No numerical overall rating is claimed before actual LINE client inspection. Follow the [manual test checklist](acceptance-tests.md#visual-and-manual-acceptance) before declaring production acceptance; any discovered defects should be addressed as 0.9.x.

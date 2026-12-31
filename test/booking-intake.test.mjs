@@ -129,3 +129,16 @@ test('model failure is explicit and partial prior data is not copied or invalida
  assert(result.providerUnavailable);assert.equal(result.usedModel,false);assert.deepEqual(result.fields,{});
  assert(result.issues.length);assert(result.warnings.some(w=>w.includes('AI ไม่พร้อม')));
 });
+
+test('exact paired dates and common selected-field correction avoid provider; incomplete alternatives do not guess',async()=>{
+ let calls=0;
+ const existingFields={camera:'Instax Mini 12',startDate:'2027-01-08',endDate:'2027-01-09',quotedAmount:'200'};
+ const model=async()=>{calls++;throw Error('unnecessary provider');};
+ const pair=await parseBookingIntake('8–9 ม.ค. 2570',{inventory,now,existingFields:{camera:'Instax Mini 12'},requestedFields:['startDate','endDate'],model});
+ assert.deepEqual(pair.fields,{startDate:'2027-01-08',endDate:'2027-01-09'});assert(pair.handledLocally);
+ for(const [input,expected] of [['เลื่อนวันคืนเป็น 10 ม.ค.',{endDate:'2027-01-10'}],['เปลี่ยนเป็น Instax Mini 9',{camera:'Instax Mini 9'}],['ราคาตกลง 500 บาท',{quotedAmount:'500'}],['ลูกค้า: Fictional Person',{customer:'Fictional Person'}]]){
+  const r=await parseBookingIntake(input,{inventory,now,existingFields,model});
+  assert.deepEqual(r.fields,expected,input);assert(r.handledLocally,input);assert.deepEqual(r.issues,[],input);
+ }
+ assert.equal(calls,0);
+});

@@ -278,6 +278,14 @@ export function createStaffState({
       const session = state.sessions.find(s => s.scope === scope);
       return session ? clone(session.data) : null;
     },
+    // Activation validation may look at the current prompt without sweeping or
+    // mutating persistent session state, including when a quote has expired.
+    peekSession(scope) {
+      scopeCheck(scope);
+      if(poisoned)return null;
+      const t=timestamp(),session=state.sessions.find(s=>s.scope===scope&&s.expiresAt>t);
+      return session?clone(session.data):null;
+    },
     clearSession(scope) {
       scopeCheck(scope); access();
       if (state.sessions.some(s => s.scope === scope)) {

@@ -201,9 +201,8 @@ export async function planAmendment(input,{inventory,booking,now=new Date(),plan
   return {fields,issues:[]};
 }
 
-// Paid model amendment path reuses the booking extractor and its improved
-// calendar evidence. Preserve legacy explicit grammar as an independent fallback,
-// never require it as a preflight gate to the model.
+// Authoritative complete local grammar first; natural extraction handles
+// supported but more complex wording only when the grammar cannot resolve it.
 import {parseBookingIntake,datesIn} from './booking-intake.mjs';
 export async function planNaturalAmendment(input,{inventory,booking,now=new Date(),model}={}){
  if(typeof input!=='string'||!input.trim()||input.length>2000||!booking||!Array.isArray(inventory))return issue();
@@ -216,10 +215,18 @@ export async function planNaturalAmendment(input,{inventory,booking,now=new Date
  const changed=fields=>Object.fromEntries(Object.entries(fields).filter(([key,value])=>value!=null&&String(value)!==String(current[key]??'')));
  const local=await planAmendment(input,{inventory,booking,now});
  const localFields=local.issues?.length?{}:changed(local.fields);
+ if(!local.issues.length){
+  if(!Object.keys(localFields).length)return issue('ยังไม่พบข้อมูลที่ต้องแก้ไข กรุณาระบุการเปลี่ยนแปลง');
+  return {fields:localFields,issues:[],handledLocally:true};
+ }
  // Explicit previous-value clauses must match the selected booking. Do not
  // treat a contradictory "from" clause as a mere decorative phrase.
  const previous=/(?:จาก(?:เดิม)?|\bfrom\b)\s*(.+?)\s*(?:เป็นวันที่|เป็น|ไปวันที่|ไปที่|\bto\b)/i.exec(input);
  if(previous&&local.issues.length){
+  // Complete vocabulary plus a rejected from/to inference means the request
+  // contradicted the selected booking or otherwise failed binding validation.
+  // Do not ask the model to reinterpret the rejected old reference.
+  try{if(tokenize(input,inventory,bangkokDate(now)))return issue('ข้อมูลเดิมที่ระบุไม่ตรงกับการจองหรือการเปลี่ยนแปลงยังไม่ชัด กรุณาตรวจสอบ');}catch{}
   const oldDates=datesIn(previous[1],bangkokDate(now),current);
   if(oldDates.length===1){
    const prefix=input.slice(0,previous.index);
@@ -229,14 +236,6 @@ export async function planNaturalAmendment(input,{inventory,booking,now=new Date
  }
  const parsed=await parseBookingIntake(input,{inventory,now,model,existingFields:current});
  let out=changed(parsed.fields);
- // Keep any clear local interpretation authoritative for explicit from/to
- // substitutions, including one-camera replacement in a multi-camera booking.
- if(Object.keys(localFields).length){
-  const matches=Object.entries(localFields).every(([key,value])=>out[key]===value);
-  const extras=Object.keys(out).filter(key=>!Object.hasOwn(localFields,key));
-  if((!parsed.usedModel&&!parsed.handledLocally)||parsed.issues.length||!matches||extras.length)
-   return {fields:localFields,issues:[],localFallback:true};
- }
  if(parsed.issues.length)return {fields:{},issues:parsed.issues};
  if(!Object.keys(out).length)return issue('ยังไม่พบข้อมูลที่ต้องแก้ไข กรุณาระบุการเปลี่ยนแปลง');
  if(out.camera&&(booking.cameraIds?.length??0)>1&&!/(?:กล้องทั้งหมด|ทั้งหมด|all cameras)/i.test(input)&&out.camera.split(' + ').length<(booking.cameraIds?.length??0))
@@ -245,5 +244,5 @@ export async function planNaturalAmendment(input,{inventory,booking,now=new Date
  if(out.startDate||out.endDate){
   try{dateRange(out.startDate??booking.startDate,out.endDate??booking.endDate);}catch{return issue('ช่วงวันที่หลังแก้ไขไม่ถูกต้อง กรุณาระบุวันรับและวันคืน');}
  }
- return {fields:out,issues:[],...(!parsed.usedModel&&!parsed.handledLocally?{localFallback:true}:{})};
+ return {fields:out,issues:[],...(parsed.handledLocally?{handledLocally:true}:!parsed.usedModel?{localFallback:true}:{})};
 }

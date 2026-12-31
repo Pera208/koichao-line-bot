@@ -1,0 +1,21 @@
+# Koichao Flex design system (third pass)
+
+This is a deliberately small rendering layer over LINE's supported Flex Message JSON. It is not HTML and is not a substitute for native LINE validation. The owner-provided home/confirmation/availability/inventory/schedule/detail/quote mockups determine hierarchy and action placement; production uses a warm neutral light card surface so system dark/light surrounding themes do not rely on automatic text recoloring.
+
+| Pattern | Rule / implementation |
+|---|---|
+| Navigation | One unified home. Brand icon, actual local date, three tappable live task metrics, next task, one full-width create CTA, six compact icon tiles, finance row and ask/help. Missing data is not zero. |
+| Buttons | One positive primary on a screen; create uses warm brand brown. A positive confirmation uses green. Destructive confirmation is red; destructive secondary actions are red links apart from positive actions. Secondary pairs are short. |
+| Row / detail | The complete inventory/booking row is tappable; show camera, practical timeline/customer/status, meaningful availability/payment state. Use icon/chevron as a visual cue, not another separate detail button. Long names and addresses wrap. No customer data in inventory or availability. |
+| Date / money | Thai short months + Buddhist year, Asia/Bangkok times, inclusive rental duration, thousands-separated ฿ amount; no unknown-as-zero. |
+| Filters and pagination | Only active non-default filters, one result count, stable paging via scoped contextual actions. Everyday list pages are intentionally compact. Filter panels may expose additional actions. An empty view explains how to recover. |
+| Summary | Green verified free/success, amber normal reservations or attention, red exceptional conflicts/overdue/destructive, blue informational, gray unknown or inactive. All meanings are text-labeled as well as colored. |
+| Availability | Two summary metrics, date/filter actions, free-first rows with visible blocked counts, amber normal conflicts. A row tap opens its conflict(s) or camera detail; booking and quote are the two primary contextual choices for a free camera. Next-free action is available on the conflict view rather than repeated in every conflict row. |
+| Booking confirmation | Status and camera name first, two pickup/return columns, actual customer/contact/handoff details, a prominent total with price source, concise expiry and one confirm action. Edit/cancel are secondary. Do not suggest a saved booking exists. |
+| Detail / finance | Actual state, handoff columns, selected staff-only fields, clearly bounded payment section. Unknown value retains text rather than an attention-grabbing fabricated amount. Agreed/paid/outstanding differ. Primary action follows eligibility; Notion and cancellation secondary. |
+| Draft / warning / success | Show known values and next input once. Show only actionable warnings and explain the outcome; no unsupported claim of success. |
+| Quick replies | Contextual page/filter/date/search/back actions, normally four plus home. Persistent action duplicates removed by payload. Explicit filter/selector or text-entry prompts may need more choices, never more than LINE's maximum of 13. No ambient unprefixed input. |
+
+Token palette: white card surface; background accent #F7F5F0; pale brand tile #EEE5D5; border #E4E0D9; dark text #262520; secondary #66635E; brand #856C4C; primary green #225E48; green #16794D, amber #A35C08, red #B32635, blue #245B9E. Padding generally 12px outside, 4–8px inside; headings xl, body sm, secondary xs, salient financial/metric values xxl. Icons are original Lucide-inspired transparent PNG assets from the local generator and immutable GitHub commit references (no runtime dependency on image generation or SVG rendering).
+
+Rendering: `src/operation-cards.mjs` is the production source; see the local preview instructions in the project README. Preview is only an approximation of native LINE, even if Thai glyph shaping and payloads are correct. Native client validation must check actual tap behavior, Thai wrapping and contrast on both light/dark chat themes, especially narrow phones and desktop. Verify safe action payload limits and LINE reply validation separately. Synthetic fixtures only.

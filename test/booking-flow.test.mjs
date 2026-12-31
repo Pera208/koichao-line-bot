@@ -13,7 +13,7 @@ const incomplete=full.replace('\nวิธีคืน: EMS','');
 const camera={id:'cam1',name:'DemoCam',status:'Available',condition:'Perfect',pricePerDay:100};
 function setup({model,initialBookings=[]}={}){
  let timestamp=Date.parse('2027-01-05T05:00:00Z'),refNo=0,tokenNo=0;
- const inventory=[camera,{...camera,id:'cam2',name:'OtherCam',pricePerDay:175}],bookings=[...initialBookings],writes=[];
+ const inventory=[{...camera},{...camera,id:'cam2',name:'OtherCam',pricePerDay:175}],bookings=[...initialBookings],writes=[];
  const store={
   async listInventory(){return structuredClone(inventory);},
   async listBookings(){return structuredClone(bookings);},
@@ -30,13 +30,13 @@ function setup({model,initialBookings=[]}={}){
   if(pending.status!=='executing')return pending;
   const result=await executor.execute(pending.operation);state.finish(scope(src),t,{ok:true,code:result.booking.ref});return result;
  }
- return {flow,state,store,writes,books:bookings,token,inspect,confirm,advance};
+ return {flow,state,store,inventory,writes,books:bookings,token,inspect,confirm,advance};
 }
 const str=x=>JSON.stringify(x);
 const visible=x=>x?.type==='text'?x.text:JSON.stringify(x?.contents??{});
 test('initial prompt is concise, structured form is optional and does not drop selected fields',()=>{
  const h=setup();const m=h.flow.start(staff,{seed:{camera:'DemoCam',durationDays:3}});
- assert.match(visible(m),/วางข้อความการจอง/);assert(!visible(m).includes('ลูกค้า:'));
+ assert.match(visible(m),/วางข้อความการจอง/);assert(!visible(m).includes('ลูกค้า: \nกล้อง:'));
  assert.match(str(m),/แบบฟอร์มจอง/);
  const form=h.flow.start(staff,{structured:true});assert(form.text.includes('ลูกค้า:'));
  const session=h.state.getSession(scope(staff));assert.equal(session.fields.camera,'DemoCam');assert.equal(session.durationDays,3);
@@ -116,9 +116,10 @@ test('repeating the identical pasted message does not call extraction or replace
  const h=setup({model:async()=>{
   calls++;return {customer:'Fictional Test',cameras:['DemoCam'],startDate:'2027-01-08',endDate:'2027-01-09',pickupMethod:'In person pickup',returnMethod:'EMS'};
  }});
- // Canonical form invokes the configured model on the initial paste.
- await h.flow.submit(staff,full);const first=h.token(staff);assert(first);assert.equal(calls,1);
- assert.equal(await h.flow.handleIncoming(staff,full),null);assert.equal(h.token(staff),first);assert.equal(calls,1);
+ // Free-form paste invokes the configured model, repeated identical input does not.
+ const prose='Fictional Test ขอเช่า DemoCam 8-9 ม.ค. 2570 รับเองคืน EMS';
+ await h.flow.submit(staff,prose);const first=h.token(staff);assert(first);assert.equal(calls,1);
+ assert.equal(await h.flow.handleIncoming(staff,prose),null);assert.equal(h.token(staff),first);assert.equal(calls,1);
 });
 test('a natural correction marks the exact old token processing until extraction resolves',async()=>{
  let resolveModel,signal;
@@ -128,11 +129,11 @@ test('a natural correction marks the exact old token processing until extraction
   signal();return new Promise(resolve=>{resolveModel=resolve;});
  }});
  await h.flow.submit(staff,full);const original=h.token(staff);
- const work=h.flow.handleIncoming(staff,'เปลี่ยนวันคืนเป็น 10 มกราคม 2570');
+ const work=h.flow.handleIncoming(staff,'เปลี่ยนวันคืนเป็น 10 มกราคม 2570 และราคาที่ตกลง 350 บาท');
  await entered;
  const processing=h.state.getSession(scope(staff));assert.equal(processing.token,original);assert.equal(processing.processing,true);
  const busy=await h.flow.handleIncoming(staff,'ราคาตกลง 400 บาท');assert.match(busy.text,/กำลังอ่านข้อความ/);
- resolveModel({endDate:'2027-01-10'});
+ resolveModel({endDate:'2027-01-10',quotedAmount:350});
  await work;
  assert.equal(h.state.getSession(scope(staff)).processing,undefined);assert.notEqual(h.token(staff),original);assert.equal(h.inspect(staff).draft.endDate,'2027-01-10');assert.equal(h.writes.length,0);
 });
@@ -153,13 +154,13 @@ test('bare answer to single missing method still works when AI is unavailable',a
  const h=setup();h.flow.start(staff);await h.flow.handleIncoming(staff,incomplete);
  const card=await h.flow.handleIncoming(staff,'EMS');assert.equal(card.type,'flex');assert.equal(h.inspect(staff).draft.returnMethod,'EMS');
 });
-test('unrelated chat from same staff with an active valid draft does not cancel it or reply',async()=>{
+test('explicit but unrecognized correction preserves active valid draft and offers recovery',async()=>{
  const h=setup({model:async(input)=>{
   if(input===full)return {customer:'Fictional Test',cameras:['DemoCam'],startDate:'2027-01-08',endDate:'2027-01-09',pickupMethod:'In person pickup',returnMethod:'EMS'};
   return {};
  }});
  await h.flow.submit(staff,full);const first=h.token(staff);
- assert.equal(await h.flow.handleIncoming(staff,'โอเค ขอบคุณนะ'),null);assert.equal(h.token(staff),first);assert(h.inspect(staff));
+ assert.match(visible(await h.flow.handleIncoming(staff,'โอเค ขอบคุณนะ')),/ร่างเดิมยังอยู่/);assert.equal(h.token(staff),first);assert(h.inspect(staff));
  assert.equal(h.state.getSession(scope(staff)).processing,false);
 });
 test('quote context displays previous estimate but never mistakes it for an explicit negotiated price',async()=>{
@@ -204,11 +205,11 @@ test('missing logistics has contextual button without invoking extraction, stale
  const h=setup({model:async()=>{calls++;return {customer:'Fictional Test',cameras:['DemoCam'],startDate:'2027-01-08',endDate:'2027-01-09',pickupMethod:'In person pickup'};}});
  const partial=await h.flow.submit(staff,incomplete);
  assert.match(visible(partial),/สร้างการจอง — ฉบับร่าง/);assert.match(visible(partial),/Fictional Test/);assert.match(visible(partial),/฿200/);
- const input=chooseButton(partial,'EMS');assert.equal(calls,1);
+ const input=chooseButton(partial,'EMS');assert.equal(calls,0);
  assert.match((await h.flow.choose(other,input)).text,/หมดอายุ/);assert.equal(h.writes.length,0);
  const card=await h.flow.choose(staff,input);assert.equal(card.type,'flex');
- assert.equal(calls,1);assert.equal(h.inspect(staff).draft.returnMethod,'EMS');
- assert.match((await h.flow.choose(staff,input)).text,/หมดอายุ/);assert.equal(calls,1);
+ assert.equal(calls,0);assert.equal(h.inspect(staff).draft.returnMethod,'EMS');
+ assert.match((await h.flow.choose(staff,input)).text,/หมดอายุ/);assert.equal(calls,0);
  assert.equal(h.writes.length,0);
 });
 test('seeded handoff shows contextual pickup then return choices, preserving quote and customer',async()=>{
@@ -259,14 +260,52 @@ test('structured correction with day-only date anchors to original selected mont
  assert.equal(h.inspect(staff).draft.endDate,'2027-02-10');
 });
 
-test('group clarification is a Flex draft card and explains explicit input routing, without requiring prefix in DM',async()=>{
+test('both group and DM clarification explain explicit input routing',async()=>{
  const h=setup();const groupDraft=await h.flow.submit(staff,incomplete);
  assert.equal(groupDraft.type,'flex');assert(!Object.hasOwn(groupDraft,'text'));
- assert.match(visible(groupDraft),/Reply\/@mention/);assert.match(visible(groupDraft),/#ส่งข้อความ สมชาย/);
- assert.match(visible(groupDraft),/ข้อมูลเสริมที่ยังไม่มี/);
+ assert.match(visible(groupDraft),/#ส่งข้อความ วิธีคืน: EMS/);
+ assert.doesNotMatch(visible(groupDraft),/Reply\/@mention/);
+ assert(groupDraft.quickReply.items.length<=5);
  const dm={type:'user',userId:'A'};
  const direct=await h.flow.submit(dm,incomplete);assert.equal(direct.type,'flex');
- assert.doesNotMatch(visible(direct),/#ส่งข้อความ/);
+ assert.match(visible(direct),/#ส่งข้อความ วิธีคืน: EMS/);
  const initial=h.flow.start({type:'group',groupId:'new-group',userId:'A'});
  assert.equal(initial.type,'text');assert.match(initial.text,/#ส่งข้อความ/);
+});
+
+test('explicit structured intake and correction need no model; optional appointment time is deterministic',async()=>{
+ const h=setup({model:async()=>{throw Error('should not call provider');}});
+ const card=await h.flow.submit(staff,full+'\nราคา: 500\nเวลานัดรับ: 14:30\nเวลานัดคืน: 15:00');
+ assert.equal(card.type,'flex');assert.equal(h.inspect(staff).draft.quotedAmount,500);
+ assert.equal(h.inspect(staff).draft.pickupScheduledAt,'2027-01-08T14:30:00+07:00');
+ const result=await h.flow.handleIncoming(staff,'วันคืน: 10 ม.ค.');
+ assert.equal(result.type,'flex');assert.equal(h.inspect(staff).draft.quotedAmount,500);assert.equal(h.inspect(staff).draft.endDate,'2027-01-10');assert.equal(h.inspect(staff).draft.returnScheduledAt,undefined);
+ await h.confirm(staff);assert.equal(h.writes.length,1);
+});
+
+test('read origin survives partial, resume, confirmation replacement and reopened token',async()=>{
+ const h=setup(),origin={verb:'available',filter:{cameraIds:['cam1'],startDate:'2027-01-08',endDate:'2027-01-09'}};
+ h.flow.start(staff,{seed:{camera:'DemoCam',startDate:'2027-01-08',endDate:'2027-01-09',estimatedAmount:200,returnTo:origin}});
+ assert.deepEqual(h.state.getSession(scope(staff)).returnOrigin,origin);
+ await h.flow.handleIncoming(staff,'ลูกค้า: Fictional Test\nวิธีรับ: นัดรับ');
+ await h.flow.resume(staff);
+ assert.deepEqual(h.state.getSession(scope(staff)).returnOrigin,origin);
+ await h.flow.handleIncoming(staff,'วิธีคืน: EMS');
+ assert.deepEqual(h.inspect(staff).returnOrigin,origin);
+ await h.flow.handleIncoming(staff,'วันคืน: 10/1/2570');
+ assert.deepEqual(h.inspect(staff).returnOrigin,origin);
+ const token=h.token(staff);h.state.clearSession(scope(staff));
+ await h.flow.edit(staff,token,'ราคา: 300');
+ assert.deepEqual(h.inspect(staff).returnOrigin,origin);
+ assert.deepEqual(h.state.getSession(scope(staff)).returnOrigin,origin);
+ assert.equal(h.writes.length,0);
+});
+
+test('reopened review verifies availability and replaces stale rate token with fresh estimate',async()=>{
+ const h=setup();const initial=await h.flow.submit(staff,full);assert.match(visible(initial),/ว่างตลอดช่วงเช่า/);
+ const old=h.token(staff);h.inventory[0].pricePerDay=150;
+ const revised=await h.flow.resume(staff);assert.match(visible(revised),/ราคากล้องเปลี่ยนแล้ว/);assert.match(visible(revised),/ว่างตลอดช่วงเช่า/);
+ assert.notEqual(h.token(staff),old);assert.equal(h.state.begin(scope(staff),old).status,'cancelled');
+ assert.equal(h.inspect(staff).draft.quotedAmount,300);assert.equal(h.writes.length,0);
+ await h.confirm(staff);assert.equal(h.writes.length,1);
 });

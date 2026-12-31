@@ -8,7 +8,7 @@ import {dateRange,addDays,resolveCamera,bookingRef,resolveBooking,checkAvailabil
 import {
   textMessage,withQuick,quickAction,dateAction,postbackAction,uriAction,
   stockCard,availabilityCard,calendarCard,quoteCard,revenueCard,operationResultCard,
-  bookingDetailCard,bookingSelectorCard,dailyCard,cameraDetailCard,financeMenuCard,formatDate,formatDateRange
+  bookingDetailCard,bookingSelectorCard,dailyCard,mainMenuCard,cameraDetailCard,financeMenuCard,formatDate,formatDateRange
 } from './operation-cards.mjs';
 import {planNaturalBusinessQuery,planNaturalQuote} from './business-query.mjs';
 
@@ -17,10 +17,10 @@ export const READ_ACTIONS=new Set([
  'calendar','allbookings','today','quote','quote-context','revenue','revenue-context','bookingdetails','businessquery',
  'select-pickup','select-return','select-payment','select-edit','select-cancel',
  'pick-available-start','pick-available-end','pick-calendar-start','pick-calendar-end',
- 'calendar-filter','calendar-search','stock-filter','stock-search','quote-available','finance','read-jump',
+ 'calendar-filter','calendar-search','selector-filter','selector-search','available-filter','conflicts','stock-filter','stock-search','quote-available','finance','read-jump',
 ]);
 export const READ_SESSION_PURPOSES=new Set(['availability-query','quote-query','business-query','picker-available','picker-calendar','booking-selector','revenue-query','calendar-search','stock-search']);
-const STOCK_PAGE=8,AVAIL_PAGE=6,BOOKING_PAGE=6;
+const STOCK_PAGE=5,AVAIL_PAGE=4,BOOKING_PAGE=5;
 const msg=(value,actions=[])=>withQuick(textMessage(value),actions);
 // Never truncate or silently broaden a scoped query to fit a button.
 const action=(label,verb,input='')=>postbackAction(label,verb,input);
@@ -94,8 +94,8 @@ function rangeParts(p,today,defaultDays=1){
  try{return dateRange(start,end);}catch{fail('วันคืนต้องไม่ก่อนวันเริ่มเช่า');}
 }
 const quoteCommand=(cameras,start,end,days)=>cameras.map(c=>c.name).join(' + ')+(start?' | '+start+' | '+end:days?' | '+days:'');
-function seedInput(cameras,{start,end,days,total}={}){
- return JSON.stringify({camera:cameras.map(c=>c.name).join(' + '),...(start?{startDate:start,endDate:end}:{}),...(days?{durationDays:days}:{}),...(monetary(total)?{estimatedAmount:total}:{})});
+function seedInput(cameras,{start,end,days,total,returnTo}={}){
+ return JSON.stringify({camera:cameras.map(c=>c.name).join(' + '),...(start?{startDate:start,endDate:end}:{}),...(days?{durationDays:days}:{}),...(monetary(total)?{estimatedAmount:total}:{}),...(returnTo?{returnTo}:{})});
 }
 function matchesBooking(b,q,inventory){
  if(!dataText(q))return true;
@@ -123,6 +123,17 @@ function sortPriority(rows,today,kind='pickup'){
  const time=b=>(kind==='pickup'?b.pickupScheduledAt:b.returnScheduledAt)??'';
  return rows.slice().sort((a,b)=>rank(a)-rank(b)||day(a).localeCompare(day(b))||time(a).localeCompare(time(b)));
 }
+// Today's task groups are mutually exclusive: late contractual custody
+// takes precedence over a rescheduled handover appointment for today.
+function taskGroups(bookings,day,actualToday=day){
+ const pending=bookings.filter(b=>b.status==='Pending'),renting=bookings.filter(b=>b.status==='Renting');
+ const overdue=sortPriority(renting.filter(b=>dateOK(b.endDate)&&b.endDate<actualToday),actualToday,'return');
+ const latePickup=sortPriority(pending.filter(b=>dateOK(b.startDate)&&b.startDate<actualToday),actualToday,'pickup');
+ const lateIds=new Set([...overdue,...latePickup].map(b=>b.id));
+ const pickups=sortPriority(pending.filter(b=>!lateIds.has(b.id)&&handoverDate(b,'pickup')===day),day,'pickup');
+ const returns=sortPriority(renting.filter(b=>!lateIds.has(b.id)&&handoverDate(b,'return')===day),day,'return');
+ return {pickups,returns,overdue,latePickup,lateIds};
+}
 function parseCalendarParts(input){
  const {p,page}=splitPage(input);
  const args={},plain=[];
@@ -135,7 +146,7 @@ function parseCalendarParts(input){
 }
 const STATE_PREFIX='f1:';
 const PAYMENT_LABELS={all:'ทุกสถานะชำระ',attention:'ยอดชำระที่ต้องตรวจสอบ',outstanding:'ยอดค้างที่ทราบ',unknown:'ยังไม่ทราบยอดชำระ',unpaid:'ยังไม่ชำระ',partial:'ชำระบางส่วน',paid:'ชำระครบแล้ว',exceptional:'ข้อมูลผิดปกติ'};
-const BOOKING_STATUS_LABELS={all:'การจองทั้งหมด',active:'รายการที่ยังดำเนินการ',pending:'รอรับกล้อง',renting:'กำลังเช่า',completed:'เสร็จสิ้น',cancelled:'ยกเลิก',overdue:'เกินกำหนด'};
+const BOOKING_STATUS_LABELS={all:'การจองทั้งหมด',active:'รายการที่ยังดำเนินการ',pending:'รอรับกล้อง',renting:'กำลังเช่า',completed:'เสร็จสิ้น',cancelled:'ยกเลิก',overdue:'เกินกำหนดคืน',latepickup:'เลยวันรับ'};
 const STOCK_STATUS_LABELS={all:'ทุกสถานะคลัง',Available:'พร้อมในคลัง','In Use':'กำลังใช้งาน',Maintenance:'ซ่อมบำรุง'};
 const rangeLabels={all:'ทุกช่วงเวลา',today:'วันนี้',tomorrow:'พรุ่งนี้',week:'7 วันข้างหน้า',month:'30 วันข้างหน้า',custom:'ช่วงที่เลือก'};
 const boundedString=(v,max=120)=>typeof v==='string'&&v.length<=max?v.trim():undefined;
@@ -163,6 +174,7 @@ function validateFilter(raw,kind){
    if(start!==null||end!==null){try{dateRange(start,end);}catch{fail('ช่วงวันที่ในตัวกรองไม่ถูกต้อง');}f.start=start;f.end=end;f.rangeMode=Object.hasOwn(rangeLabels,raw.rangeMode)&&raw.rangeMode!=='all'?raw.rangeMode:'custom';}
    else{f.start=null;f.end=null;f.rangeMode='all';}
  }
+ if(raw.taskScope!==undefined){if(!['due-pickup','due-return'].includes(raw.taskScope))fail('ขอบเขตงานไม่ถูกต้อง');f.taskScope=raw.taskScope;}
  if(raw.panel!==undefined){const panel=boundedString(raw.panel,30);if(panel===undefined)fail('เมนูตัวกรองไม่ถูกต้อง');f.panel=panel;}
  return f;
 }
@@ -186,6 +198,7 @@ function paymentMatches(b,filter){
 function statusMatches(b,status,day){
  if(status==='all')return true;if(status==='active')return active(b);
  if(status==='overdue')return b.status==='Renting'&&dateOK(b.endDate)&&b.endDate<day;
+ if(status==='latepickup')return b.status==='Pending'&&dateOK(b.startDate)&&b.startDate<day;
  return b.status?.toLowerCase()===status;
 }
 function stableCameraSet(ids,inventory){
@@ -253,26 +266,52 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    if(direct)return direct;
    return action(label,'read-jump',encode({kind:'jump',verb,payload},src));
  }
+ function navigationBack(origin,src){
+   if(!origin)return null;
+   try{
+     if(origin.verb==='today')return action('กลับงานวันนี้','today',origin.input);
+     if(origin.verb==='conflicts')return contextAction('กลับคิวที่ชน','conflicts',origin.payload,src);
+     if(['calendar','select-pickup','select-return','select-payment','select-edit','select-cancel','bookingdetails'].includes(origin.verb))return filterAction('กลับรายการเดิม',origin.verb,validateFilter(origin.filter,'calendar'),src);
+     if(origin.verb==='quote'||origin.verb==='quote-available'||origin.verb==='inventorydetail')return contextAction('กลับรายการเดิม',origin.verb,origin.input,src);
+     if(origin.verb==='available')return filterAction('กลับผลเช็กวันว่าง','available',validateFilter(origin.filter,'available'),src);
+   }catch{return null;}
+   return null;
+ }
+ async function restoreOrigin(origin,event,notice){
+   const back=navigationBack(origin,event.source);
+   if(!back)return null;
+   const params=new URLSearchParams(back.data);
+   const verb=params.get('action');
+   if(!READ_ACTIONS.has(verb))return null;
+   const response=await handleRead({action:verb,input:params.get('input')??''},event);
+   if(!response)return null;
+   if(response.type==='flex'&&response.contents?.type==='bubble'&&Array.isArray(response.contents.body?.contents)){
+     response.contents.body.contents.unshift({type:'text',text:notice,size:'xs',color:'#16794D',wrap:true,margin:'sm'});
+   }else if(response.type==='text')response.text=notice+'\n'+response.text;
+   return response;
+ }
  const cameraActions=(c,src,filter)=>[contextAction('รายละเอียด','inventorydetail',{cameraId:c.id,...(filter?{filter}: {})},src)];
- const detailActions=(b,day=today())=>{
+ const detailActions=(b,day=today(),origin,src)=>{
    const id=ref(b);if(!id)return [];
    const result=[];
-   if(b.status==='Pending'&&validRange(b)&&b.startDate<=day&&b.endDate>=day)result.push(action('ส่งมอบกล้อง','pickup',id));
-   if(b.status==='Renting')result.push(action('รับคืนกล้อง','return',id));
-   if(active(b))result.push(action(b.status==='Renting'?'แก้ไข/ต่อเช่า':'แก้ไขการจอง','edit',id));
-   if(usable(b))result.push(action(derivePaymentState(b).status==='Paid'?'แก้ไขยอดชำระ':'บันทึกชำระ','payment',id));
-   if(b.status==='Pending')result.push(action('ยกเลิกการจอง','cancelbooking',id));
+   const mutation=(label,verb)=>origin?contextAction(label,verb,{ref:id,returnTo:origin},src):action(label,verb,id);
+   if(b.status==='Pending'&&validRange(b)&&b.startDate<=day&&b.endDate>=day)result.push(mutation('ส่งมอบกล้อง','pickup'));
+   if(b.status==='Renting')result.push(mutation('รับคืนกล้อง','return'));
+   if(active(b))result.push(mutation(b.status==='Renting'?'แก้ไข/ต่อเช่า':'แก้ไขการจอง','edit'));
+   if(usable(b))result.push(mutation(derivePaymentState(b).status==='Paid'?'แก้ไขยอดชำระ':'บันทึกชำระ','payment'));
+   if(b.status==='Pending')result.push(mutation('ยกเลิกการจอง','cancelbooking'));
    return result;
  };
  const listActions=(b,verb,origin,src)=>{
    const id=ref(b);if(!id)return [];
    const result=[origin?contextAction('รายละเอียด','bookingdetails',{ref:id,returnTo:origin},src):action('รายละเอียด','bookingdetails',id)];
+   const mutation=(label,verb)=>origin?contextAction(label,verb,{ref:id,returnTo:origin},src):action(label,verb,id);
    const target=verb?.replace(/^select-/,'');
-   if(target==='pickup'&&b.status==='Pending'&&validRange(b)&&b.startDate<=today()&&b.endDate>=today())result.push(action('ส่งมอบกล้อง','pickup',id));
-   if(target==='return'&&b.status==='Renting')result.push(action('รับคืนกล้อง','return',id));
-   if(target==='payment'&&usable(b))result.push(action('บันทึกชำระ','payment',id));
-   if(target==='edit'&&active(b))result.push(action('แก้ไข','edit',id));
-   if(target==='cancel'&&b.status==='Pending')result.push(action('ยกเลิกการจอง','cancelbooking',id));
+   if(target==='pickup'&&b.status==='Pending'&&validRange(b)&&b.startDate<=today()&&b.endDate>=today())result.push(mutation('ส่งมอบกล้อง','pickup'));
+   if(target==='return'&&b.status==='Renting')result.push(mutation('รับคืนกล้อง','return'));
+   if(target==='payment'&&usable(b))result.push(mutation('บันทึกชำระ','payment'));
+   if(target==='edit'&&active(b))result.push(mutation('แก้ไข','edit'));
+   if(target==='cancel'&&b.status==='Pending')result.push(mutation('ยกเลิกการจอง','cancelbooking'));
    return result;
  };
  function calendarState(input,verb,typed,inventory,src){
@@ -297,27 +336,20 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    return validateFilter({...range,page},'calendar');
  }
  function scheduleNav(f,src,total){
-   const day=today(),edit=(patch)=>({...f,...patch,page:1});
-   // Quick replies remain within LINE's limit. The filter panel exposes
-   // the full status/payment/sort/camera options, while common actions
-   // stay one tap away.
-   return [
-    ...filterPages('calendar',f,total,BOOKING_PAGE,src),
-    ...(f.cameraIds.length?[filterAction('ล้างกล้อง','calendar',edit({cameraIds:[]}),src)]:[]),
-    filterAction('30 วัน','calendar',filterDate(f,day,'month'),src),
-    filterAction('7 วัน','calendar',filterDate(f,day,'week'),src),
-    filterAction('วันนี้','calendar',filterDate(f,day,'today'),src),
-    filterAction('กำลังเช่า','calendar',edit({status:'renting'}),src),
-    filterAction('ทุกสถานะ','calendar',edit({status:'all'}),src),
-    pickerFor('เลือกช่วงวัน','pick-calendar-start',f,src),
-    filterAction('ตัวกรอง','calendar-filter',{...f,panel:'menu'},src),
-    filterAction('ค้นหา','calendar-search',f,src),
-   ];
+   const edit=patch=>({...f,...patch,page:1});
+   return [...filterPages('calendar',f,total,BOOKING_PAGE,src),
+     filterAction('เปลี่ยนช่วงวัน','calendar-filter',{...f,panel:'dates'},src),
+     filterAction('ตัวกรอง','calendar-filter',{...f,panel:'menu'},src),
+     ...(f.cameraIds.length?[filterAction('ทุกกล้อง','calendar',edit({cameraIds:[]}),src)]:[]),
+     filterAction('ค้นหา','calendar-search',f,src)];
  }
- function calendarSummary(f,inventory,total){
-   return [displayCameraSet(f,inventory),(f.basis==='handover'?'อิงวันรับ/คืน · ':'')+rangeSummary(f),BOOKING_STATUS_LABELS[f.status],PAYMENT_LABELS[f.payment],
+ function calendarSummary(f,inventory,total,advanced=false){
+   return [...(f.cameraIds.length||advanced?[displayCameraSet(f,inventory)]:[]),
+     ...(advanced?[(f.basis==='handover'?'อิงวันรับ/คืน · ':'')+rangeSummary(f)]:f.basis==='handover'?['อิงวันรับ/คืน']:[]),
+     ...(f.status!=='all'||advanced?[BOOKING_STATUS_LABELS[f.status]]:[]),
+     ...(f.payment!=='all'||advanced?[PAYMENT_LABELS[f.payment]]:[]),
      ...(f.query?['ค้นหา: '+f.query]:[]),...(f.customer?['ลูกค้า: '+f.customer]:[]),
-     f.sort==='desc'?'ล่าสุดก่อน':'เรียงวันเริ่มเช่า',total+' รายการ'];
+     ...(f.sort==='desc'?['ล่าสุดก่อน']:[])];
  }
  function buildSchedule({inventory,bookings,input,verb='calendar',typed={},src}){
    const day=today(),f=calendarState(input,verb,typed,inventory,src);
@@ -334,7 +366,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    // clamp page rather than appearing empty or dropping criteria.
    f.page=Math.max(1,Math.min(f.page,Math.ceil(rows.length/BOOKING_PAGE)||1));
    delete f.panel;
-   const title='ตารางเช่า'+(f.cameraIds.length===1?' — '+stableCameraSet(f.cameraIds,inventory)[0].name:'');
+   const title='ตารางเช่า';
    return calendarCard({startDate:f.start,endDate:f.end,bookings:rows,inventory,bookingRef:ref,
      offset:(f.page-1)*BOOKING_PAGE,limit:BOOKING_PAGE,invalidCount,all:!f.start,title,includeCustomerFields:true,
      filterSummary:calendarSummary(f,inventory,rows.length),emptyText:'ไม่พบการจองตามตัวกรองนี้',
@@ -358,17 +390,18 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
       // unless staff taps the clear-all action. Camera IDs distinguish units.
       return stockCard({inventory,offset,limit:STOCK_PAGE,filterSummary:[displayCameraSet(f,inventory),'เลือกกล้องสำหรับตารางเช่า'],
         actionFor:c=>[filterAction(f.cameraIds.includes(c.id)?'เอากล้องนี้ออก':'เลือกกล้องนี้','calendar',edit({cameraIds:f.cameraIds.includes(c.id)?f.cameraIds.filter(id=>id!==c.id):[...f.cameraIds,c.id]}),src)],
-        quick:[filterAction('ล้างกล้อง','calendar',edit({cameraIds:[]}),src),...filterPages('calendar-filter',{...f,panel:'camera'},inventory.length,STOCK_PAGE,src),hub(),back]});
+        quick:[filterAction('ทุกกล้อง','calendar',edit({cameraIds:[]}),src),...filterPages('calendar-filter',{...f,panel:'camera'},inventory.length,STOCK_PAGE,src),hub(),back]});
    }else choices=[filterAction('เลือกกล้อง','calendar-filter',{...f,page:1,panel:'camera'},src),
      filterAction('ช่วงเวลา','calendar-filter',{...f,panel:'dates'},src),filterAction('สถานะจอง','calendar-filter',{...f,panel:'status'},src),
      filterAction('ยอดชำระ','calendar-filter',{...f,panel:'payment'},src),filterAction('การเรียง','calendar-filter',{...f,panel:'sort'},src),filterAction('ค้นหา','calendar-search',edit({}),src),
      ...(f.query?[filterAction('ล้างคำค้น','calendar',edit({query:undefined}),src)]:[]),...(f.customer?[filterAction('ล้างลูกค้า','calendar',edit({customer:undefined}),src)]:[]),
      filterAction('ล้างทั้งหมด','calendar',filterDate({kind:'calendar',cameraIds:[],status:'all',payment:'all',sort:'asc',page:1},today(),'all'),src)];
-   const summary=calendarSummary(f,inventory,bookings.filter(b=>statusMatches(b,f.status,today())&&paymentMatches(b,f.payment)&&(!f.cameraIds.length||b.cameraIds?.some(id=>f.cameraIds.includes(id)))&&(!f.start||validRange(b)&&b.startDate<=f.end&&b.endDate>=f.start)&&(!f.query||matchesBooking(b,f.query,inventory))&&(!f.customer||fold(b.customer??b.customerName).includes(fold(f.customer)))).length);
+   const summary=calendarSummary(f,inventory,bookings.filter(b=>statusMatches(b,f.status,today())&&paymentMatches(b,f.payment)&&(!f.cameraIds.length||b.cameraIds?.some(id=>f.cameraIds.includes(id)))&&(!f.start||validRange(b)&&b.startDate<=f.end&&b.endDate>=f.start)&&(!f.query||matchesBooking(b,f.query,inventory))&&(!f.customer||fold(b.customer??b.customerName).includes(fold(f.customer)))).length,true);
    return operationResultCard({title:'ตัวกรองตารางเช่า',rows:summary.map((value,i)=>({label:i===0?'กล้อง':i===1?'ช่วงเวลา':'ตัวกรอง',value})),quick:[...choices,...(panel!=='menu'?[hub()]:[]),back]});
  }
  async function selector(verb,input,event,context={}){
    const src=event.source,[inventory,bookings]=context.snapshot??await reads(),day=today();
+   clear(src);
    let f=decode(input,src,'calendar');
    if(!f){
      const {p,page}=splitPage(input);
@@ -392,6 +425,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        (!f.cameraIds.length||b.cameraIds?.some(id=>f.cameraIds.includes(id)));
    });
    if(f.panel==='late-pickup')rows=rows.filter(b=>dateOK(b.startDate)&&b.startDate<day);
+   else if(f.taskScope==='due-pickup'||f.taskScope==='due-return'){const group=taskGroups(bookings,f.start??day,day);const ids=new Set((f.taskScope==='due-pickup'?group.pickups:group.returns).map(b=>b.id));rows=rows.filter(b=>ids.has(b.id));}
    else if(f.start){
      if(['select-pickup','select-return'].includes(verb))rows=rows.filter(b=>{const d=handoverDate(b,verb==='select-return'?'return':'pickup');return dateOK(d)&&d>=f.start&&d<=f.end;});
      else if(verb==='select-payment')rows=rows.filter(b=>dateOK(b.startDate)&&b.startDate>=f.start&&b.startDate<=f.end);
@@ -403,77 +437,93 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    if(f.sort==='desc')rows.reverse();
    f.page=Math.max(1,Math.min(f.page,Math.ceil(rows.length/BOOKING_PAGE)||1));
    const titles={'select-pickup':'เลือกส่งมอบกล้อง','select-return':'เลือกรับคืนกล้อง','select-payment':'เลือกการจองสำหรับบันทึกชำระ','select-edit':'เลือกการจองที่ต้องการแก้ไข','select-cancel':'เลือกการจองที่ต้องการยกเลิก',bookingdetails:'ค้นหาการจอง'};
-   wait(src,'booking-selector',{verb,filter:f});
+   
    const quick=[...filterPages(verb,f,rows.length,BOOKING_PAGE,src),
-     ...(f.cameraIds.length?[filterAction('ล้างกล้อง',verb,{...f,cameraIds:[],page:1},src)]:[]),
-     ...(f.query||f.customer?[filterAction('ล้างคำค้น',verb,{...f,query:undefined,customer:undefined,page:1},src)]:[]),
-     ...(f.start?[filterAction('ทุกช่วงเวลา',verb,filterDate(f,day,'all'),src)]:[]),
-     ...(verb==='select-payment'?[filterAction('ยอดค้าง',verb,{...f,payment:'outstanding',page:1},src),filterAction('ยอดไม่ทราบ',verb,{...f,payment:'unknown',page:1},src),filterAction('ทุกสถานะชำระ',verb,{...f,payment:'all',page:1},src)]:[]),
-     action('ตารางเช่า','calendar'),action('งานวันนี้','today'),simple('ยกเลิก','#ยกเลิก')];
-   return bookingSelectorCard({title:titles[verb]??'เลือกการจอง',subtitle:'ส่งชื่อลูกค้าหรือชื่อกล้องเพื่อค้นหา',bookings:rows,inventory,kind:verb==='select-pickup'?'pickup':verb==='select-return'?'return':verb==='select-payment'?'payment':'schedule',
-     filterSummary:calendarSummary(f,inventory,rows.length),emptyText:'ไม่พบการจองตามตัวกรองนี้',
+     filterAction('ค้นหา','selector-search',{...f,panel:verb},src),
+     filterAction('ตัวกรอง','selector-filter',{...f,panel:verb},src)];
+   return bookingSelectorCard({title:titles[verb]??'เลือกการจอง',subtitle:'ค้นหาจากชื่อลูกค้าหรือชื่อกล้อง',bookings:rows,inventory,kind:verb==='select-pickup'?'pickup':verb==='select-return'?'return':verb==='select-payment'?'payment':'schedule',
+     filterSummary:[...(f.start?[rangeSummary(f)]:[]),...calendarSummary(f,inventory,rows.length)],emptyText:'ไม่พบการจองตามตัวกรองนี้',
      bookingRef:ref,offset:(f.page-1)*BOOKING_PAGE,limit:BOOKING_PAGE,includeCustomerFields:true,actionFor:b=>listActions(b,verb,{verb,filter:f},src),quick});
  }
  async function bookingDetails(input,event,typed={}){
-   let query=dataText(input),origin;
+   let query=dataText(input),origin=typed.returnTo;
    if(query.startsWith('{')){try{const x=JSON.parse(query);if(typeof x.ref==='string'){query=x.ref;origin=x.returnTo;}}catch{}}
    if(!query)return selector('bookingdetails','',event,typed);
    const [inventory,bookings]=typed.snapshot??await reads();
    const direct=resolveBooking(query,bookings).match;
-   if(!direct)return selector('bookingdetails',query,event,{snapshot:[inventory,bookings]});
+   if(!direct){if(origin||typed.notice)return msg('ไม่พบการจองเดิมจากข้อมูลปัจจุบัน',[navigationBack(origin,event.source),action('ค้นหาการจอง','bookingdetails')]);return selector('bookingdetails',query,event,{snapshot:[inventory,bookings]});}
    clear(event.source);
    const url=pageUrl(direct);
-   return bookingDetailCard({booking:direct,inventory,bookingRef:ref,actions:detailActions(direct),notionUrl:url??undefined,includeCustomerFields:true,
-     quick:[...(origin&&['calendar','select-pickup','select-return','select-payment','select-edit','select-cancel','bookingdetails'].includes(origin.verb)?[filterAction('กลับรายการเดิม',origin.verb,validateFilter(origin.filter,'calendar'),event.source)]:[]),action('ตารางเช่า','calendar'),action('วันนี้','today')]});
+   return bookingDetailCard({booking:direct,inventory,bookingRef:ref,actions:detailActions(direct,today(),origin,event.source),notice:typed.notice,notionUrl:url??undefined,includeCustomerFields:true,
+     quick:[navigationBack(origin,event.source),...(origin?.verb==='conflicts'?[filterAction('กลับผลเช็กวันว่าง','available',validateFilter(origin.payload.filter,'available'),event.source)]:[]),action('ตารางเช่า','calendar'),action('วันนี้','today')]});
  }
  async function dashboard(input,typed={},src){
+   let parsed;try{parsed=JSON.parse(input);}catch{}
+   if(parsed?.day&&(!parsed.task||['pickup','return','overdue','pickup-today','return-today'].includes(parsed.task))){typed={...typed,task:parsed.task?.replace('-today',''),todayOnly:parsed.task?.endsWith('-today')===true};input=parsed.day;}
    const day=dataText(input)?parseDay(input,today()):today(),actualToday=today();
    const [inventory,bookings]=typed.snapshot??await reads();
-   const pending=bookings.filter(b=>b.status==='Pending'),renting=bookings.filter(b=>b.status==='Renting');
-   const pickups=sortPriority(pending.filter(b=>handoverDate(b,'pickup')===day),day,'pickup');
-   const returns=sortPriority(renting.filter(b=>handoverDate(b,'return')===day),day,'return');
-   const overdue=sortPriority(renting.filter(b=>dateOK(b.endDate)&&b.endDate<actualToday),actualToday,'return');
-   const latePickup=sortPriority(pending.filter(b=>dateOK(b.startDate)&&b.startDate<actualToday),actualToday,'pickup');
-   const attention=bookings.filter(b=>usable(b)&&paymentMatches(b,'attention'));
-   const future=bookings.filter(b=>active(b)&&dateOK(handoverDate(b,b.status==='Pending'?'pickup':'return'))&&handoverDate(b,b.status==='Pending'?'pickup':'return')>day)
+   const {pickups,returns,overdue,latePickup,lateIds}=taskGroups(bookings,day,actualToday);
+   const attention=bookings.filter(b=>active(b)&&paymentMatches(b,'attention'));
+   const future=bookings.filter(b=>active(b)&&!lateIds.has(b.id)&&dateOK(handoverDate(b,b.status==='Pending'?'pickup':'return'))&&handoverDate(b,b.status==='Pending'?'pickup':'return')>day)
     .sort((a,b)=>handoverDate(a,a.status==='Pending'?'pickup':'return').localeCompare(handoverDate(b,b.status==='Pending'?'pickup':'return')));
    const already=new Set(),dedupe=rows=>rows.filter(b=>{if(already.has(b.id))return false;already.add(b.id);return true;});
    const sectionFilter=(status='all',extra={})=>({kind:'calendar',cameraIds:[],page:1,sort:'asc',status,payment:'all',rangeMode:'all',start:null,end:null,...extra});
-   const pickupFilter=sectionFilter('pending',{start:day,end:day,rangeMode:'custom'}),returnFilter=sectionFilter('renting',{start:day,end:day,rangeMode:'custom'});
-   const payFilter=sectionFilter('all',{payment:'attention'});
-   const section=(title,kind,rows,verb,f)=>({title,kind,bookings:dedupe(rows),actionFor:b=>listActions(b,verb==='calendar'?b.status==='Pending'?'select-pickup':b.status==='Renting'?'select-return':null:verb),viewAllAction:filterAction('ดูทั้งหมด',verb,f,src)});
+   const pickupFilter=sectionFilter('pending',{start:day,end:day,rangeMode:'custom',taskScope:'due-pickup'}),returnFilter=sectionFilter('renting',{start:day,end:day,rangeMode:'custom',taskScope:'due-return'});
+   const payFilter=sectionFilter('active',{payment:'attention'});
+   const section=(title,kind,rows,verb,f)=>({title,kind,bookings:dedupe(rows),actionFor:b=>listActions(b,verb==='calendar'?b.status==='Pending'?'select-pickup':b.status==='Renting'?'select-return':null:verb,{verb:'today',input:JSON.stringify({day,task:typed.todayOnly?typed.task+'-today':typed.task})},src),viewAllAction:filterAction('ดูทั้งหมด',verb,f,src)});
    const sections=[];
-   if(!typed.task||typed.task==='return')sections.push(section('เกินกำหนดคืน','overdue',overdue,'calendar',sectionFilter('overdue')));
-   if(!typed.task||typed.task==='pickup'){
-     sections.push(section('เลยวันรับ (ยังไม่ส่งมอบ)','pickup-overdue',latePickup,'select-pickup',sectionFilter('pending',{panel:'late-pickup'})));
-     sections.push(section('ส่งมอบกล้อง','pickup',pickups,'select-pickup',pickupFilter));
+   if(!typed.todayOnly&&(!typed.task||typed.task==='return'||typed.task==='overdue'))sections.push(section('เกินกำหนดคืน','return-overdue',overdue,'calendar',sectionFilter('overdue')));
+   if(!typed.task||typed.task==='pickup'||typed.task==='overdue'){
+     if(!typed.todayOnly)sections.push(section('เลยวันรับ (ยังไม่ส่งมอบ)','pickup-overdue',latePickup,'select-pickup',sectionFilter('latepickup')));
+     if(typed.task!=='overdue')sections.push(section('ส่งมอบกล้อง','pickup',pickups,'select-pickup',pickupFilter));
    }
    if(!typed.task||typed.task==='return')sections.push(section('รับคืนกล้อง','return',returns,'select-return',returnFilter));
    // Payment attention covers all relevant bookings, not today's receipts.
    // A booking already represented in a task section carries its payment
    // badge there, so don't repeat the full row.
    if(!typed.task){
-     const nextIds=new Set(future.slice(0,4).map(b=>b.id));
+     const nextIds=new Set(future.slice(0,1).map(b=>b.id));
      sections.push(section('ยอดชำระที่ต้องตรวจสอบ · ทุกช่วงเวลา','payment',attention.filter(b=>!nextIds.has(b.id)),'select-payment',payFilter));
      sections.push(section('คิวถัดไป','next',future,'calendar',sectionFilter('active',{basis:'handover',start:addDays(day,1),end:addDays(day,90),rangeMode:'custom'})));
    }
-   const logistics=[...new Map([...pickups,...returns].map(b=>[b.id,b])).values()].filter(b=>b.status==='Pending'?(!b.pickupScheduledAt||!b.pickupMethod):(!b.returnScheduledAt||!b.returnMethod)).length;
-   return dailyCard({date:day,today:day,sections,inventory,bookingRef:ref,summary:{pickups:pickups.length,returns:returns.length,overdue:overdue.length,latePickup:latePickup.length,paymentAttention:attention.length,logistics},actionFor:(b,section)=>section?.actionFor?.(b)??listActions(b,null),
-     quick:[filterAction('ส่งมอบวันนี้','select-pickup',pickupFilter,src),filterAction('รับคืนวันนี้','select-return',returnFilter,src),filterAction('ยอดชำระที่ต้องตรวจ','select-payment',payFilter,src),action('ตารางเช่า','calendar'),action('พรุ่งนี้','today','พรุ่งนี้')]});
+   const logistics=[...new Map((typed.task==='pickup'?pickups:typed.task==='return'?returns:typed.task==='overdue'?[...latePickup,...overdue]:[...pickups,...returns]).map(b=>[b.id,b])).values()].filter(b=>b.status==='Pending'?(!b.pickupScheduledAt||!b.pickupMethod):(!b.returnScheduledAt||!b.returnMethod)).length;
+   return dailyCard({date:day,today:day,task:typed.task,sections,inventory,bookingRef:ref,summary:{pickups:['return','overdue'].includes(typed.task)?0:pickups.length,returns:['pickup','overdue'].includes(typed.task)?0:returns.length,overdue:typed.todayOnly?0:(typed.task==='pickup'?0:overdue.length)+(typed.task==='return'?0:latePickup.length),latePickup:typed.todayOnly||typed.task==='return'?0:latePickup.length,overdueReturn:typed.todayOnly||typed.task==='pickup'?0:overdue.length,paymentAttention:typed.task?0:attention.length,logistics},actionFor:(b,section)=>section?.actionFor?.(b)??listActions(b,null),
+     quick:[filterAction('ส่งมอบวันนี้','select-pickup',pickupFilter,src),filterAction('รับคืนวันนี้','select-return',returnFilter,src),filterAction('ยอดชำระที่ต้องตรวจ','select-payment',payFilter,src),action('ตารางเช่า','calendar'),action('พรุ่งนี้','today',addDays(day,1))]});
+ }
+ async function home(event,{resumeDraft=false,resumeWorkflow=false}={}){
+   const src=event.source,day=today();
+   clear(src);
+   try{
+     const [inventory,bookings]=await reads();
+     const {pickups,returns,overdue:overdueReturn,latePickup}=taskGroups(bookings,day);
+     const priority=b=>latePickup.includes(b)||overdueReturn.includes(b)?0:handoverDate(b,b.status==='Pending'?'pickup':'return')===day?1:2;
+     const candidates=bookings.filter(b=>active(b)&&dateOK(handoverDate(b,b.status==='Pending'?'pickup':'return'))).sort((a,b)=>priority(a)-priority(b)||handoverDate(a,a.status==='Pending'?'pickup':'return').localeCompare(handoverDate(b,b.status==='Pending'?'pickup':'return'))||String(a.status==='Pending'?a.pickupScheduledAt:a.returnScheduledAt).localeCompare(String(b.status==='Pending'?b.pickupScheduledAt:b.returnScheduledAt)));
+     const b=candidates[0],kind=b?.status==='Pending'?'pickup':'return';
+     return mainMenuCard({resumeDraft,resumeWorkflow,today:day,metrics:{pickups:pickups.length,returns:returns.length,overdue:latePickup.length+overdueReturn.length,latePickup:latePickup.length,overdueReturn:overdueReturn.length},inventoryCount:inventory.length,
+       nextTask:b?{booking:b,kind,date:handoverDate(b,kind),cameraNames:cameraNames(b,inventory),action:action('รายละเอียด','bookingdetails',ref(b))}:null,
+       metricActions:{pickup:action('ส่งมอบวันนี้','today',JSON.stringify({day,task:'pickup-today'})),return:action('รับคืนวันนี้','today',JSON.stringify({day,task:'return-today'})),overdue:action('เกินกำหนด','today',JSON.stringify({day,task:'overdue'}))}});
+   }catch{return mainMenuCard({resumeDraft,resumeWorkflow,metrics:null,inventoryCount:null,nextTask:null,dataUnavailable:true});}
  }
  function availabilityNav(f,src,total=0){
-   const day=today(),edit=patch=>({...f,...patch,page:1}),week=weekend(day);
-   return [
-     ...filterPages('available',f,total,AVAIL_PAGE,src),
-     ...(f.cameraIds.length?[filterAction('กล้องทั้งหมด','available',edit({cameraIds:[]}),src)]:[]),
-     filterAction('วันนี้','available',filterDate(f,day,'today'),src),filterAction('พรุ่งนี้','available',filterDate(f,day,'tomorrow'),src),
-     filterAction('สุดสัปดาห์นี้','available',edit({start:week.start,end:week.end,rangeMode:'custom'}),src),
+   return [...filterPages('available',f,total,AVAIL_PAGE,src),
+     filterAction('ตัวกรอง','available-filter',f,src),
      pickerFor('เลือกช่วงวัน','pick-available-start',f,src),
-     filterAction('ว่างเท่านั้น','available',edit({status:'available'}),src),
-     filterAction('ไม่ว่าง','available',edit({status:'unavailable'}),src),
-     filterAction('ทั้งสองสถานะ','available',edit({status:'all'}),src),
-     filterAction('ถามวันว่าง','available-context',f,src),simple('ยกเลิก','#ยกเลิก')
-   ];
+     filterAction('ถามวันว่าง','available-context',f,src)];
+ }
+ function availabilityFilter(input,src){
+   const f=decode(input,src,'available');if(!f)fail('กรุณาเปิดผลเช็กวันว่างก่อน');
+   const day=today(),edit=patch=>({...f,...patch,page:1}),week=weekend(day);
+   return msg('ตัวกรองวันว่าง',[
+     filterAction('วันนี้','available',filterDate(f,day,'today'),src),
+     filterAction('พรุ่งนี้','available',filterDate(f,day,'tomorrow'),src),
+     filterAction('สุดสัปดาห์นี้','available',edit({start:week.start,end:week.end,rangeMode:'custom'}),src),
+     ...(f.cameraIds.length?[filterAction('ทุกกล้อง','available',edit({cameraIds:[]}),src)]:[]),
+     filterAction('กล้องที่ว่าง','available',edit({status:'available'}),src),
+     filterAction('กล้องไม่ว่าง','available',edit({status:'unavailable'}),src),
+     filterAction('ทุกสถานะ','available',edit({status:'all'}),src),
+     pickerFor('เลือกช่วงวัน','pick-available-start',f,src),
+     filterAction('เปลี่ยนกล้อง','available-context',f,src),
+     filterAction('กลับผลเช็กวันว่าง','available',f,src)]);
  }
  function defaultAvailability(ids=[],day=today()){
    return {kind:'available',cameraIds:ids,start:day,end:day,rangeMode:'today',status:'all',sort:'asc',page:1};
@@ -489,7 +539,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        if(!selectedNames.length&&p[2])selectedNames=p[2].split('+').map(x=>x.trim()).filter(Boolean);
      }catch(error){
        if(typed.fromModel||dataText(input).includes('|'))throw error;
-       const natural=await planNaturalBusinessQuery(input,{inventory,bookings,now:now(),model:intakeModel,defaultIntent:'available',context:typed.context,preferLocal:typed.preferLocal});
+       const natural=await planNaturalBusinessQuery(input,{inventory,bookings,now:now(),model:intakeModel,defaultIntent:'available',context:typed.context});
        if(natural.issues?.length||!['available','available-ranges'].includes(natural.action))return msg('ยังอ่านวันหรือชื่อกล้องไม่ได้ กรุณาระบุช่วงวันที่ที่ต้องการ หรือเลือกวัน',[pickerFor('เลือกวัน','pick-available-start',defaultAvailability([],day),src),action('ลองใหม่','available-context')]);
        return handleRead({...natural,fromModel:true,snapshot:[inventory,bookings]},event);
      }
@@ -503,23 +553,40 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    }
    if(!f.start){f={...f,start:day,end:day,rangeMode:'today'};}
    const range=dateRange(f.start,f.end),cameras=f.cameraIds.length?stableCameraSet(f.cameraIds,inventory):inventory;
-   const allResults=cameras.map(camera=>({camera,...checkAvailability({camera,startDate:range.start,endDate:range.end,bookings,referenceDate:day})})).sort((a,b)=>Number(a.available)-Number(b.available)||String(a.camera.name).localeCompare(String(b.camera.name)));
+   const allResults=cameras.map(camera=>({camera,...checkAvailability({camera,startDate:range.start,endDate:range.end,bookings,referenceDate:day})})).sort((a,b)=>Number(b.available)-Number(a.available)||String(a.camera.name).localeCompare(String(b.camera.name)));
    const results=allResults.filter(r=>f.status==='all'||(f.status==='available')===r.available);
    f.page=Math.max(1,Math.min(f.page,Math.ceil(results.length/AVAIL_PAGE)||1));
-   wait(src,'availability-query',{filter:f,cameraNames:f.cameraIds.length?cameras.map(c=>c.name):[],startDate:range.start,endDate:range.end,passive:true});
-   const summary=[displayCameraSet(f,inventory),rangeSummary(f),'ว่าง '+allResults.filter(r=>r.available).length+' ตัว · ไม่ว่าง '+allResults.filter(r=>!r.available).length+' ตัว',f.status==='available'?'แสดงเฉพาะที่ว่าง':f.status==='unavailable'?'แสดงเฉพาะที่ไม่ว่าง':'แสดงทุกสถานะ'];
-   return availabilityCard({startDate:range.start,endDate:range.end,results,offset:(f.page-1)*AVAIL_PAGE,limit:AVAIL_PAGE,filterSummary:summary,emptyText:'ไม่พบกล้องตามตัวกรองนี้',
+   clear(src);
+   const summary=[...(f.cameraIds.length?[displayCameraSet(f,inventory)]:[]),...(f.status==='available'?['เฉพาะกล้องที่ว่าง']:f.status==='unavailable'?['เฉพาะกล้องไม่ว่าง']:[])];
+   return availabilityCard({startDate:range.start,endDate:range.end,results,totals:{available:allResults.filter(r=>r.available).length,unavailable:allResults.filter(r=>!r.available).length},offset:(f.page-1)*AVAIL_PAGE,limit:AVAIL_PAGE,filterSummary:summary,emptyText:'ไม่พบกล้องตามตัวกรองนี้',
+     metricActions:{available:filterAction('กล้องที่ว่าง','available',{...f,status:f.status==='available'?'all':'available',page:1},src),unavailable:filterAction('กล้องไม่ว่าง','available',{...f,status:f.status==='unavailable'?'all':'unavailable',page:1},src)},
      actionFor:entry=>entry.available?[
-       contextAction('จองกล้อง','book-context',seedInput([entry.camera],{start:range.start,end:range.end,days:range.days}),src),
-       contextAction('คำนวณราคา','quote-available',{cameraIds:[entry.camera.id],startDate:range.start,endDate:range.end},src),
+       contextAction('จอง','book-context',seedInput([entry.camera],{start:range.start,end:range.end,days:range.days,returnTo:{verb:'available',filter:f}}),src),
+       contextAction('ราคา','quote-available',{cameraIds:[entry.camera.id],startDate:range.start,endDate:range.end,returnTo:{verb:'available',filter:f}},src),
        contextAction('รายละเอียด','inventorydetail',{cameraId:entry.camera.id,availability:f},src)
      ]:[
-       ...entry.conflicts.filter(b=>ref(b)).slice(0,1).map(b=>action('ดูรายการติดจอง','bookingdetails',ref(b))),
-       action('ดูวันว่างถัดไป','available-ranges',entry.camera.id+' | '+range.start+' | '+addDays(range.start,Math.min(range.days+29,89))),
+       ...(entry.conflicts.length?[contextAction('ดูคิว','conflicts',{cameraId:entry.camera.id,filter:f},src)]:[]),
+       ...(!entry.conflicts.length?[contextAction('วันว่างถัดไป','available-ranges',{cameraId:entry.camera.id,filter:f},src)]:[]),
        contextAction('รายละเอียด','inventorydetail',{cameraId:entry.camera.id,availability:f},src)
      ],quick:availabilityNav(f,src,results.length)});
  }
+ async function conflicts(input,event){
+   const src=event.source;let payload;
+   try{payload=JSON.parse(input);}catch{fail('บริบทหมดอายุ กรุณาเช็กวันว่างใหม่');}
+   const f=validateFilter(payload?.filter,'available'),[inventory,bookings]=await reads();
+   const camera=stableCameraSet([payload.cameraId],inventory)[0];
+   if(f.cameraIds.length&&!f.cameraIds.includes(camera.id))fail('กล้องไม่ตรงกับการค้นหาเดิม');
+   const result=checkAvailability({camera,startDate:f.start,endDate:f.end,bookings,referenceDate:today()});
+   const rows=result.conflicts??[],page=Math.max(1,Math.min(Number(payload.page)||1,Math.ceil(rows.length/BOOKING_PAGE)||1));
+   const origin={verb:'conflicts',payload:{cameraId:camera.id,filter:f,page}};
+   return bookingSelectorCard({title:'คิวชน · '+camera.name,subtitle:formatDateRange(f.start,f.end,{duration:true}),bookings:rows,inventory,bookingRef:ref,offset:(page-1)*BOOKING_PAGE,limit:BOOKING_PAGE,
+     filterSummary:[],emptyText:'ขณะนี้ไม่พบคิวที่ชนช่วงที่เลือก กรุณาเช็กวันว่างอีกครั้ง',
+     actionFor:b=>listActions(b,null,origin,src),
+     quick:[contextAction('วันว่างถัดไป','available-ranges',{cameraId:camera.id,filter:f},src),...(page>1?[contextAction('หน้าก่อน','conflicts',{...origin.payload,page:page-1},src)]:[]),...(page*BOOKING_PAGE<rows.length?[contextAction('หน้าถัดไป','conflicts',{...origin.payload,page:page+1},src)]:[]),filterAction('กลับผลเช็กวันว่าง','available',f,src)]});
+ }
  async function availableRanges(input,event,typed={}){
+   const src=event.source;let origin;
+   if(dataText(input).startsWith('{')){try{origin=JSON.parse(input);const f=validateFilter(origin.filter,'available');input=origin.cameraId+' | '+f.start+' | '+addDays(f.start,Math.min(dateRange(f.start,f.end).days+29,89))+(origin.page?' | หน้า='+origin.page:'');}catch{fail('บริบทช่วงวันว่างไม่ถูกต้อง');}}
    const {p,page}=splitPage(input),day=today(),[inventory,bookings]=typed.snapshot??await reads();
    if(!p[0])return msg('เลือกกล้องที่ต้องการดูช่วงวันว่าง',[action('สต็อกกล้อง','stock')]);
    const cameras=findCameras(p[0],inventory);
@@ -535,12 +602,12 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      else slots.push({start:d,end:d});
    }
    const f={kind:'available',cameraIds:[camera.id],start:range.start,end:range.end,rangeMode:'custom',status:'all',sort:'asc',page:1};
-   wait(event.source,'availability-query',{filter:f,cameraNames:[camera.name],startDate:range.start,endDate:range.end,passive:true});
+   clear(event.source);
    const limit=6,window=slots.slice((page-1)*limit,page*limit);
    return operationResultCard({title:'ช่วงที่ว่าง · '+camera.name,rows:[{label:'ตรวจช่วง',value:formatDateRange(range.start,range.end)},...window.map(x=>({label:'ว่าง',value:formatDateRange(x.start,x.end)}))],
      warning:slots.length?undefined:'ไม่พบช่วงว่างจากข้อมูลปัจจุบันในช่วงที่เลือก',
      actions:window.slice(0,3).map(x=>action('เช็ก '+formatDate(x.start),'available',x.start+' | '+x.end+' | '+camera.id)),
-     quick:[...pageActions('available-ranges',camera.id+' | '+range.start+' | '+range.end,page,slots.length,limit),
+     quick:[...(origin?[filterAction('กลับผลเช็กวันว่าง','available',validateFilter(origin.filter,'available'),src),...(page>1?[contextAction('หน้าก่อน','available-ranges',{...origin,page:page-1},src)]:[]),...(page*limit<slots.length?[contextAction('หน้าถัดไป','available-ranges',{...origin,page:page+1},src)]:[])]:pageActions('available-ranges',camera.id+' | '+range.start+' | '+range.end,page,slots.length,limit)),
        filterAction('เลือกช่วงอื่น','available-context',f,event.source),filterAction('ดูกล้องตัวอื่น','available',{...f,cameraIds:[],status:'available',page:1},event.source)]});
  }
  function stockState(input,typed,inventory,src){
@@ -552,8 +619,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    return validateFilter({kind:'stock',cameraIds:typed.cameraNames?.length?findCameras(typed.cameraNames,inventory).map(c=>c.id):[],
      status,condition,page,sort:'asc',query:!typed.cameraNames?.length&&status==='all'&&condition==='all'&&!['ทั้งหมด','all',''].includes(needle)?needle:undefined},'stock');
  }
- function inventoryContext(camera,bookings,day){
-   const availabilityToday=checkAvailability({camera,startDate:day,endDate:day,bookings,referenceDate:day});
+ function inventoryContext(camera,bookings,day,availabilityToday=checkAvailability({camera,startDate:day,endDate:day,bookings,referenceDate:day})){
    const rows=bookings.filter(b=>active(b)&&validRange(b)&&b.cameraIds?.includes(camera.id)&&b.endDate>=day).sort((a,b)=>a.startDate.localeCompare(b.startDate)||a.endDate.localeCompare(b.endDate));
    const nextBooking=rows[0];
    const future=rows.find(b=>b.startDate>day);
@@ -579,17 +645,13 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    let list=inventory.filter(c=>(!f.cameraIds.length||f.cameraIds.includes(c.id))&&(!f.query||fold([c.name,c.condition,c.status,c.owner].join(' ')).includes(fold(f.query)))&&(f.status==='all'||c.status===f.status)&&(f.condition==='all'||c.condition===f.condition));
    list.sort((a,b)=>(f.sort==='desc'?-1:1)*(String(a.name).localeCompare(String(b.name))||String(a.id).localeCompare(String(b.id))));
    f.page=Math.max(1,Math.min(f.page,Math.ceil(list.length/STOCK_PAGE)||1));
-   list=list.map((c,i)=>i>=(f.page-1)*STOCK_PAGE&&i<f.page*STOCK_PAGE?({...c,...inventoryContext(c,bookings,day)}):c);
-   const filterSummary=[displayCameraSet(f,inventory),STOCK_STATUS_LABELS[f.status],f.condition==='all'?'ทุกสภาพ':'มีตำหนิ',...(f.query?['ค้นหา: '+f.query]:[]),f.sort==='desc'?'ชื่อย้อนกลับ':'เรียงชื่อ',list.length+' ตัว'];
+   const availabilityTotals={available:0,unavailable:0};
+   list=list.map((c,i)=>{const availabilityToday=checkAvailability({camera:c,startDate:day,endDate:day,bookings,referenceDate:day});availabilityTotals[availabilityToday.available?'available':'unavailable']++;return i>=(f.page-1)*STOCK_PAGE&&i<f.page*STOCK_PAGE?({...c,...inventoryContext(c,bookings,day,availabilityToday)}):c;});
+   const filterSummary=[...(f.cameraIds.length?[displayCameraSet(f,inventory)]:[]),...(f.status==='all'?[]:[STOCK_STATUS_LABELS[f.status]]),...(f.condition==='all'?[]:['มีตำหนิ']),...(f.query?['ค้นหา: '+f.query]:[]),...(f.sort==='desc'?['ชื่อย้อนกลับ']:[])];
    const edit=patch=>({...f,...patch,page:1,panel:undefined});
-   return stockCard({inventory:list,offset:(f.page-1)*STOCK_PAGE,limit:STOCK_PAGE,filterSummary,emptyText:'ไม่พบกล้องตามตัวกรองนี้',
+   return stockCard({inventory:list,totals:availabilityTotals,offset:(f.page-1)*STOCK_PAGE,limit:STOCK_PAGE,filterSummary,emptyText:'ไม่พบกล้องตามตัวกรองนี้',
      actionFor:c=>cameraActions(c,src,f),quick:[
        ...filterPages('stock',f,list.length,STOCK_PAGE,src),
-       filterAction('ทุกสถานะ','stock',edit({status:'all'}),src),
-       filterAction('พร้อมในคลัง','stock',edit({status:'Available'}),src),
-       filterAction('กำลังใช้งาน','stock',edit({status:'In Use'}),src),
-       filterAction('ซ่อมบำรุง','stock',edit({status:'Maintenance'}),src),
-       filterAction(f.condition==='Flawed'?'ทุกสภาพ':'มีตำหนิ','stock',edit({condition:f.condition==='Flawed'?'all':'Flawed'}),src),
        filterAction('ค้นหา','stock-search',f,src),filterAction('ตัวกรอง','stock-filter',f,src),
        ...(f.query?[filterAction('ล้างคำค้น','stock',edit({query:undefined}),src)]:[])
      ]});
@@ -621,7 +683,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const selectedAvailability=avail?.start?checkAvailability({camera:cam,startDate:avail.start,endDate:avail.end,bookings,referenceDate:day}):null;
    let total;
    if(selectedDates.days){try{total=quote({cameras:[cam],startDate:selectedDates.start,endDate:selectedDates.end}).total;}catch{}}
-   const createButton=contextAction('สร้างการจอง','book-context',seedInput([cam],{...selectedDates,total}),src);
+   const createButton=contextAction('สร้างการจอง','book-context',seedInput([cam],{...selectedDates,total,returnTo:{verb:'inventorydetail',input:JSON.stringify(payload??{cameraId:cam.id})}}),src);
    return cameraDetailCard({camera:{...cam,...details},...details,notionUrl:url??undefined,
      actions:[filterAction(selectedAvailability&&!selectedAvailability.available?'เปลี่ยนวันที่':'เช็กวันว่าง','available-context',availState,src),filterAction('ดูคิวทั้งหมด','calendar',f,src),
        contextAction('คำนวณราคา',quoteRoute,quoteInput,src),...(!selectedAvailability||selectedAvailability.available?[createButton]:[])],
@@ -629,10 +691,10 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
  }
  async function quoteFlow(input,event,typed={}){
    const src=event.source;
-   let context=typed.context??(get(src)?.purpose==='quote-query'?get(src):{});
+   const context=typed.context??{};
    if(!dataText(input)){
      wait(src,'quote-query',context);
-     return msg(context.cameraNames?.length?'ต้องการเช่า '+context.cameraNames.join(' + ')+' กี่วัน หรือช่วงวันที่ไหน?':'ระบุชื่อกล้องและจำนวนวันหรือช่วงเช่าได้เลย เช่น Instax Mini 12 เช่า 5 วัน',[action('เลือกกล้อง','stock'),simple('ยกเลิก','#ยกเลิก')]);
+     return msg(context.cameraNames?.length?'พิมพ์ #ส่งข้อความ ตามด้วยจำนวนวันหรือช่วงเช่า '+context.cameraNames.join(' + '):'พิมพ์ #ส่งข้อความ ตามด้วยชื่อกล้องและจำนวนวันหรือช่วงเช่า เช่น Instax Mini 12 เช่า 5 วัน',[action('เลือกกล้อง','stock'),simple('ยกเลิกการค้นหา','#ยกเลิก')]);
    }
    const {p}=splitPage(input);
    const inventory=typed.inventory??typed.snapshot?.[0]??await store.listInventory();
@@ -641,7 +703,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      if(selected){
        const next={...context,cameraNames:[selected.name]};
        wait(src,'quote-query',next);
-       return msg('ต้องการเช่า '+selected.name+' กี่วัน หรือช่วงวันที่ไหน?',[simple('ยกเลิก','#ยกเลิก')]);
+       return msg('พิมพ์ #ส่งข้อความ ตามด้วยจำนวนวันหรือช่วงเช่า '+selected.name,[simple('ยกเลิกการค้นหา','#ยกเลิก')]);
      }
    }
    let cams,result,start,end;
@@ -654,13 +716,13 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      }else{start=parseDay(p[1],today());end=parseDay(p[2],today());result=quote({cameras:cams,startDate:start,endDate:end});}
    }catch(error){
      if(typed.fromModel||dataText(input).includes('|')){if(error instanceof ReadInputError)throw error;fail('กรุณาระบุชื่อกล้องและจำนวนวันเช่าที่ถูกต้อง');}
-     const natural=await planNaturalQuote(input,{inventory,now:now(),model:intakeModel,context,preferLocal:typed.preferLocal});
+     const natural=await planNaturalQuote(input,{inventory,now:now(),model:intakeModel,context});
      if(natural.issues?.length||natural.action!=='quote'){
        const explicit=inventory.filter(c=>fold(input).includes(fold(c.name))&&fold(c.name));
        wait(src,'quote-query',{...context,...(explicit.length&&explicit.length<=5?{cameraNames:explicit.map(c=>c.name)}:{})});
-       return msg('ยังคำนวณไม่ได้: '+(natural.issues?.join(' · ')||'กรุณาระบุชื่อกล้องและจำนวนวัน/ช่วงวันที่'),[action('เลือกกล้อง','stock'),simple('ยกเลิก','#ยกเลิก')]);
+       return msg('พิมพ์ #ส่งข้อความ ตามด้วยข้อมูลอีกครั้ง · ยังไม่ชัดเจน: '+(natural.issues?.join(' · ')||'กรุณาระบุชื่อกล้องและจำนวนวัน/ช่วงวันที่'),[action('เลือกกล้อง','stock'),simple('ยกเลิกการค้นหา','#ยกเลิก')]);
      }
-     return handleRead({...natural,fromModel:true,inventory},event);
+     return handleRead({...natural,fromModel:true,inventory,snapshot:typed.snapshot,returnTo:typed.returnTo},event);
    }
    clear(src);
    const ids=cams.map(c=>c.id);
@@ -672,20 +734,32 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      verifiedAvailable=checks.every(x=>x.available);conflict=!verifiedAvailable;
      availabilityNote=verifiedAvailable?'ตรวจล่าสุด: ว่างตามช่วงที่เลือก · ยังไม่ได้จอง':'ผลเช็กล่าสุดไม่ว่าง · เปลี่ยนวันหรือกล้อง';
    }
-   const bookButton=contextAction('สร้างการจอง','book-context',seedInput(cams,{start,end,days:result.days,total:result.total}),src);
+   const bookButton=contextAction('สร้างการจอง','book-context',seedInput(cams,{start,end,days:result.days,total:result.total,returnTo:typed.returnTo??{verb:'quote',input:cams.map(c=>c.id).join(' + ')+' | '+(start?start+' | '+end:result.days)}}),src);
    const checkButton=filterAction(conflict?'เปลี่ยนวันหรือกล้อง':'เช็กวันว่าง',start?'available':'available-context',filter,src);
    return quoteCard({...result,startDate:start,endDate:end,verifiedAvailable,availabilityNote,
      actions:verifiedAvailable?[bookButton,checkButton]:conflict?[checkButton]:[checkButton,bookButton],
-     quick:[contextAction('คำนวณใหม่','quote-context',ids.join(' + '),src),action('คลังกล้อง','stock')]});
+     quick:[navigationBack(typed.returnTo,src),contextAction('คำนวณใหม่','quote-context',ids.join(' + '),src),action('คลังกล้อง','stock')]});
  }
  async function business(input,event,typed={}){
    const src=event.source;
-   const shortcuts=[action('กล้องว่างพรุ่งนี้','businessquery','กล้องว่างพรุ่งนี้'),action('คิววันนี้','today'),action('ยอดรายได้เดือนนี้','revenue'),simple('ยกเลิก','#ยกเลิก')];
+   const shortcuts=[action('กล้องว่างพรุ่งนี้','businessquery','กล้องว่างพรุ่งนี้'),action('คิววันนี้','today'),action('ยอดรายได้เดือนนี้','revenue'),simple('ยกเลิกการค้นหา','#ยกเลิก')];
    if(!dataText(input)){
      wait(src,'business-query');
-     return msg('ถามข้อมูลร้านได้เลย เช่น พรุ่งนี้มีกล้องอะไรบ้าง หรือวันนี้ต้องส่งกล้องให้ใคร',shortcuts);
+     return msg('พิมพ์ #ส่งข้อความ ตามด้วยคำถาม เช่น พรุ่งนี้มีกล้องอะไรบ้าง หรือวันนี้ต้องส่งกล้องให้ใคร',shortcuts);
    }
-   const [inventory,bookings]=await reads(),result=await planNaturalBusinessQuery(input,{inventory,bookings,now:now(),model:intakeModel,preferLocal:typed.preferLocal});
+   // A deliberately named calculation is an inventory-only task unless dates
+   // require an availability check. The same local planner decides, not an
+   // ambient intent heuristic. If not fully resolved, use the normal path.
+   let inventory,bookings;
+   if(/^(?:ช่วย\s*)?(?:คำนวณราคา|คิดค่าเช่า|quote\b|calculate price\b)/iu.test(dataText(input))){
+     inventory=await store.listInventory();
+     const local=await planNaturalBusinessQuery(input,{inventory,bookings:[],now:now()});
+     if(local.action==='quote'&&!local.issues?.length){
+       clear(src);return handleRead({...local,fromModel:true,inventory},event);
+     }
+     bookings=await store.listBookings();
+   }else [inventory,bookings]=await reads();
+   const result=await planNaturalBusinessQuery(input,{inventory,bookings,now:now(),model:intakeModel});
    if(result.issues?.length){wait(src,'business-query');return msg('ยังไม่เข้าใจคำถาม: '+result.issues.join(' · '),shortcuts);}
    clear(src);
    if(result.report){
@@ -704,24 +778,26 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    if(!READ_ACTIONS.has(verb))return null;
    try{
      if(verb==='read-jump'){
-       const data=decodeRaw(input,src);if(data?.kind!=='jump'||!['inventorydetail','quote-available','quote-context','bookingdetails','book-context'].includes(data.verb))fail('บริบทนี้หมดอายุ กรุณาเปิดรายการใหม่');
+       const data=decodeRaw(input,src);if(data?.kind!=='jump'||!['inventorydetail','quote-available','quote-context','bookingdetails','book-context','conflicts','available-ranges','quote','pickup','return','edit','payment','cancelbooking'].includes(data.verb))fail('บริบทนี้หมดอายุ กรุณาเปิดรายการใหม่');
        const nextInput=typeof data.payload==='string'?data.payload:JSON.stringify(data.payload);
-       return data.verb==='book-context'?await handle({action:data.verb,input:nextInput},event):await handleRead({action:data.verb,input:nextInput},event);
+       return ['book-context','pickup','return','edit','payment','cancelbooking'].includes(data.verb)?await handle({action:data.verb,input:nextInput},event):await handleRead({action:data.verb,input:nextInput},event);
      }
-     if(verb==='stock')return await stockFlow(input,event,command);
+     if(verb==='stock'){clear(src);return await stockFlow(input,event,command);}
      if(verb==='stock-filter')return stockFilter(input,src);
-     if(verb==='stock-search'){const f=decode(input,src,'stock');if(!f)fail('กรุณาเปิดคลังกล้องก่อน');wait(src,'stock-search',{filter:f});return msg('ส่งชื่อกล้องเพื่อค้นหาในตัวกรองเดิม',[filterAction('กลับคลังกล้อง','stock',f,src),simple('ยกเลิก','#ยกเลิก')]);}
-     if(verb==='inventorydetail')return await inventoryDetail(input,event);
+     if(verb==='stock-search'){const f=decode(input,src,'stock');if(!f)fail('กรุณาเปิดคลังกล้องก่อน');wait(src,'stock-search',{filter:f});return msg('พิมพ์ #ส่งข้อความ ตามด้วยชื่อกล้องเพื่อค้นหาในตัวกรองเดิม',[filterAction('กลับคลังกล้อง','stock',f,src),simple('ยกเลิกการค้นหา','#ยกเลิก')]);}
+     if(verb==='inventorydetail'){clear(src);return await inventoryDetail(input,event);}
+     if(verb==='available-filter')return availabilityFilter(input,src);
      if(verb==='available')return await showAvailability(input,event,command);
      if(verb==='available-context'){
        const inv=await store.listInventory();let f=decode(input,src,'available');
        if(!f){const values=dataText(input)?dataText(input).split('+').map(x=>x.trim()).filter(Boolean):[];const ids=values.length?findCameras(values,inv).map(c=>c.id):[];f=defaultAvailability(ids);}
        const cameras=f.cameraIds.length?stableCameraSet(f.cameraIds,inv).map(c=>c.name):[];
        wait(src,'availability-query',{filter:f,cameraNames:cameras,...(f.start?{startDate:f.start,endDate:f.end}:{})});
-       return msg(cameras.length?'ต้องการเช็ก '+cameras.join(' + ')+' ช่วงวันไหน?':'ต้องการเช็กกล้องรุ่นไหน หรือช่วงวันไหน?',availabilityNav(f,src));
+       return msg(cameras.length?'พิมพ์ #ส่งข้อความ ตามด้วยช่วงวันที่ของ '+cameras.join(' + '):'พิมพ์ #ส่งข้อความ ตามด้วยชื่อกล้องหรือช่วงวันที่',availabilityNav(f,src));
      }
+     if(verb==='conflicts'){clear(src);return await conflicts(input,event);}
      if(verb==='available-ranges')return await availableRanges(input,event,command);
-     if(verb==='availabilityhelp'){const f=defaultAvailability();wait(src,'availability-query',{filter:f});return msg('ส่งช่วงวันที่หรือชื่อกล้องและช่วงวันที่ เช่น Instax Mini 12 ว่าง 8–10 ม.ค. ไหม',availabilityNav(f,src));}
+     if(verb==='availabilityhelp'){const f=defaultAvailability();wait(src,'availability-query',{filter:f});return msg('พิมพ์ #ส่งข้อความ ตามด้วยช่วงวันที่หรือชื่อกล้อง เช่น Instax Mini 12 ว่าง 8–10 ม.ค. ไหม',availabilityNav(f,src));}
      if(verb==='pick-available-start'||verb==='pick-calendar-start'){
        const purpose=verb==='pick-available-start'?'picker-available':'picker-calendar',start=parseDay(input,today()),previous=get(src);
        let cameraNames=purpose==='picker-available'?(previous?.cameraNames??[]):[],filter;
@@ -736,7 +812,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        wait(src,purpose,{start,cameraNames,...(filter?{filter,nonce}:{})});
        const picker=dateAction('เลือกวันสุดท้าย',purpose==='picker-available'?'pick-available-end':'pick-calendar-end',start);
        if(nonce)picker.action.data+='&context='+nonce;
-       return msg('เริ่ม '+formatDate(start)+' · เลือกวันสุดท้าย',[picker,simple('ยกเลิก','#ยกเลิก')]);
+       return msg('เริ่ม '+formatDate(start)+' · เลือกวันสุดท้าย',[picker,simple('ยกเลิกการค้นหา','#ยกเลิก')]);
      }
      if(verb==='pick-available-end'||verb==='pick-calendar-end'){
        const expected=verb==='pick-available-end'?'picker-available':'picker-calendar',s=get(src);
@@ -746,10 +822,22 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        return await handleRead({action:expected==='picker-available'?'available':'calendar',input:inputValue},event);
      }
      if(verb==='calendar-filter')return await calendarFilter(input,event);
+     if(verb==='selector-filter'){
+       const f=decode(input,src,'calendar'),target=f?.panel;
+       if(!f||!['bookingdetails','select-pickup','select-return','select-payment','select-edit','select-cancel'].includes(target))fail('กรุณาเปิดรายการก่อน');
+       delete f.panel;const edit=patch=>({...f,...patch,page:1});
+       return msg('ตัวกรองรายการ',[
+         ...(f.cameraIds.length?[filterAction('ทุกกล้อง',target,edit({cameraIds:[]}),src)]:[]),
+         ...(f.query||f.customer?[filterAction('ล้างคำค้น',target,edit({query:undefined,customer:undefined}),src)]:[]),
+         ...(f.start?[filterAction('ทุกช่วงเวลา',target,{...filterDate(f,today(),'all'),taskScope:undefined},src)]:[]),
+         ...(target==='select-payment'?['attention','outstanding','unknown','unpaid','partial','paid','exceptional','all'].map(payment=>filterAction(PAYMENT_LABELS[payment],target,edit({payment}),src)):[]),
+         filterAction('กลับรายการเดิม',target,f,src)]);
+     }
+     if(verb==='selector-search'){const f=decode(input,src,'calendar');if(!f||!['bookingdetails','select-pickup','select-return','select-payment','select-edit','select-cancel'].includes(f.panel))fail('กรุณาเปิดรายการก่อน');const selectorVerb=f.panel;delete f.panel;wait(src,'booking-selector',{verb:selectorVerb,filter:f});return msg('พิมพ์ #ส่งข้อความ ตามด้วยชื่อลูกค้าหรือชื่อกล้อง',[filterAction('กลับรายการเดิม',selectorVerb,f,src)]);}
      if(verb==='calendar-search'){
        const f=decode(input,src,'calendar');if(!f)fail('กรุณาเปิดตารางเช่าก่อน');
        wait(src,'calendar-search',{filter:f});
-       return msg('ส่งชื่อกล้อง ชื่อลูกค้า หรือรหัสการจอง เพื่อค้นหาในตัวกรองเดิม',[filterAction('กลับตารางเช่า','calendar',f,src),simple('ยกเลิก','#ยกเลิก')]);
+       return msg('พิมพ์ #ส่งข้อความ ตามด้วยชื่อกล้อง ชื่อลูกค้า หรือรหัสการจอง เพื่อค้นหาในตัวกรองเดิม',[filterAction('กลับตารางเช่า','calendar',f,src),simple('ยกเลิกการค้นหา','#ยกเลิก')]);
      }
      if(verb==='calendar'||verb==='allbookings'){
        clear(src);const [inventory,bookings]=command.snapshot??await reads();return buildSchedule({inventory,bookings,input,verb,typed:command,src});
@@ -759,7 +847,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        let seed;try{seed=JSON.parse(input);}catch{fail('ไม่พบข้อมูลราคาเดิม กรุณาเลือกกล้องใหม่');}
        if(!seed||!Array.isArray(seed.cameraIds)||!seed.cameraIds.length||seed.cameraIds.length>5||!dateOK(seed.startDate)||!dateOK(seed.endDate))fail('ช่วงราคาไม่ถูกต้อง');
        const snapshot=await reads(),cams=stableCameraSet(seed.cameraIds,snapshot[0]);
-       return await quoteFlow(cams.map(c=>c.id).join(' + ')+' | '+seed.startDate+' | '+seed.endDate,event,{...command,snapshot,availabilityOrigin:true});
+       return await quoteFlow(cams.map(c=>c.id).join(' + ')+' | '+seed.startDate+' | '+seed.endDate,event,{...command,snapshot,availabilityOrigin:true,returnTo:seed.returnTo});
      }
      if(verb==='quote')return await quoteFlow(input,event,command);
      if(verb==='quote-context'){
@@ -767,8 +855,8 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        if(p.length>1)return await quoteFlow(quoteCommand(cams,p[1],p[2]),event);
        return await quoteFlow('',event,{context:{cameraNames:cams.map(c=>c.name)}});
      }
-     if(verb==='finance'){const p={kind:'calendar',cameraIds:[],status:'all',payment:'all',start:null,end:null,rangeMode:'all',sort:'asc',page:1};return financeMenuCard({actions:[filterAction('ยอดค้างที่ทราบ','select-payment',{...p,payment:'outstanding'},src),filterAction('ตรวจยอดไม่ทราบ','select-payment',{...p,payment:'unknown'},src),filterAction('บันทึก/แก้ยอดชำระ','select-payment',p,src),action('สรุปรายได้','revenue')]});}
-     if(verb==='revenue-context'){wait(src,'revenue-query');return msg('ต้องการสรุปเดือนไหน? เช่น มกราคม 2570 หรือ 2027-01',[action('เดือนนี้','revenue'),action('ทั้งหมด','revenue','all'),simple('ยกเลิก','#ยกเลิก')]);}
+     if(verb==='finance'){clear(src);const p={kind:'calendar',cameraIds:[],status:'all',payment:'all',start:null,end:null,rangeMode:'all',sort:'asc',page:1};return financeMenuCard({actions:[filterAction('ยอดค้างที่ทราบ','select-payment',{...p,payment:'outstanding'},src),filterAction('ตรวจยอดไม่ทราบ','select-payment',{...p,payment:'unknown'},src),filterAction('บันทึก/แก้ยอดชำระ','select-payment',p,src),action('สรุปรายได้','revenue')]});}
+     if(verb==='revenue-context'){wait(src,'revenue-query');return msg('พิมพ์ #ส่งข้อความ ตามด้วยเดือนที่ต้องการ เช่น มกราคม 2570 หรือ 2027-01',[action('เดือนนี้','revenue'),action('ทั้งหมด','revenue','all'),simple('ยกเลิกการค้นหา','#ยกเลิก')]);}
      if(verb==='revenue'){
        clear(src);const current=today().slice(0,7),requested=dataText(input)||current,month=['ทั้งหมด','all'].includes(requested)?'all':requested;
        if(month!=='all'&&!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month))fail('กรุณาระบุเดือน เช่น 2027-01');
@@ -791,18 +879,19 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      return null;
    }catch(error){
      const message=error instanceof ReadInputError?error.message: 'ยังดึงข้อมูลร้านไม่ได้ กรุณาลองอีกครั้ง';
-     return msg(message,[action('ลองอีกครั้ง',verb,input),simple('ยกเลิก','#ยกเลิก')]);
+     return msg(message,[action('ลองอีกครั้ง',verb,input),simple('ยกเลิกการค้นหา','#ยกเลิก')]);
    }
  }
  async function handleIncoming(event){
+   if(event.activated!==true)return null;
    const src=event.source,input=dataText(event.message?.text),session=get(src);
-   if(!input||input.startsWith('#')||!READ_SESSION_PURPOSES.has(session?.purpose))return null;
+   if(!input||input.startsWith('#')||session?.passive||!READ_SESSION_PURPOSES.has(session?.purpose))return null;
    if(['ยกเลิก','cancel'].includes(input.toLowerCase())){clear(src);return msg('ยกเลิกแล้ว');}
    if(session.purpose==='availability-query'){
      const [inventory,bookings]=await reads();
-     if(session.passive&&!/(?:ว่าง|เช่า|วันที่|วันนี้|พรุ่งนี้|มะรืน|สุดสัปดาห์|เสาร์|อาทิตย์|จันทร์|อังคาร|พุธ|พฤหัส|ศุกร์|[๐-๙\d])/.test(input)&&!inventory.some(c=>fold(input).includes(fold(c.name))))return null;
+
      const planned=await planNaturalBusinessQuery(input,{inventory,bookings,now:now(),model:intakeModel,defaultIntent:'available',context:session});
-     if(planned.issues?.length||!['available','available-ranges'].includes(planned.action))return msg('ยังอ่านช่วงวันหรือชื่อกล้องไม่ชัดเจน ลองระบุอีกครั้ง',availabilityNav(session.filter??defaultAvailability(session.cameraNames?.length?findCameras(session.cameraNames,inventory).map(c=>c.id):[]),src));
+     if(planned.issues?.length||!['available','available-ranges'].includes(planned.action))return msg('ยังอ่านช่วงวันหรือชื่อกล้องไม่ชัดเจน พิมพ์ #ส่งข้อความ ตามด้วยข้อมูลอีกครั้ง',availabilityNav(session.filter??defaultAvailability(session.cameraNames?.length?findCameras(session.cameraNames,inventory).map(c=>c.id):[]),src));
      if(planned.action==='available'&&session.filter){
        const {p}=splitPage(planned.input),range=rangeParts(p,today()),names=planned.cameraNames??(p[2]?p[2].split('+').map(v=>v.trim()).filter(Boolean):session.cameraNames??[]);
        const ids=names.length?findCameras(names,inventory).map(c=>c.id):[];
@@ -823,10 +912,10 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      const [inventory,bookings]=await reads();
      const plan=await planNaturalBusinessQuery(input,{inventory,bookings,now:now(),model:intakeModel,defaultIntent:'revenue'});
      if(plan.action==='revenue')return handleRead({...plan,fromModel:true,snapshot:[inventory,bookings]},event);
-     return msg('กรุณาระบุเดือนและปี เช่น 2027-01 หรือ มกราคม 2570',[action('เลือกเดือน','revenue-context')]);
+     return msg('พิมพ์ #ส่งข้อความ ตามด้วยเดือนและปี เช่น 2027-01 หรือ มกราคม 2570',[action('เลือกเดือน','revenue-context')]);
    }
    if(session.purpose==='booking-selector'){if(input.length>120||/^(?:ok|โอเค|ครับ|ค่ะ|จ้า|ขอบคุณ|ได้)$/i.test(input))return null;return selector(session.verb,session.filter?encode({...session.filter,query:input,customer:undefined,page:1},src):input,event);}
    return null;
  }
- return {handle:handleRead,handleIncoming};
+ return {handle:handleRead,handleIncoming,home,navigationBack,restoreOrigin,detailAction:(label,ref,origin,src)=>origin?contextAction(label,'bookingdetails',{ref,returnTo:origin},src):action(label,'bookingdetails',ref)};
 }

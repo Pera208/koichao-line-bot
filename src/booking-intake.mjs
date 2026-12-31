@@ -124,9 +124,16 @@ function exactContextAnswer(input,today,ctx,inventory){
  const text=input.trim();
  if(!text||/[\r\n]/.test(text))return null;
  const explicit=/^([^:：]{1,80})[:：]\s*(.+)$/.exec(text);
- const key=explicit&&labels.get(norm(explicit[1]))|| (ctx.requestedFields.length===1?ctx.requestedFields[0]:null);
+ // Whole-input, single-field intent only; a compound change remains semantic
+ // extraction. The value must still pass the exact scanner/matcher below.
+ const dateEdit=/^(?:(?:ขอ)?(?:เลื่อน|เปลี่ยน|แก้ไข|แก้)\s*)?(วันรับ(?:กล้อง)?|วันที่รับ(?:กล้อง)?|วันคืน(?:กล้อง)?|วันที่คืน(?:กล้อง)?)(?:\s*(?:เป็นวันที่|เป็น|ไปวันที่|ไป|วันที่))?\s*(.+?)$/u.exec(text);
+ const cameraEdit=/^(?:เปลี่ยน|แก้ไข|แก้)\s*(?:กล้อง|รุ่นกล้อง)?\s*เป็น\s+(.+)$/u.exec(text);
+ const amountEdit=/^(?:(?:เปลี่ยน|แก้ไข|แก้|ปรับ)\s*)?(?:ราคาที่ตกลง|ราคาตกลง|ยอดตกลง|ราคา|ยอดรวม)(?:\s*เป็น)?\s*(.+)$/u.exec(text);
+ const methodEdit=/^(?:เปลี่ยน|แก้ไข|แก้)?\s*(วิธีรับ(?:กล้อง)?|วิธีคืน(?:กล้อง)?)(?:\s*เป็น)?\s+(.+)$/u.exec(text);
+ const datePair=ctx.requestedFields.includes('startDate')&&ctx.requestedFields.includes('endDate')&&!explicit;
+ const key=(explicit&&labels.get(norm(explicit[1])))||(dateEdit?(/คืน/u.test(dateEdit[1])?'endDate':'startDate'):null)||(cameraEdit?'camera':null)||(methodEdit?(/คืน/u.test(methodEdit[1])?'returnMethod':'pickupMethod'):null)||(amountEdit?'quotedAmount':null)||(datePair?'range':null)||(ctx.requestedFields.length===1?ctx.requestedFields[0]:null);
  if(!key)return null;
- const value=explicit&&labels.has(norm(explicit[1]))?explicit[2].trim():text;
+ const value=explicit&&labels.has(norm(explicit[1]))?explicit[2].trim():dateEdit?dateEdit[2].trim():cameraEdit?cameraEdit[1].trim():methodEdit?methodEdit[2].trim():amountEdit?amountEdit[1].trim():text;
  if(!value)return null;
  const result={};
  if(key==='camera'){

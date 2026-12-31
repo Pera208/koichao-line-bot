@@ -7,31 +7,26 @@ import {createBookingFlow} from './booking-flow.mjs';
 import {createReadWorkflows,READ_ACTIONS} from './read-workflows.mjs';
 import {createMutationWorkflows} from './mutation-workflows.mjs';
 import {bookingRef,resolveBooking,resolveCamera} from './rental-domain.mjs';
-import {looksLikeOperationalRequest} from './business-query.mjs';
 export const scope=source=>createHash('sha256').update(`${source.type}:${source.groupId??''}:${source.userId}`).digest('hex');
 const msg=(text,actions=[])=>withQuick(textMessage(text),actions);
 const cancelButton=()=>quickAction('ยกเลิก','#ยกเลิก');
 const bookingActions=new Set(['book','bookform','createbooking','input','editdraft','book-context','booking-choice','booking-resume']);
 const mutationActions=new Set(['pickup','return','edit','amendment','payment','cancelbooking','confirm','canceldraft','editform','paymentmode','editprice']);
 const draftActions=new Set(['draft-book','draft-edit','draft-payment','draft-pickup','draft-return','draft-cancel','draft-pick','draft-page']);
+const commonActions=new Set(['menu','help','cancelinput','cancel-workflow','resume-workflow','resume-input']);
+const originVerbs=new Set(['calendar','select-pickup','select-return','select-payment','select-edit','select-cancel','bookingdetails','today','conflicts','available','quote','quote-available','inventorydetail']);
+function safeOrigin(origin){
+ if(!origin||typeof origin!=='object'||Array.isArray(origin)||!originVerbs.has(origin.verb)||JSON.stringify(origin).length>1600)return null;
+ if(typeof origin.input==='string')return {verb:origin.verb,input:origin.input.slice(0,1200)};
+ if(origin.filter&&typeof origin.filter==='object'&&!Array.isArray(origin.filter))return {verb:origin.verb,filter:origin.filter};
+ if(origin.payload&&typeof origin.payload==='object'&&!Array.isArray(origin.payload))return {verb:origin.verb,payload:origin.payload};
+ return null;
+}
+const knownAction=action=>draftActions.has(action)||bookingActions.has(action)||mutationActions.has(action)||READ_ACTIONS.has(action)||commonActions.has(action);
 const draftVerb={'draft-edit':'amendment','draft-payment':'payment','draft-pickup':'pickup','draft-return':'return','draft-cancel':'cancelbooking'};
 const isBookingSession=s=>s?.purpose?.startsWith('booking-')&&s.purpose!=='booking-selector';
 const isWorkflow=s=>isBookingSession(s)||s?.purpose?.startsWith('mutation-')||s?.purpose==='draft-selection';
 const formCue=/(?:^|\n)\s*(?:ลูกค้า|ชื่อ(?:ลูกค้า)?|เบอร์(?:โทร)?|ติดต่อ|กล้อง|วันที่เช่า|วันรับ|วันคืน|วิธีรับ|วิธีคืน|ราคา|ยอดตกลง|ที่อยู่|รูปแบบการรับกล้อง|รูปแบบการคืนร้าน|สถานที่คืน|สถานที่นัดคืน)\s*[:：]/iu;
-const bookingCue=/(?:ฟอร์มรายละเอียดการเช่า|ขอเช่า|จอง(?:กล้อง|คิว)|ลูกค้า.+(?:เช่า|จอง)|(?:เช่า|รับ|คืน)\s*(?:วันที่|วัน(?:นี้|พรุ่งนี้|มะรืน)|[๐-๙0-9]))/iu;
-const editCue=/(?:เลื่อน|เปลี่ยน|แก้ไข|วันคืน|วันรับ|วิธีคืน|วิธีรับ|ราคา|(?:รับ|คืน)(?:เอง|ที่ร้าน|พัสดุ)|(?:Grab|EMS|Line Man))/iu;
-const payCue=/(?:รับเงินเพิ่ม|ชำระ|จ่าย|ยอด(?:เงิน|สะสม)|บาท)/iu;
-const plainNumber=/^[๐-๙0-9]+(?:[.,][๐-๙0-9]+)?(?:\s*บาท)?$/u;
-function acceptsGroupText(input,session){
- if(!session?.purpose)return false;
- if(isBookingSession(session))return formCue.test(input)||bookingCue.test(input)||editCue.test(input)||(/(?:^|\s)(?:0[0-9]{8,9}|0[๐-๙]{8,9})(?:$|\s)/u.test(input)&&session.requestedFields?.includes('customerContact'));
- if(session.purpose==='mutation-payment'||session.purpose==='mutation-edit-price')return payCue.test(input)||Boolean(session.mode&&plainNumber.test(input))||(session.purpose==='mutation-edit-price'&&plainNumber.test(input));
- if(session.purpose==='mutation-edit')return editCue.test(input)||formCue.test(input);
- if(session.purpose==='draft-selection')return /^(?:KC-|B-)/i.test(input);
- if(session.purpose==='quote-query'||session.purpose==='availability-query'||session.purpose==='revenue-query')return /(?:[0-9๐-๙]|พรุ่งนี้|มะรืน|วันนี้|เดือน|เสาร์|อาทิตย์|ว่าง|วัน|ราคา)/u.test(input)&&!/(?:กิน|ไปเที่ยว|เล่นเกม)/u.test(input);
- if(session.purpose==='booking-selector')return /^(?:KC-|B-)/i.test(input);
- return false;
-}
 const fold=v=>String(v??'').normalize('NFC').trim().toLowerCase();
 const selectors={pickup:'select-pickup',return:'select-return',edit:'select-edit',amendment:'select-edit',payment:'select-payment',cancelbooking:'select-cancel'};
 function seedFrom(input){
@@ -51,6 +46,7 @@ function seedFrom(input){
  if(seed.durationDays!==null&&seed.durationDays!==undefined&&seed.durationDays!==''){
   const value=Number(seed.durationDays);if(!Number.isSafeInteger(value)||value<1||value>3660)throw Error('invalid duration');out.durationDays=value;
  }
+ const origin=safeOrigin(seed.returnTo);if(origin)out.returnTo=origin;
  return out;
 }
 export function createOperations(config,{store,state,intakeModel,now=()=>new Date(),refFactory=()=>`KC-${randomBytes(4).toString('hex').toUpperCase()}`}={}){
@@ -63,7 +59,8 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   const actions=typeof options.actions==='function'?options.actions(pending):options.actions;
   const card=confirmCard({title,rows,token,warnings,expiresAt:new Date(expiresAt),...options,actions});
   if(op.kind!=='create'){
-   state.setSession(scope(src),{purpose:'mutation-pending',nonce:randomBytes(8).toString('hex'),token,kind:op.kind,bookingId:op.bookingId,card});
+   const prior=state.getSession(scope(src));
+   state.setSession(scope(src),{purpose:'mutation-pending',nonce:randomBytes(8).toString('hex'),token,kind:op.kind,bookingId:op.bookingId,card,...((op.returnOrigin??prior?.returnOrigin)?{returnOrigin:op.returnOrigin??prior.returnOrigin}:{})});
   }
   state.setSession(scope(src)+':nav',{foreground:'workflow'});
   return card;
@@ -73,17 +70,62 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
  const readFlows=createReadWorkflows({reads,store,state,now,scope:readScope,handle,intakeModel});
  const mutation=createMutationWorkflows({store,state,now,scope,stage,reads,intakeModel,readFlows});
  function activeWorkflow(src){const active=state.getSession(scope(src));return isWorkflow(active)?active:null;}
- function foreground(src,kind){state.setSession(navScope(src),{foreground:kind});}
+ function foreground(src,kind){state.setSession(navScope(src),{foreground:kind,nonce:randomBytes(8).toString('hex')});}
+ // Postbacks may outlive the workflow shown on their card. Scope both
+ // cancel and resume to that exact workflow version; typed commands remain
+ // intentional commands against the current workflow. Read cancellation is
+ // separate and bound to the read navigation generation.
+ const workflowKey=active=>active?.nonce??active?.token??null;
+ const workflowControls=new Set(['cancel-workflow','resume-workflow','booking-resume']);
+ function bindControls(response,src){
+  if(!response||typeof response!=='object')return response;
+  const active=activeWorkflow(src),nav=state.getSession(navScope(src));
+  const wkey=workflowKey(active),nkey=nav?.nonce;
+  const output=structuredClone(response);
+  function walk(node){
+   if(!node||typeof node!=='object')return;
+   if(node.type==='message'&&node.text==='#ยกเลิก'){
+    const action=nav?.foreground==='workflow'&&wkey?'cancel-workflow':'cancelinput';
+    const input=action==='cancel-workflow'?wkey:nkey;
+    const replacement=postbackAction(node.label??'ยกเลิก',action,input??'expired');
+    if(replacement){for(const key of Object.keys(node))delete node[key];Object.assign(node,replacement);}
+   }
+   if(node.type==='postback'&&typeof node.data==='string'){
+    const params=new URLSearchParams(node.data),action=params.get('action');
+    if(workflowControls.has(action)||action==='cancelinput'){
+     params.set('input',(action==='cancelinput'?nkey:wkey)??'expired');
+     node.data=params.toString();
+    }
+   }
+   for(const value of Object.values(node))walk(value);
+  }
+  walk(output);return output;
+ }
+ function terminalNotice(result,active){
+   const label={done:'รายการนี้บันทึกไปแล้ว',uncertain:'ผลการบันทึกยังไม่แน่นอน กรุณาตรวจ Notion ก่อนทำซ้ำ',in_progress:'กำลังบันทึก ไม่สามารถยกเลิกได้',expired:'ร่างหมดอายุแล้ว',missing:'ไม่พบร่าง กรุณาตรวจข้อมูลล่าสุดก่อนทำซ้ำ'}[result?.status];
+   if(!label)return null;
+   const ref=result?.result?.code??active?.bookingId??active?.ref;
+   return msg(label,[...(ref?[postbackAction('ตรวจการจองล่าสุด','bookingdetails',ref)]:[]),postbackAction('กลับเมนู','menu')]);
+ }
  function cancelSession(src){
   const active=activeWorkflow(src);
-  if(active?.token)state.cancel(scope(src),active.token);
-  state.clearSession(scope(src));state.clearSession(readScope(src));foreground(src,'menu');
+  if(!active)return {status:'missing'};
+  const outcome=active.token?state.cancel(scope(src),active.token):{status:'cancelled'};
+  if(outcome.status!=='in_progress'){
+    state.clearSession(scope(src));state.clearSession(readScope(src));foreground(src,'menu');
+  }
+  return outcome;
  }
  function resumeButton(active){return postbackAction('ทำรายการต่อ',isBookingSession(active)?'booking-resume':'resume-workflow');}
  function interrupted(src,active){return msg('มีรายการที่ยังดำเนินการไม่เสร็จ เลือกทำรายการเดิมต่อ หรือยกเลิกรายการเดิมก่อนเริ่มใหม่',[resumeButton(active),postbackAction('ยกเลิกรายการเดิม','cancel-workflow'),postbackAction('เมนู','menu')]);}
  async function resume(src,event){
   const active=activeWorkflow(src);
-  if(!active)return mainMenuCard();
+  if(!active)return config.notionReadEnabled?readFlows.home(event):mainMenuCard();
+  if(active.token&&!state.inspect(scope(src),active.token)){
+   const outcome=state.cancel(scope(src),active.token);
+   if(outcome.status!=='in_progress')state.clearSession(scope(src));
+   return terminalNotice(outcome,active)??msg('ร่างนี้ถูกยกเลิกแล้ว',[postbackAction('กลับเมนู','menu')]);
+  }
   state.clearSession(readScope(src));foreground(src,'workflow');
   if(isBookingSession(active))return booking.resume(src);
   if(active.purpose==='mutation-pending'){
@@ -97,7 +139,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   }
   if(active.purpose==='mutation-edit')return mutation.handle({action:active.structured?'editform':'edit',input:active.ref},event);
   if(active.purpose==='mutation-edit-price')return mutation.handle({action:'editprice',input:active.token},event);
-  return msg('ดำเนินรายการเดิมต่อได้เลย • '+(active.ref??'')+'\nส่งข้อความแก้ไข/ยอดที่ต้องการบันทึก หรือเลือกยกเลิก',[postbackAction('ดูการจอง','bookingdetails',active.ref??''),postbackAction('ยกเลิกรายการ','cancel-workflow')]);
+  return msg('ดำเนินรายการเดิมต่อได้เลย • '+(active.ref??'')+'\nพิมพ์ #ส่งข้อความ ตามด้วยข้อมูล หรือเลือกยกเลิกร่าง',[postbackAction('ดูการจอง','bookingdetails',active.ref??''),postbackAction('ยกเลิกรายการ','cancel-workflow')]);
  }
  function readRoute(command,event){
   foreground(event.source,'read');
@@ -112,7 +154,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
      // Use the same selected-payment natural parser as a staff follow-up.
      // Unlike the legacy explicit pipe command, a bare number cannot silently
      // become a cumulative payment.
-     return await mutation.handleIncoming({...event,message:{type:'text',text:request}})??prompt;
+     return await mutation.handleIncoming({...event,activated:true,message:{type:'text',text:request}})??prompt;
    }
    return mutation.handle({action,input},event);
  }
@@ -148,31 +190,56 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    }
    eligible.sort((a,b)=>String(a.startDate??'9999').localeCompare(String(b.startDate??'9999')));
    state.setSession(id,{purpose:'draft-selection',nonce,kind,request,query,candidates:eligible.map(b=>b.id)});
-   if(!eligible.length)return msg('ไม่พบการจองที่ตรงกัน ลองส่งชื่อลูกค้าหรือชื่อกล้องอีกครั้ง',[cancelButton()]);
+   if(!eligible.length)return msg('ไม่พบการจอง พิมพ์ #ส่งข้อความ ตามด้วยชื่อลูกค้าหรือกล้อง',[cancelButton()]);
    const offset=(page-1)*6;
    return bookingSelectorCard({title:'เลือกรายการที่ต้องการดำเนินการ',bookings:eligible,inventory,bookingRef,offset,limit:6,
     actionFor:b=>postbackAction('เลือกรายการ','draft-pick',nonce+'|'+bookingRef(b)),quick:[...(page>1?[postbackAction('ก่อนหน้า','draft-page',nonce+'|'+String(page-1))]:[]),...(offset+6<eligible.length?[postbackAction('ถัดไป','draft-page',nonce+'|'+String(page+1))]:[]),cancelButton()]});
  }
- async function handle(command,event){
-  const src=event.source,action=command?.action,input=command?.input??'';
-  if(!authorized(src,config)||typeof action!=='string'||typeof input!=='string'||input.length>2000)return null;
-  const recognized=draftActions.has(action)||bookingActions.has(action)||mutationActions.has(action)||READ_ACTIONS.has(action)||['menu','help','cancelinput','cancel-workflow','resume-workflow','resume-input'].includes(action);
-  if(!recognized)return null;
+ async function handleCore(command,event){
+  const src=event.source,action=command?.action;
+  let input=command?.input??'';
+  if(event.activated!==true||!authorized(src,config)||typeof action!=='string'||typeof input!=='string'||input.length>2000||!knownAction(action))return null;
+  // Context carried by read cards is read-only metadata, never a target
+  // override. Consequential routes still validate the selected record.
+  if((mutationActions.has(action)||action==='book-context')&&input.startsWith('{')){
+    try{
+      const data=JSON.parse(input);
+      const returnOrigin=safeOrigin(data.returnTo);if(returnOrigin){
+        event={...event,returnOrigin};command={...command,readOrigin:returnOrigin};
+      }
+      if(mutationActions.has(action)&&typeof data.ref==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(data.ref)){input=data.ref;command={...command,input};}
+    }catch{}
+  }
   try{
-   const active=activeWorkflow(src),mode=state.getSession(navScope(src))?.foreground;
-   if(action==='cancel-workflow'||(action==='cancelinput'&&(mode!=='read'||!state.getSession(readScope(src))))){cancelSession(src);return msg('ยกเลิกรายการแล้ว ยังไม่ได้บันทึก',[postbackAction('เมนู','menu')]);}
-   if(action==='cancelinput'){state.clearSession(readScope(src));foreground(src,'menu');return msg('ยกเลิกการรอข้อความแล้ว',active?[resumeButton(active)]:[postbackAction('เมนู','menu')]);}
+   const active=activeWorkflow(src),nav=state.getSession(navScope(src)),mode=nav?.foreground;
+   if((workflowControls.has(action)||action==='cancelinput')&&event.invocation==='postback'){
+    const expected=action==='cancelinput'?nav?.nonce:workflowKey(active);
+    if(!expected||input!==expected)return msg('ปุ่มนี้หมดอายุหรือไม่ตรงกับรายการปัจจุบัน',active?[resumeButton(active),postbackAction('กลับเมนู','menu')]:[postbackAction('กลับเมนู','menu')]);
+   }
+   if(action==='cancel-workflow'){
+    const outcome=cancelSession(src);
+    if(outcome.status!=='cancelled')return terminalNotice(outcome,active)??msg('ยังยกเลิกร่างไม่ได้',[postbackAction('กลับเมนู','menu')]);
+    const ref=active?.bookingId??active?.ref;
+    if(ref&&!isBookingSession(active)){try{foreground(src,'read');const card=await readFlows.handle({action:'bookingdetails',input:ref,returnTo:safeOrigin(active.returnOrigin),notice:'ยกเลิกร่างแล้ว · ไม่ได้บันทึก'},event);if(card)return card;}catch{}}
+    if(active?.returnOrigin&&isBookingSession(active)){try{foreground(src,'read');const restored=await readFlows.restoreOrigin(safeOrigin(active.returnOrigin),event,'ยกเลิกร่างแล้ว · ไม่ได้บันทึก');if(restored)return restored;}catch{}}
+    return msg('ยกเลิกร่างแล้ว · ไม่ได้บันทึก',[
+      ...(ref&&!isBookingSession(active)?[postbackAction('ดูการจองเดิม','bookingdetails',ref)]:[]),
+      ...(active?.returnOrigin&&readFlows.navigationBack?[readFlows.navigationBack(active.returnOrigin,src)].filter(Boolean):[]),
+      postbackAction('กลับเมนู','menu')]);
+   }
+   if(action==='cancelinput'){const waiting=state.getSession(readScope(src));state.clearSession(readScope(src));if(mode==='read')foreground(src,'menu');return msg(waiting?'ยกเลิกการค้นหาแล้ว':'ไม่มีการค้นหาที่ค้างอยู่',active?[resumeButton(active),postbackAction('ยกเลิกร่าง','cancel-workflow')]:[postbackAction('กลับเมนู','menu')]);}
    if(action==='menu'||action==='help'){
     state.clearSession(readScope(src));foreground(src,'menu');
     if(action==='help')return null;
-    return mainMenuCard({resumeDraft:isBookingSession(active),resumeWorkflow:Boolean(active&&!isBookingSession(active))});
+    const options={resumeDraft:Boolean(isBookingSession(active)),resumeWorkflow:Boolean(active&&!isBookingSession(active))};
+    return config.notionReadEnabled?await readFlows.home(event,options):mainMenuCard(options);
    }
    if(action==='resume-workflow'||action==='booking-resume')return resume(src,event);
    if(action==='resume-input'){
-    if(!active)return msg('ไม่มีรายการให้ทำต่อ',[postbackAction('เมนู','menu')]);
-    if(!input.trim())return resume(src,event);
-    foreground(src,'workflow');
-    return handleIncoming({...event,botInvoked:true,message:{type:'text',text:input}});
+    const readSession=state.getSession(readScope(src));
+    if(!input.trim())return mode==='read'&&readSession?msg('พิมพ์ #ส่งข้อความ ตามด้วยข้อมูลที่ต้องการ',[postbackAction('กลับเมนู','menu')]):active?resume(src,event):msg('เลือกเมนูที่ต้องการก่อน',[postbackAction('กลับเมนู','menu')]);
+    if(!active&&!readSession)return msg('ยังไม่มีรายการที่รอข้อมูล เลือกเมนูหรือใช้ #ถามร้าน ตามด้วยคำถาม',[postbackAction('กลับเมนู','menu')]);
+    return handleIncoming({...event,activated:true,invocation:'explicit-input',message:{type:'text',text:input}});
    }
    if(!config.notionReadEnabled)return msg('ยังไม่ได้เชื่อมต่อข้อมูลร้าน');
    const select=selectors[action];
@@ -211,8 +278,11 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    if(mutationActions.has(action)){
     if(action==='confirm'&&active?.token===input.trim()&&(active.processing||active.loading))return msg('กำลังแก้ไขร่างนี้ กรุณารอผลก่อนยืนยัน');
     if(['confirm','canceldraft'].includes(action)){
-      if(active?.token&&active.token!==input.trim()&&state.inspect(scope(src),input.trim()))return msg('ร่างนี้ไม่ใช่ร่างล่าสุด กรุณาทำรายการเดิมต่อ',[resumeButton(active)]);
-      return await mutation.handle(command,event);
+      if(active&&active.token!==input.trim()&&state.inspect(scope(src),input.trim()))return msg('ร่างนี้ไม่ใช่ร่างล่าสุด กรุณาทำรายการเดิมต่อ',[resumeButton(active)]);
+      const cancelled=action==='canceldraft'&&Boolean(state.inspect(scope(src),input.trim()));
+      const response=await mutation.handle(command,event);
+      if(cancelled)foreground(src,'read');
+      return response;
     }
     const [ref]=input.split(/[|\n\s]/);
     const sameMutation=active&&active.purpose?.startsWith('mutation-')&&(
@@ -228,34 +298,39 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    return msg('ยังดำเนินการไม่ได้ ลองใหม่อีกครั้ง หรือตรวจข้อมูลใน Notion',[postbackAction('ทำรายการต่อ','resume-workflow'),postbackAction('เมนู','menu')]);
   }
  }
- async function handleIncoming(event){
+ // Internal text processing is gated independently of the LINE handler.
+ // Only deliberate #ส่งข้อความ, verified current reply or self-mention arrives here.
+ async function handleIncomingCore(event){
   const src=event.source,text=event.message?.text;
-  if(!authorized(src,config)||!config.notionReadEnabled||typeof text!=='string'||!text.trim()||text.trim().startsWith('#'))return null;
+  if(event.activated!==true||!authorized(src,config)||!config.notionReadEnabled||typeof text!=='string'||!text.trim()||text.trim().startsWith('#'))return null;
   try{
    const active=activeWorkflow(src),readSession=state.getSession(readScope(src)),mode=state.getSession(navScope(src))?.foreground;
-   const privateChat=src.type==='user',explicit=event.botInvoked===true;
-   if(['ยกเลิก','cancel'].includes(text.trim().toLowerCase())&&(active||readSession)){
-    if(mode==='read'&&readSession){state.clearSession(readScope(src));foreground(src,'menu');return msg('ยกเลิกการรอข้อความแล้ว',active?[resumeButton(active)]:[]);}
-    cancelSession(src);return msg('ยกเลิกการรอข้อความแล้ว');
+   if(['ยกเลิก','cancel'].includes(text.trim().toLowerCase())){
+    // Bare cancellation is never implicit, even inside deliberate input.
+    return msg('ใช้ #ยกเลิกร่าง หรือกดปุ่มยกเลิกร่างเพื่อยกเลิกรายการ',[...(active?[postbackAction('ยกเลิกร่าง','cancel-workflow')]:[]),postbackAction('กลับเมนู','menu')]);
    }
-   // Read-only navigation and draft state are independent. An operational
-   // question can interrupt a draft without being parsed as its correction.
-   const operational=looksLikeOperationalRequest(text);
-   const question=/(?:ไหม|มั้ย|หรือยัง|เท่าไหร่|เท่าไร|กี่|อะไรบ้าง|which|what|how much|\?)\s*$/iu.test(text.trim())||/^(?:ถาม|เช็ก|ตรวจสอบ|คำนวณ|ดู|ขอ(?:ดู|ทราบ)|check|show|calculate)/iu.test(text.trim());
-   if((privateChat||explicit)&&operational&&(!active||mode!=='workflow'||question)&&(!(readSession&&mode==='read')||question)){
-    return await readRoute({action:'businessquery',input:text,preferLocal:true},event);
-   }
-   if(mode==='read'&&readSession&&(privateChat||explicit||acceptsGroupText(text,readSession)))return await readFlows.handleIncoming(event);
-   if(active&&(mode==='workflow'||explicit)&&(privateChat||explicit||acceptsGroupText(text,active))){
+   if(mode==='read'&&readSession)return await readFlows.handleIncoming(event);
+   if(active&&mode==='workflow'){
     if(!config.notionWriteEnabled)return msg('ยังไม่เปิดบันทึกข้อมูลร้าน');
     if(isBookingSession(active))return await booking.handleIncoming(src,text,active);
     if(active.purpose==='draft-selection')return await draftRoute({action:active.kind,request:active.request,input:text.trim()},event);
-    if(active.purpose==='mutation-pending')return msg('มีร่างรอยืนยันอยู่ หากต้องการแก้ไขให้ยกเลิกหรือเลือกทำรายการเดิมต่อ',[resumeButton(active),postbackAction('ยกเลิกรายการ','cancel-workflow')]);
+    if(active.purpose==='mutation-pending')return msg('มีร่างรอยืนยันอยู่ เลือกทำรายการต่อหรือยกเลิกร่าง',[resumeButton(active),postbackAction('ยกเลิกร่าง','cancel-workflow')]);
     if(active.purpose?.startsWith('mutation-'))return await mutation.handleIncoming(event);
    }
-   if((privateChat||explicit)&&operational)return await readRoute({action:'businessquery',input:text,preferLocal:true},event);
-   return null;
-  }catch{return msg('ยังดำเนินการไม่ได้ ลองใหม่อีกครั้ง หรือตรวจข้อมูลใน Notion',[cancelButton()]);}
+   if(event.invocation==='mention')return await readRoute({action:'businessquery',input:text},event);
+   return msg('เลือกเมนูหรือกดทำรายการต่อก่อนส่งข้อมูล',[...(active?[resumeButton(active)]:[]),postbackAction('กลับเมนู','menu')]);
+  }catch{return msg('ยังดำเนินการไม่ได้ ลองใหม่อีกครั้ง หรือตรวจข้อมูลใน Notion',[postbackAction('ทำรายการต่อ','resume-workflow'),postbackAction('กลับเมนู','menu')]);}
  }
- return {handle,handleIncoming};
+ function inputPromptKey(src){
+  if(!authorized(src,config))return null;
+  const peek=state.peekSession??state.getSession;
+  const nav=peek(navScope(src));if(!nav)return null;
+  const work=nav.foreground==='workflow'?peek(scope(src)):null;
+  const selected=nav.foreground==='read'?peek(readScope(src)):isWorkflow(work)?work:null;
+  if(!selected||selected.processing||selected.loading||selected.purpose==='mutation-pending')return null;
+  return createHash('sha256').update(JSON.stringify([nav,selected])).digest('hex');
+ }
+ async function handle(command,event){const response=await handleCore(command,event);return response?bindControls(response,event.source):response;}
+ async function handleIncoming(event){const response=await handleIncomingCore(event);return response?bindControls(response,event.source):response;}
+ return {handle,handleIncoming,inputPromptKey,isRecognizedAction:knownAction};
 }
