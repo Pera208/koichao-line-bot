@@ -16,7 +16,7 @@ export function readConfig(env = process.env) {
     discovery: env.LINE_DISCOVERY_MODE === 'true',
     allowStaffDm: env.LINE_ALLOW_STAFF_DM === 'true',
     allowGroupMembers: env.LINE_ALLOW_GROUP_MEMBERS === 'true',
-    disableAllowlist: env.LINE_DISABLE_ALLOWLIST === 'true',
+    enforceAllowlist: env.LINE_ENFORCE_ALLOWLIST === 'true' || env.LINE_DISABLE_ALLOWLIST === 'false',
     appMode: env.APP_MODE || 'production',
     llmKey: env.LLM_API_KEY || '',
     llmBase: env.LLM_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/',

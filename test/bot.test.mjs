@@ -12,17 +12,19 @@ test('HMAC signs the original bytes',()=>{
   const sig=createHmac('sha256',config.channelSecret).update(raw).digest('base64');
   assert(verifySignature(raw,sig,config.channelSecret));assert(!verifySignature(Buffer.from('other'),sig,config.channelSecret));assert(!verifySignature(raw,'bad',config.channelSecret));
 });
-test('allowlist fails closed',()=>{
-  assert(authorized(source,config));assert(!authorized({...source,userId:'other'},config));
-  assert(!authorized({...source,groupId:'other'},config));assert(!authorized({...source,type:'user'},config));assert(!authorized(source,{...config,staffIds:[]}));
+test('allowlist fails closed when LINE_ENFORCE_ALLOWLIST is enabled',()=>{
+  const strict={...config,enforceAllowlist:true};
+  assert(authorized(source,strict));assert(!authorized({...source,userId:'other'},strict));
+  assert(!authorized({...source,groupId:'other'},strict));assert(!authorized({...source,type:'user'},strict));assert(!authorized(source,{...strict,staffIds:[]}));
 });
-test('staff DMs require explicit opt-in and existing staff membership',()=>{
+test('staff DMs require explicit opt-in and existing staff membership when allowlist is enforced',()=>{
+  const strict={...config,enforceAllowlist:true};
   const dm={type:'user',userId:'test-staff'};
-  assert(!authorized(dm,config));
-  assert(authorized(dm,{...config,allowStaffDm:true}));
-  assert(!authorized({...dm,userId:'stranger'},{...config,allowStaffDm:true}));
-  assert(!authorized({type:'room',userId:'test-staff'},{...config,allowStaffDm:true}));
-  assert(!authorized(dm,{...config,allowStaffDm:true,staffIds:[]}));
+  assert(!authorized(dm,strict));
+  assert(authorized(dm,{...strict,allowStaffDm:true}));
+  assert(!authorized({...dm,userId:'stranger'},{...strict,allowStaffDm:true}));
+  assert(!authorized({type:'room',roomId:'r1',userId:'test-staff'},{...strict,allowStaffDm:true}));
+  assert(!authorized(dm,{...strict,allowStaffDm:true,staffIds:[]}));
   assert.equal(readConfig({}).allowStaffDm,false);
 });
 function allActions(node,out=[]){
@@ -53,7 +55,7 @@ test('Gemma extraction validates a simulated OpenAI response',async()=>{
 });
 test('webhook handler offers only operational menu and ignores legacy demo commands',async()=>{
   const replies=[];let count=0;
-  const handle=createHandler(config,{reply:async(_,messages)=>replies.push(messages[0]),extract:async()=>{count++;throw Error('never call model');}});
+  const handle=createHandler({...config,enforceAllowlist:true},{reply:async(_,messages)=>replies.push(messages[0]),extract:async()=>{count++;throw Error('never call model');}});
   assert.equal(await handle(event('ค่อยเช่า',{...source,userId:'other'})),false);
   assert.equal(await handle(event('random chat')),false);
   await handle(event('ค่อยเช่า'));assert.equal(replies[0].type,'flex');assert(allActions(replies[0]).includes('finance'));
@@ -105,24 +107,27 @@ test('webhook error log records safe static category without leaking message or 
 });
 test('safe defaults',()=>{const c=readConfig({});assert.equal(c.port,3100);assert.equal(c.appMode,'production');assert.equal(c.discovery,false);assert.equal(c.llmModel,'gemini-3.5-flash-lite');});
 
-test('group-wide member authorization is explicit and limited to the configured group',()=>{
- const cfg={...config,allowGroupMembers:true,allowStaffDm:true},member={...source,userId:'unlisted-group-member'};
+test('group-wide member authorization is explicit and limited to the configured group when allowlist is enforced',()=>{
+ const cfg={...config,enforceAllowlist:true,allowGroupMembers:true,allowStaffDm:true},member={...source,userId:'unlisted-group-member'};
  assert(authorized(member,cfg));assert(!authorized({...member,groupId:'other'},cfg));assert(!authorized({...member,type:'user'},cfg));
  assert(!authorized({...member,userId:null},cfg));assert(!authorized(member,{...cfg,groupId:''}));
  assert(!authorized(member,{...cfg,allowGroupMembers:false}));
  assert.equal(readConfig({LINE_ALLOW_GROUP_MEMBERS:'true'}).allowGroupMembers,true);assert.equal(readConfig({}).allowGroupMembers,false);
 });
 
-test('LINE_DISABLE_ALLOWLIST defaults to false and permits signed user/group events when explicitly enabled',()=>{
- assert.equal(readConfig({}).disableAllowlist,false);
- assert.equal(readConfig({LINE_DISABLE_ALLOWLIST:'true'}).disableAllowlist,true);
- assert.equal(readConfig({LINE_DISABLE_ALLOWLIST:'false'}).disableAllowlist,false);
- const openCfg={...config,disableAllowlist:true,groupId:'',staffIds:new Set(),allowGroupMembers:false,allowStaffDm:false};
+test('allowlist is disabled by default across DMs, any group, and multi-person rooms',()=>{
+ assert.equal(readConfig({}).enforceAllowlist,false);
+ assert.equal(readConfig({LINE_ENFORCE_ALLOWLIST:'true'}).enforceAllowlist,true);
+ assert.equal(readConfig({LINE_DISABLE_ALLOWLIST:'false'}).enforceAllowlist,true);
+ const openCfg=readConfig({});
  assert(authorized({type:'user',userId:'any-user'},openCfg));
- assert(authorized({type:'group',groupId:'any-group',userId:'any-user'},openCfg));
+ assert(authorized({type:'group',groupId:'group-a',userId:'any-user'},openCfg));
+ assert(authorized({type:'group',groupId:'group-b',userId:'other-user'},openCfg));
+ assert(authorized({type:'room',roomId:'room-1',userId:'any-user'},openCfg));
  assert(!authorized({type:'group',groupId:'',userId:'any-user'},openCfg));
+ assert(!authorized({type:'room',roomId:'',userId:'any-user'},openCfg));
  assert(!authorized({type:'user',userId:null},openCfg));
- assert(!authorized({type:'room',roomId:'r1',userId:'any-user'},openCfg));
+ assert(!authorized({type:'unknown',userId:'any-user'},openCfg));
 });
 
 test('postback action carries contextual input alongside dates without a visible command',()=>{

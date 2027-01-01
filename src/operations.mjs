@@ -7,7 +7,7 @@ import {createBookingFlow} from './booking-flow.mjs';
 import {createReadWorkflows,READ_ACTIONS} from './read-workflows.mjs';
 import {createMutationWorkflows} from './mutation-workflows.mjs';
 import {bookingRef,resolveBooking,resolveCamera} from './rental-domain.mjs';
-export const scope=source=>createHash('sha256').update(`${source.type}:${source.groupId??''}:${source.userId}`).digest('hex');
+export const scope=source=>createHash('sha256').update(`${source.type}:${source.groupId??source.roomId??''}:${source.userId}`).digest('hex');
 const msg=(text,actions=[])=>withQuick(textMessage(text),actions);
 const cancelButton=()=>quickAction('ยกเลิก','#ยกเลิก');
 const bookingActions=new Set(['book','bookform','createbooking','input','editdraft','book-context','booking-choice','booking-resume']);

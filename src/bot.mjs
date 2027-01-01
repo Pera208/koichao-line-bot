@@ -24,10 +24,14 @@ export function verifySignature(raw, signature, secret) {
   const supplied = Buffer.from(signature, 'base64');
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
-export function authorized(source, config) {
+export function authorized(source, config = {}) {
   if (!source?.userId) return false;
-  if (config.disableAllowlist === true) {
-    return source.type === 'user' || (source.type === 'group' && Boolean(source.groupId));
+  if (config.enforceAllowlist !== true) {
+    return (
+      source.type === 'user' ||
+      (source.type === 'group' && Boolean(source.groupId)) ||
+      (source.type === 'room' && Boolean(source.roomId))
+    );
   }
   const listed=config.staffIds?.includes(source.userId)===true;
   if (source.type === 'user') return listed && config.allowStaffDm === true;
@@ -68,7 +72,7 @@ export function parsePostback(postback){
 }
 export function createHandler(config, {reply, log = console.log, operations} = {}) {
   const tails=new Map(), ownReplies=new Map(), inputWindows=new Map();
-  const sourceKey=src=>JSON.stringify([src?.type,src?.groupId??'',src?.userId]);
+  const sourceKey=src=>JSON.stringify([src?.type,src?.groupId??src?.roomId??'',src?.userId]);
   async function send(event,response){
     const result=await reply(event.replyToken,[response]);
     const now=Date.now(),key=sourceKey(event.source);
@@ -157,7 +161,7 @@ export function createHandler(config, {reply, log = console.log, operations} = {
   // newer action; other staff and groups never wait behind that user.
   return async event=>{
     if(!authorized(event.source,config)||!event.replyToken)return processEvent(event);
-    const key=JSON.stringify([event.source.type,event.source.groupId??'',event.source.userId]);
+    const key=sourceKey(event.source);
     const previous=tails.get(key)??Promise.resolve();
     const task=previous.catch(()=>{}).then(()=>processEvent(event));
     tails.set(key,task);

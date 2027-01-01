@@ -81,7 +81,7 @@ test('pending booking blocks date overlap; cancel is confirmed, then releases re
 
 test('booking write flags, missing data, staff-group draft, amount and expiry safety',async()=>{
   let h=harness({notionWriteEnabled:false});let m=await h.send(form);assert(json(m).includes('ยังไม่เปิดบันทึก'));assert.equal(h.writes.length,0);
-  h=harness();m=await h.send(form,group);assert(token(m));assert.equal(h.modelCalls(),0);assert.equal(h.writes.length,0);assert(json(m).includes('Fictional Person'));
+  h=harness({enforceAllowlist:true});m=await h.send(form,group);assert(token(m));assert.equal(h.modelCalls(),0);assert.equal(h.writes.length,0);assert(json(m).includes('Fictional Person'));
   m=await h.send('#สร้างการจอง\nลูกค้า: Fictional\nกล้อง: DemoCam');assert(json(m).includes('วันรับ, วันคืน'),json(m));
   m=await h.send(form.replace('EMS','ส่งพัสดุ'));assert(json(m).includes('วิธีรับ/คืนต้องระบุให้ชัด'));assert.equal(h.writes.length,0);
   const draft=await h.send(form);await h.send(token(draft));const ref=h.bookings[0].ref;m=await h.send(`#ชำระเงิน ${ref} | 400`);assert(json(m).includes('สูงกว่ายอดตกลง'));assert.equal(h.writes.length,1);
@@ -230,7 +230,7 @@ test('AI amendment rejects stale booking changed while planner runs',async()=>{
 });
 
 test('allowlisted staff group can create, revise and confirm bookings with visible reviewed booking fields and no provider configured',async()=>{
-  const h=harness();
+  const h=harness({enforceAllowlist:true});
   const before=h.reads();
   assert.equal(await h.send(form,{...group,userId:'outsider'}),null);
   assert.equal(await h.send(form,{...group,groupId:'other-group'}),null);
@@ -303,8 +303,8 @@ test('incomplete raw booking retains fields and asks only for missing details',a
  assert(token(await h.send('#ส่งข้อความ '+raw.split('\n').slice(1).join('\n'),group)));assert.equal(h.writes.length,0);
 });
 
-test('members of the explicitly trusted group may use stock and bookings but not other chats',async()=>{
- const h=harness({allowGroupMembers:true}),member={...group,userId:'unlisted-group-member'};
+test('members of the explicitly trusted group may use stock and bookings but not other chats when allowlist is enforced',async()=>{
+ const h=harness({enforceAllowlist:true,allowGroupMembers:true}),member={...group,userId:'unlisted-group-member'};
  assert.equal(await h.send('#สต็อกกล้อง',{...member,groupId:'other'}),null);
  assert.equal(await h.send('#สต็อกกล้อง',{...member,type:'user'}),null);
  assert(json(await h.send('#สต็อกกล้อง',member)).includes('DemoCam'));
@@ -314,6 +314,21 @@ test('members of the explicitly trusted group may use stock and bookings but not
  const draft=await h.send('#ส่งข้อความ '+raw,member);assert(token(draft));assert.equal(h.writes.length,0);
  await h.send(token(draft),group);assert.equal(h.writes.length,0);
  await h.send(token(draft),member);assert.equal(h.writes.length,1);
+});
+
+test('default open mode works across other groups and rooms while isolating drafts per chat and user',async()=>{
+ const h=harness({groupId:'',staffIds:[],allowStaffDm:false,allowGroupMembers:false});
+ const otherGroup={type:'group',groupId:'another-group',userId:'someone-else'};
+ const roomA={type:'room',roomId:'room-a',userId:'someone-else'};
+ const roomB={type:'room',roomId:'room-b',userId:'someone-else'};
+ assert.notEqual(scope(roomA),scope(roomB));
+ assert(json(await h.send('#สต็อกกล้อง',otherGroup)).includes('DemoCam'));
+ assert(json(await h.send('#สต็อกกล้อง',roomA)).includes('DemoCam'));
+ const draft=await h.send(form,otherGroup), confirmCmd=token(draft);
+ await h.send(confirmCmd,roomA);
+ assert.equal(h.writes.length,0);
+ await h.send(confirmCmd,otherGroup);
+ assert.equal(h.writes.length,1);
 });
 
 test('real postback routing: quote selection seeds booking, fills missing fields, then confirms only once',async()=>{
