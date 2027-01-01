@@ -81,6 +81,28 @@ test('signed HTTP requests, unsigned rejection and health endpoint',async(t)=>{
   assert.equal((await fetch(base+'/line/webhook',{method:'POST',body:raw,headers})).status,200);
   assert.equal(received,1);
 });
+test('webhook error log records safe static category without leaking message or secret',async(t)=>{
+  const logs=[];
+  const server=createServer(config,{log:m=>logs.push(m),handler:async event=>{
+    if(event.webhookEventId==='timeout-ev')throw Object.assign(new Error('secret-customer-phone-0812345678'),{name:'TimeoutError'});
+    if(event.webhookEventId==='notion-ev')throw Object.assign(new Error('token-leak-xyz'),{name:'NotionStoreError'});
+    if(event.webhookEventId==='line-ev')throw new Error('LINE reply status 500');
+    throw new Error('private-note-leak');
+  }});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const raw=JSON.stringify({events:[{webhookEventId:'timeout-ev'},{webhookEventId:'notion-ev'},{webhookEventId:'line-ev'},{webhookEventId:'other-ev'}]});
+  const headers={'x-line-signature':createHmac('sha256',config.channelSecret).update(raw).digest('base64')};
+  assert.equal((await fetch(base+'/line/webhook',{method:'POST',body:raw,headers})).status,200);
+  await server.drain();
+  assert.deepEqual(logs,[
+    'Webhook event could not be completed (timeout)',
+    'Webhook event could not be completed (notion_error)',
+    'Webhook event could not be completed (line_reply_error)',
+    'Webhook event could not be completed (unexpected_error)',
+  ]);
+});
 test('safe defaults',()=>{const c=readConfig({});assert.equal(c.port,3100);assert.equal(c.appMode,'production');assert.equal(c.discovery,false);assert.equal(c.llmModel,'gemini-3.5-flash-lite');});
 
 test('group-wide member authorization is explicit and limited to the configured group',()=>{

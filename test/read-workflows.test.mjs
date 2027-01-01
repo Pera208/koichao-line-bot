@@ -283,4 +283,38 @@ test('filtered pickup-today dashboard shows real overdue reminder instead of fak
  assert.equal(metricValue(card,'เกินกำหนด'),undefined);
  assert.match(json(card),/มีงานเกินกำหนด 1 รายการ/);
 });
+test('availability, stock, selector and calendar filters all render info Flex filterCards',async()=>{
+ const h=harness();
+ const avail=await h.handle('available','2027-01-10 | 2027-01-12');
+ const availPanel=await h.flow.handle(findActions(avail,'available-filter')[0],{source:src});
+ assert.equal(availPanel.type,'flex');assert.match(json(availPanel),/#245B9E/);
+ const stock=await h.handle('stock');
+ const stockPanel=await h.flow.handle(findActions(stock,'stock-filter')[0],{source:src});
+ assert.equal(stockPanel.type,'flex');assert.match(json(stockPanel),/#245B9E/);
+ const sel=await h.handle('select-payment');
+ const selPanel=await h.flow.handle(findActions(sel,'selector-filter')[0],{source:src});
+ assert.equal(selPanel.type,'flex');assert.match(json(selPanel),/#245B9E/);
+ const cal=await h.handle('calendar');
+ const calPanel=await h.flow.handle(findActions(cal,'calendar-filter').find(a=>a.label==='ตัวกรอง'),{source:src});
+ assert.equal(calPanel.type,'flex');assert.match(json(calPanel),/#245B9E/);
+});
+test('active read views use listActiveBookings when available while revenue keeps full listBookings',async()=>{
+ let activeCalls=0,fullCalls=0;
+ const inv=[{id:'c1',name:'Canon FTb',pricePerDay:150,status:'Available',condition:'Good'}];
+ const activeRows=[{id:'a1',ref:'KC-A1',cameraIds:['c1'],customer:'Active',startDate:'2027-01-10',endDate:'2027-01-11',status:'Pending',quotedAmount:300,amountPaid:0}];
+ const store={
+  listInventory:async()=>inv,
+  listActiveBookings:async()=>{activeCalls++;return activeRows;},
+  listBookings:async()=>{fullCalls++;return activeRows;},
+ };
+ const state=createStaffState({now:()=>new Date('2027-01-07T04:00:00Z').getTime()});
+ const flow=createReadWorkflows({store,state,now:()=>new Date('2027-01-07T04:00:00Z'),scope:s=>s.userId+':read',handle:async()=>null});
+ await flow.home({source:src});
+ await flow.handle({action:'today',input:''},{source:src});
+ await flow.handle({action:'calendar',input:''},{source:src});
+ await flow.handle({action:'stock',input:''},{source:src});
+ assert.equal(activeCalls,4);assert.equal(fullCalls,0);
+ await flow.handle({action:'revenue',input:'2027-01'},{source:src});
+ assert.equal(fullCalls,1);
+});
 

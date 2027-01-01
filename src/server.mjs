@@ -80,7 +80,16 @@ export function createServer(config, {fetchImpl = fetch, handler, log = console.
             if(seen.size>=2000) seen.delete(seen.keys().next().value);
             seen.set(id,Date.now());
           }
-          try { await handle(event); } catch { log('Webhook event could not be completed'); }
+          try { await handle(event); } catch (error) {
+            const category = error?.name === 'TimeoutError' || error?.name === 'AbortError' || error?.status === 504
+              ? 'timeout'
+              : error?.name === 'NotionStoreError'
+                ? 'notion_error'
+                : typeof error?.message === 'string' && error.message.startsWith('LINE reply status ')
+                  ? 'line_reply_error'
+                  : 'unexpected_error';
+            log(`Webhook event could not be completed (${category})`);
+          }
         }
       })();
       inflight.add(work);try{await work;}finally{inflight.delete(work);}

@@ -4,6 +4,7 @@
 import {bangkokDate,normalizeDate,nativeGemmaJson} from './extraction.mjs';
 import {resolveCamera} from './rental-domain.mjs';
 import {datesIn,scanDateExpressions} from './booking-dates.mjs';
+import {toArabicDigits as digits} from './booking-fields.mjs';
 export {datesIn,scanDateExpressions} from './booking-dates.mjs';
 
 const groups={
@@ -29,7 +30,6 @@ const fieldLabel={customer:'ชื่อลูกค้า',customerContact:'ต
 const fieldsList=['customer','customerContact','address','returnLocation','cameras','camera','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt'];
 const canonicalKeys=new Set([...fieldsList.filter(k=>k!=='cameras')]);
 const present=v=>v!==null&&v!==undefined&&v!=='';
-const digits=s=>String(s??'').replace(/[๐-๙]/g,x=>String('๐๑๒๓๔๕๖๗๘๙'.indexOf(x)));
 const compareText=s=>fold(s).replace(/\s+/g,' ').trim();
 const compactText=s=>fold(s).replace(/[\s\-–—_.]/g,'');
 const unique=arr=>[...new Set(arr)];
@@ -360,4 +360,4 @@ export async function parseBookingIntake(input,{inventory,now=new Date(),model,e
  const issues=unique([...generalIssues,...Object.entries(fieldIssues).flatMap(([key,msgs])=>msgs.map(m=>(fieldLabel[key]??key)+': '+m))]);
  return {fields,issues,warnings,usedModel,fieldIssues,handledLocally,providerUnavailable};
 }
-export function createIntakeModel(config,fetchImpl=fetch){return (text,prompt)=>nativeGemmaJson(text,prompt,config,fetchImpl,34000);}
+export function createIntakeModel(config,fetchImpl=fetch){return (text,prompt)=>nativeGemmaJson(text,prompt,config,fetchImpl,22000);}

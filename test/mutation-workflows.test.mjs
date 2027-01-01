@@ -242,4 +242,19 @@ test('create confirm reuses fresh executor inventory snapshot without redundant 
  assert.equal(h.calls.inventory-beforeInv,1);
  assert.equal(h.calls.bookings-beforeBook,1);
 });
+test('immediate create confirm preserves ดูใน Notion button for 32-hex id and concurrent confirms isolate snapshots',async()=>{
+ const h=harness({bookings:[]});
+ const hexId='01234567-89ab-cdef-0123-456789abcdef';
+ h.store.createBooking=async draft=>{const b={id:hexId,...draft,status:'Pending',paymentStatus:null,amountPaid:null,pickedUpAt:null,returnedAt:null};h.rows.push(b);h.creates.push(draft);return structuredClone(b);};
+ const {token:t1}=h.state.stage(h.scope(staff),{kind:'create',draft:{ref:'KC-HEX1',customer:'ทดสอบ1',cameraIds:['cam1'],startDate:'2027-01-08',endDate:'2027-01-09',quotedAmount:200,pickupMethod:'EMS',returnMethod:'EMS'}});
+ const {token:t2}=h.state.stage(h.scope(other),{kind:'create',draft:{ref:'KC-HEX2',customer:'ทดสอบ2',cameraIds:['cam2'],startDate:'2027-01-08',endDate:'2027-01-09',quotedAmount:300,pickupMethod:'EMS',returnMethod:'EMS'}});
+ let invCount=0;
+ const origInv=h.store.listInventory;
+ h.store.listInventory=async()=>{invCount++;const rows=await origInv();return invCount===1?rows:[rows[0],{...rows[1],name:'Instax Revised'}];};
+ const [r1,r2]=await Promise.all([h.handle('confirm',t1,staff),h.handle('confirm',t2,other)]);
+ assert.match(body(r1),/ดูใน Notion/);
+ assert.match(body(r1),/https:\/\/www\.notion\.so\/0123456789abcdef0123456789abcdef/);
+ assert.match(body(r1),/Canon FTb/);
+ assert.match(body(r2),/Instax Revised/);
+});
 

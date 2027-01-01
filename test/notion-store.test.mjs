@@ -283,3 +283,21 @@ test("staff booking detail reads authorized customer fields and stable Notion li
   assert.deepEqual(requests[1].body.properties.Customer,{title:[{type:"text",text:{content:"Corrected synthetic"}}]});
   assert.deepEqual(requests[1].body.properties["Return Location"],{rich_text:[]});
 });
+test("listActiveBookings filters Pending/Renting and falls back to full query on HTTP 400", async()=>{
+  const activeRow=booking("active-1");
+  const {store,requests}=fixture(
+    response({results:[activeRow],has_more:false}),
+    {ok:false,status:400,json:async()=>({message:"status type mismatch"})},
+    response({results:[activeRow],has_more:false}),
+  );
+  const first=await store.listActiveBookings();
+  assert.equal(first.length,1);
+  assert.deepEqual(requests[0].body.filter,{or:[
+    {property:"Status",select:{equals:"Pending"}},
+    {property:"Status",select:{equals:"Renting"}},
+  ]});
+  const second=await store.listActiveBookings();
+  assert.equal(second.length,1);
+  assert.equal(requests[1].body.filter.or.length,2);
+  assert.equal(requests[2].body.filter,undefined);
+});

@@ -11,14 +11,19 @@ const isActive = booking => ['pending', 'renting'].includes(statusOf(booking?.st
 const isAssociated = (booking, cameraId) => Array.isArray(booking?.cameraIds)
   && booking.cameraIds.includes(cameraId);
 
+const parseDateCache = new Map();
 function parseDate(value) {
   if (typeof value !== 'string' || !DATE_PATTERN.test(value) || value.startsWith('0000-')) {
     throw new Error('วันที่ไม่ถูกต้อง: ใช้รูปแบบ YYYY-MM-DD');
   }
+  const cached = parseDateCache.get(value);
+  if (cached !== undefined) return cached;
   const ms = Date.parse(value + 'T00:00:00.000Z');
   if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 10) !== value) {
     throw new Error('วันที่ไม่ถูกต้อง: ใช้วันที่จริงในรูปแบบ YYYY-MM-DD');
   }
+  if (parseDateCache.size >= 4096) parseDateCache.delete(parseDateCache.keys().next().value);
+  parseDateCache.set(value, ms);
   return ms;
 }
 
@@ -124,7 +129,7 @@ export function checkAvailability({ camera, startDate, endDate, bookings, exclud
       if (!conflicts.includes(booking)) conflicts.push(booking);
       reasons.push('มีรายการจอง Pending/Renting ที่วันที่ไม่สมบูรณ์ จึงยังยืนยันความว่างไม่ได้');
     } else if (referenceDate && statusOf(booking.status)==='renting' && range.end < referenceDate) {
-      conflicts.push(booking);
+      if (!conflicts.includes(booking)) conflicts.push(booking);
       reasons.push('รายการเช่าเลยวันคืนแล้วแต่ยังไม่บันทึกคืน จึงยังยืนยันความว่างไม่ได้');
     } else if (overlaps(range, requested)) {
       if (!conflicts.includes(booking)) conflicts.push(booking);

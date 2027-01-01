@@ -503,3 +503,12 @@ test('uncertain durable outcome is never reported as nothing saved by cancel or 
   await h.send(token(review),group);assert.equal(h.writes.length,0);
  }
 });
+test('ephemeral read and navigation taps never write :read or :nav to durable state',async()=>{
+ const h=harness();
+ await h.send('ค่อยเช่า',group);
+ await h.send('#ตารางเช่า',group);
+ await h.send('#สต็อกกล้อง',group);
+ await h.send('#คำนวณราคา',group);
+ assert.equal(h.rawState.getSession(scope(group)+':nav'),null);
+ assert.equal(h.rawState.getSession(scope(group)+':read'),null);
+});

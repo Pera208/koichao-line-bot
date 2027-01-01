@@ -124,16 +124,16 @@ function parseModelJson(value) {
 }
 function parsedText(value){return validateExtraction(parseModelJson(value));}
 
-export async function nativeGemmaJson(input,systemInstruction,config,fetchImpl=fetch,budgetMs=42000) {
+export async function nativeGemmaJson(input,systemInstruction,config,fetchImpl=fetch,budgetMs=25000) {
   if(!config.llmKey||!nativeGemma(config))throw new Error('Hosted Gemma not configured');
-  const start=Date.now(), deadline=start+Math.max(4000,Math.min(42000,budgetMs));
+  const start=Date.now(), deadline=start+Math.max(4000,Math.min(25000,budgetMs));
   const models=[config.llmModel];
   if(config.llmModel!=='gemini-3.5-flash-lite'&&hostedGemma.has(config.llmFallbackModel)&&config.llmFallbackModel!==config.llmModel) models.push(config.llmFallbackModel);
   let last;
   for(let i=0;i<models.length;i++){
     const remaining=deadline-Date.now();
     if(remaining<4000)break;
-    const timeout=i===0&&models.length>1?Math.min(28000,remaining):remaining;
+    const timeout=i===0&&models.length>1?Math.min(18000,remaining):remaining;
     try {
       const response=await fetchImpl('https://generativelanguage.googleapis.com/v1beta/models/'+models[i]+':generateContent',{
         method:'POST',headers:{'x-goog-api-key':config.llmKey,'content-type':'application/json'},

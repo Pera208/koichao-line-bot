@@ -8,6 +8,7 @@ import {bookingFingerprint,createMutationExecutor,preflightPickup} from './opera
 import {planNaturalAmendment} from './amendment-intent.mjs';
 import {scanDateExpressions} from './booking-dates.mjs';
 import {FIELD_ALIASES as aliases,METHOD_MAP as methods,toArabicDigits as digits,parseThaiMoney,normalizeScheduledTime} from './booking-fields.mjs';
+import {notionPageUrl} from './notion-store.mjs';
 
 const {textMessage,quickAction,withQuick,operationResultCard}=cards;
 const mutationActions=new Set(['pickup','return','edit','editform','amendment','payment','paymentmode','editprice','cancelbooking','confirm','canceldraft']);
@@ -185,8 +186,7 @@ function paymentPatch(b,parsed){
 const PAY_MODES=new Set(['additional','cumulative','full']);
 export function createMutationWorkflows({store,state,now=()=>new Date(),scope,stage,reads=()=>Promise.all([store.listInventory(),store.listBookings()]),intakeModel,readFlows}={}){
   if(!store||!state||!scope||!stage)throw Error('Missing mutation dependencies');
-  let lastSnapshot=null;
-  const executor=createMutationExecutor({store,now,onSnapshot:snapshot=>{lastSnapshot=snapshot;}});
+  const executor=createMutationExecutor({store,now});
   const sessionFor=src=>state.getSession(scope(src));
   const openSession=(src,purpose,data={})=>{const session={purpose,nonce:randomBytes(8).toString('hex'),...data};state.setSession(scope(src),session);return session;};
   const stillActive=(src,session)=>!session||sessionFor(src)?.nonce===session.nonce;
@@ -300,9 +300,8 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
       const labels={done:'รายการนี้บันทึกแล้ว',in_progress:'กำลังบันทึกรายการนี้',uncertain:'ผลการบันทึกยังไม่แน่นอน กรุณาตรวจ Notion ก่อนทำซ้ำ',expired:'ร่างหมดอายุ กรุณาสร้างใหม่',cancelled:'ร่างนี้ถูกยกเลิกหรือไม่ผ่านการตรวจสอบ',missing:'ไม่พบร่างของคุณ กรุณาสร้างใหม่'};
       return msg(labels[entry.status]??'ไม่สามารถดำเนินการได้',entry.result?.code?[button('ดูการจอง','bookingdetails',entry.result.code)]:[button('ตารางเช่า','calendar')]);
     }
-    let saved;
-    lastSnapshot=null;
-    try{saved=await executor.execute(entry.operation);}
+    let saved,snapshot=null;
+    try{saved=await executor.execute(entry.operation,{onSnapshot:s=>{snapshot=s;}});}
     catch(error){
       const uncertain=error?.uncertain!==false;
       try{state.fail(scope(src),token,{uncertain,result:{ok:false}});clearMatching(src,token);}catch{}
@@ -315,8 +314,7 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
     catch{return msg('อาจบันทึกแล้ว แต่บันทึกสถานะยืนยันไม่สำเร็จ กรุณาตรวจ Notion ก่อนทำซ้ำ',[button('ดูการจอง','bookingdetails',ref)]);}
     // Reuse the fresh inventory snapshot from executor when available to cut redundant reads.
     // Results remain explicit if one optional display read fails. Never report a successful write as failed.
-    let detail=b,inventory=lastSnapshot?.inventory??[];
-    lastSnapshot=null;
+    let detail=b,inventory=snapshot?.inventory??[];
     if(!inventory.length){
       try{const [list,current]=await Promise.all([store.listInventory(),store.getBooking(b.id)]);inventory=list;detail=current??b;}catch{}
     }
@@ -328,7 +326,8 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
     if(detail.status==='Pending'&&detail.startDate<=today&&today<=detail.endDate)next.push(action('ส่งมอบกล้อง','pickup',ref));
     if(detail.status==='Renting')next.push(action('รับคืนกล้อง','return',ref));
     if(entry.operation.kind==='create')next.push(action('จองใหม่','book'));
-    if(detail.notionUrl)next.push(cards.uriAction('ดูใน Notion',detail.notionUrl));
+    const notionUrl=detail.notionUrl??notionPageUrl(detail.id);
+    if(notionUrl)next.push(cards.uriAction('ดูใน Notion',notionUrl));
     return operationResultCard({title,rows,warning:saved.warning,includeCustomerFields:true,actions:next});
   }
   async function handle(command,event){

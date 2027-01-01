@@ -185,3 +185,10 @@ test('payment state ignores stale Notion select; unknown/zero/partial/full/excep
   assert.equal(state(100,null).status,'Unknown');assert.equal(state(100,null).paid,100);
   assert.equal(state(100,200,{status:'Cancelled'}).status,'Partial');
 });
+test('overdue renting booking is recorded only once in conflicts',()=>{
+  const overdue=booking({id:'ovd-1',status:'Renting',startDate:'2027-01-01',endDate:'2027-01-03'});
+  const result=availability({bookings:[overdue],startDate:'2027-01-05',endDate:'2027-01-06',referenceDate:'2027-01-07'});
+  assert.equal(result.available,false);
+  assert.equal(result.conflicts.length,1);
+  assert.equal(result.conflicts[0].id,'ovd-1');
+});

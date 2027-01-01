@@ -694,6 +694,18 @@ export function noticeCard({title='ดำเนินการไม่สำเ
   const body=[message?labelText(message,{weight:'bold',color:PALETTE[tone],maxChars:500}):null,...asArray(details).filter(x=>typeof x==='string'&&x.trim()).slice(0,6).map(x=>labelText(x,{size:'sm',maxChars:400})),...genericRows(asArray(details).filter(x=>typeof x?.label==='string'),true)].filter(Boolean);
   return card(title,subtitle,body,quick,contextualFooter(actions,{primary}),{tone});
 }
+export function filterCard({title='ตัวกรอง',subtitle='ปรับเงื่อนไขการแสดงรายการ',details=[],choices=[],footer=[],quick=[]}={}){
+  const primary=actionArray(choices);
+  const grid=[];
+  for(let i=0;i<Math.min(primary.length,12);i+=2){
+    const pair=primary.slice(i,i+2);
+    grid.push(pair.length===2?buttonRow(pair,{links:false}):flexButton(pair[0]));
+  }
+  const body=[...genericRows(asArray(details).filter(x=>typeof x?.label==='string'),true),...(grid.length?[...(asArray(details).length?[divider()]:[]),...grid]:[])];
+  const overflow=primary.slice(12);
+  const footerRows=actionArray(footer).slice(0,2);
+  return card(title,subtitle,body,[...overflow,...asArray(quick)],footerRows.length?[buttonRow(footerRows,{links:true})]:[],{tone:'blue',altText:`${title} · ${subtitle}`});
+}
 export function draftCard({title='สร้างการจอง — ฉบับร่าง',summary,rows, prompt,warnings,issueDetails,actions=[],quick=[],subtitle,optionalText,primary=true}={}){
   const fields=typeof summary==='string'?[summary]:asArray(summary);
   const body=[...fields.filter(Boolean).slice(0,6).map(x=>labelText(x,{size:'sm',maxChars:300})),...genericRows(rows,true),

@@ -49,9 +49,33 @@ function seedFrom(input){
  const origin=safeOrigin(seed.returnTo);if(origin)out.returnTo=origin;
  return out;
 }
+function createEphemeralSessions({ttlMs=15*60*1000,maxEntries=1000,now=()=>Date.now()}={}){
+ const sessions=new Map();
+ const prune=at=>{for(const [k,v] of sessions)if(v.expiresAt<=at)sessions.delete(k);};
+ const read=(key,touch)=>{
+  const at=now(),entry=sessions.get(key);
+  if(!entry)return null;
+  if(entry.expiresAt<=at){sessions.delete(key);return null;}
+  if(touch){entry.expiresAt=at+ttlMs;sessions.delete(key);sessions.set(key,entry);}
+  return structuredClone(entry.value);
+ };
+ return {
+  getSession:key=>read(key,true),
+  peekSession:key=>read(key,false),
+  setSession(key,value){
+   const at=now();prune(at);
+   if(sessions.has(key))sessions.delete(key);
+   while(sessions.size>=maxEntries)sessions.delete(sessions.keys().next().value);
+   sessions.set(key,{value:structuredClone(value),expiresAt:at+ttlMs});
+  },
+  clearSession(key){sessions.delete(key);},
+ };
+}
 export function createOperations(config,{store,state,intakeModel,now=()=>new Date(),refFactory=()=>`KC-${randomBytes(4).toString('hex').toUpperCase()}`}={}){
  if(!store||!state)throw Error('Missing operations dependencies');
  const reads=()=>Promise.all([store.listInventory(),store.listBookings()]);
+ const navState=createEphemeralSessions({now:()=>now().getTime()});
+ const readScope=src=>scope(src)+':read',navScope=src=>scope(src)+':nav';
  function stage(src,op,title,rows,warnings=[],oldToken=null,options={}){
   const pending=oldToken?state.replacePending(scope(src),oldToken,op):state.stage(scope(src),op);
   if(!pending)throw Error('ร่างเดิมเปลี่ยนสถานะหรือหมดอายุ กรุณาสร้างร่างใหม่');
@@ -62,15 +86,14 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    const prior=state.getSession(scope(src));
    state.setSession(scope(src),{purpose:'mutation-pending',nonce:randomBytes(8).toString('hex'),token,kind:op.kind,bookingId:op.bookingId,card,...((op.returnOrigin??prior?.returnOrigin)?{returnOrigin:op.returnOrigin??prior.returnOrigin}:{})});
   }
-  state.setSession(scope(src)+':nav',{foreground:'workflow'});
+  navState.setSession(navScope(src),{foreground:'workflow'});
   return card;
  }
  const booking=createBookingFlow({store,reads,state,now,refFactory,intakeModel,scope,stage});
- const readScope=src=>scope(src)+':read',navScope=src=>scope(src)+':nav';
- const readFlows=createReadWorkflows({reads,store,state,now,scope:readScope,handle,intakeModel});
+ const readFlows=createReadWorkflows({reads,store,state:navState,now,scope:readScope,handle,intakeModel});
  const mutation=createMutationWorkflows({store,state,now,scope,stage,reads,intakeModel,readFlows});
  function activeWorkflow(src){const active=state.getSession(scope(src));return isWorkflow(active)?active:null;}
- function foreground(src,kind){state.setSession(navScope(src),{foreground:kind,nonce:randomBytes(8).toString('hex')});}
+ function foreground(src,kind){navState.setSession(navScope(src),{foreground:kind,nonce:randomBytes(8).toString('hex')});}
  // Postbacks may outlive the workflow shown on their card. Scope both
  // cancel and resume to that exact workflow version; typed commands remain
  // intentional commands against the current workflow. Read cancellation is
@@ -81,7 +104,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   if(!response||typeof response!=='object')return response;
   const serialized=JSON.stringify(response);
   if(!serialized.includes('#ยกเลิก')&&!serialized.includes('cancel-workflow')&&!serialized.includes('resume-workflow')&&!serialized.includes('booking-resume')&&!serialized.includes('cancelinput'))return response;
-  const active=activeWorkflow(src),nav=state.getSession(navScope(src));
+  const active=activeWorkflow(src),nav=navState.getSession(navScope(src));
   const wkey=workflowKey(active),nkey=nav?.nonce;
   const output=structuredClone(response);
   function walk(node){
@@ -114,7 +137,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   if(!active)return {status:'missing'};
   const outcome=active.token?state.cancel(scope(src),active.token):{status:'cancelled'};
   if(outcome.status!=='in_progress'){
-    state.clearSession(scope(src));state.clearSession(readScope(src));foreground(src,'menu');
+    state.clearSession(scope(src));navState.clearSession(readScope(src));foreground(src,'menu');
   }
   return outcome;
  }
@@ -128,7 +151,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    if(outcome.status!=='in_progress')state.clearSession(scope(src));
    return terminalNotice(outcome,active)??msg('ร่างนี้ถูกยกเลิกแล้ว',[postbackAction('กลับเมนู','menu')]);
   }
-  state.clearSession(readScope(src));foreground(src,'workflow');
+  navState.clearSession(readScope(src));foreground(src,'workflow');
   if(isBookingSession(active))return booking.resume(src);
   if(active.purpose==='mutation-pending'){
    if(state.inspect(scope(src),active.token))return active.card;
@@ -213,7 +236,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
     }catch{}
   }
   try{
-   const active=activeWorkflow(src),nav=state.getSession(navScope(src)),mode=nav?.foreground;
+   const active=activeWorkflow(src),nav=navState.getSession(navScope(src)),mode=nav?.foreground;
    if((workflowControls.has(action)||action==='cancelinput')&&event.invocation==='postback'){
     const expected=action==='cancelinput'?nav?.nonce:workflowKey(active);
     if(!expected||input!==expected)return msg('ปุ่มนี้หมดอายุหรือไม่ตรงกับรายการปัจจุบัน',active?[resumeButton(active),postbackAction('กลับเมนู','menu')]:[postbackAction('กลับเมนู','menu')]);
@@ -229,16 +252,16 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
       ...(active?.returnOrigin&&readFlows.navigationBack?[readFlows.navigationBack(active.returnOrigin,src)].filter(Boolean):[]),
       postbackAction('กลับเมนู','menu')]);
    }
-   if(action==='cancelinput'){const waiting=state.getSession(readScope(src));state.clearSession(readScope(src));if(mode==='read')foreground(src,'menu');return msg(waiting?'ยกเลิกการค้นหาแล้ว':'ไม่มีการค้นหาที่ค้างอยู่',active?[resumeButton(active),postbackAction('ยกเลิกร่าง','cancel-workflow')]:[postbackAction('กลับเมนู','menu')]);}
+   if(action==='cancelinput'){const waiting=navState.getSession(readScope(src));navState.clearSession(readScope(src));if(mode==='read')foreground(src,'menu');return msg(waiting?'ยกเลิกการค้นหาแล้ว':'ไม่มีการค้นหาที่ค้างอยู่',active?[resumeButton(active),postbackAction('ยกเลิกร่าง','cancel-workflow')]:[postbackAction('กลับเมนู','menu')]);}
    if(action==='menu'||action==='help'){
-    state.clearSession(readScope(src));foreground(src,'menu');
+    navState.clearSession(readScope(src));foreground(src,'menu');
     if(action==='help')return null;
     const options={resumeDraft:Boolean(isBookingSession(active)),resumeWorkflow:Boolean(active&&!isBookingSession(active))};
     return config.notionReadEnabled?await readFlows.home(event,options):mainMenuCard(options);
    }
    if(action==='resume-workflow'||action==='booking-resume')return resume(src,event);
    if(action==='resume-input'){
-    const readSession=state.getSession(readScope(src));
+    const readSession=navState.getSession(readScope(src));
     if(!input.trim())return mode==='read'&&readSession?msg('ส่งข้อมูลที่ต้องการ',[postbackAction('กลับเมนู','menu')]):active?resume(src,event):msg('เลือกเมนูที่ต้องการก่อน',[postbackAction('กลับเมนู','menu')]);
     if(!active&&!readSession)return msg('ยังไม่มีรายการที่รอข้อมูล เลือกเมนูหรือใช้ #ถามร้าน ตามด้วยคำถาม',[postbackAction('กลับเมนู','menu')]);
     return handleIncoming({...event,activated:true,invocation:'explicit-input',message:{type:'text',text:input}});
@@ -256,12 +279,12 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    if(draftActions.has(action)){
     if(active&&!(active.purpose==='draft-selection')&&!(action==='draft-book'&&isBookingSession(active)))return interrupted(src,active);
     if(active?.purpose==='draft-selection'&&!['draft-pick','draft-page'].includes(action)&&active.kind!==action)return interrupted(src,active);
-    state.clearSession(readScope(src));foreground(src,'workflow');
+    navState.clearSession(readScope(src));foreground(src,'workflow');
     return await draftRoute(command,event);
    }
    if(bookingActions.has(action)){
     if(active&&!isBookingSession(active))return interrupted(src,active);
-    state.clearSession(readScope(src));foreground(src,'workflow');
+    navState.clearSession(readScope(src));foreground(src,'workflow');
     if(action==='booking-choice')return booking.choose(src,input);
     if(action==='book')return active?booking.resume(src):booking.start(src);
     if(action==='bookform')return booking.start(src,{structured:true});
@@ -292,7 +315,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
        (['payment','paymentmode'].includes(action)&&active.purpose==='mutation-payment'&&ref===active.ref)||
        (['edit','editform','amendment'].includes(action)&&active.purpose==='mutation-edit'&&ref===active.ref));
     if(active&&!sameMutation)return interrupted(src,active);
-    state.clearSession(readScope(src));foreground(src,'workflow');
+    navState.clearSession(readScope(src));foreground(src,'workflow');
     return await mutation.handle(command,event);
    }
    return await readRoute(command,event);
@@ -306,7 +329,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   const src=event.source,text=event.message?.text;
   if(event.activated!==true||!authorized(src,config)||!config.notionReadEnabled||typeof text!=='string'||!text.trim()||text.trim().startsWith('#'))return null;
   try{
-   const active=activeWorkflow(src),readSession=state.getSession(readScope(src)),mode=state.getSession(navScope(src))?.foreground;
+   const active=activeWorkflow(src),readSession=navState.getSession(readScope(src)),mode=navState.getSession(navScope(src))?.foreground;
    if(['ยกเลิก','cancel'].includes(text.trim().toLowerCase())){
     // Bare cancellation is never implicit, even inside deliberate input.
     return msg('ใช้ #ยกเลิกร่าง หรือกดปุ่มยกเลิกร่างเพื่อยกเลิกรายการ',[...(active?[postbackAction('ยกเลิกร่าง','cancel-workflow')]:[]),postbackAction('กลับเมนู','menu')]);
@@ -326,9 +349,9 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
  function inputPromptKey(src){
   if(!authorized(src,config))return null;
   const peek=state.peekSession??state.getSession;
-  const nav=peek(navScope(src));if(!nav)return null;
+  const nav=navState.peekSession(navScope(src));if(!nav)return null;
   const work=nav.foreground==='workflow'?peek(scope(src)):null;
-  const selected=nav.foreground==='read'?peek(readScope(src)):isWorkflow(work)?work:null;
+  const selected=nav.foreground==='read'?navState.peekSession(readScope(src)):isWorkflow(work)?work:null;
   if(!selected||selected.processing||selected.loading||selected.passive)return null;
   const textRead=new Set(['availability-query','quote-query','business-query','revenue-query','calendar-search','stock-search','booking-selector']);
   const textWorkflow=new Set(['booking-input','mutation-edit','mutation-payment','mutation-edit-price','draft-selection']);

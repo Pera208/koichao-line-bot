@@ -87,9 +87,9 @@ export function preflightPickup({current, inventory, bookings, now = () => new D
   return timestamp;
 }
 
-export function createMutationExecutor({store, now = () => new Date(), onSnapshot} = {}) {
+export function createMutationExecutor({store, now = () => new Date(), onSnapshot: defaultOnSnapshot} = {}) {
   let tail = Promise.resolve();
-  async function create(operation) {
+  async function create(operation, onSnapshot) {
     const {draft, expectedRates} = operation;
     keys(draft, ['ref','customer','cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','customerContact','address','returnLocation','pickupScheduledAt','returnScheduledAt']);
     require(safeId(draft.ref) && validText(draft.customer), 'ข้อมูลการจองไม่ครบถ้วน');
@@ -124,7 +124,7 @@ export function createMutationExecutor({store, now = () => new Date(), onSnapsho
       throw failure('ไม่ทราบผลการสร้างรายการ กรุณาตรวจสอบ Notion ก่อนทำรายการใหม่', true);
     }
   }
-  async function update(operation) {
+  async function update(operation, onSnapshot) {
     const {kind, bookingId, expectedFingerprint, expectedRates} = operation;
     const input = operation.patch ?? {};
     require(safeId(bookingId) && typeof expectedFingerprint === 'string', 'รหัสรายการหรือข้อมูลยืนยันไม่ครบถ้วน');
@@ -210,18 +210,18 @@ export function createMutationExecutor({store, now = () => new Date(), onSnapsho
       throw failure('ไม่ทราบผลการแก้ไขรายการ กรุณาตรวจสอบ Notion ก่อนทำรายการใหม่',true);
     }
   }
-  async function run(operation) {
+  async function run(operation, onSnapshot) {
     try {
       require(operation && typeof operation === 'object' && ['create','edit','pickup','return','cancel','payment'].includes(operation.kind), 'ไม่รู้จักคำสั่ง');
-      return await (operation.kind === 'create' ? create(operation) : update(operation));
+      return await (operation.kind === 'create' ? create(operation, onSnapshot) : update(operation, onSnapshot));
     } catch (error) {
       if (typeof error?.uncertain === 'boolean') throw error;
       // Unexpected errors before the write are definite no-write outcomes.
       throw failure('ไม่สามารถตรวจสอบข้อมูลก่อนบันทึก กรุณาตรวจสอบและลองใหม่',false);
     }
   }
-  return { execute(operation) {
-    const work = tail.then(() => run(operation));
+  return { execute(operation, {onSnapshot = defaultOnSnapshot} = {}) {
+    const work = tail.then(() => run(operation, onSnapshot));
     tail = work.catch(() => {});
     return work;
   }};

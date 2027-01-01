@@ -104,10 +104,12 @@ function pageId(page, requiredProperties) {
   }
   return page.id;
 }
-function notionUrl(id) {
+export function notionPageUrl(id) {
+  if (typeof id !== "string") return null;
   const compact=id.replace(/-/g,"");
   return /^[0-9a-f]{32}$/i.test(compact)? "https://www.notion.so/"+compact : null;
 }
+const notionUrl = notionPageUrl;
 function normalizeInventory(page) {
   const id = pageId(page, INVENTORY_PROPERTIES);
   const p = page.properties;
@@ -225,13 +227,14 @@ export function createNotionStore(config, { fetchImpl = fetch } = {}) {
     }
   }
 
-  async function queryAll(id, properties, normalize) {
+  async function queryAll(id, properties, normalize, filter) {
     const path = filteredPath(`/data_sources/${encodeURIComponent(id)}/query`, properties);
     const items = [];
     const cursors = new Set();
     let cursor;
     do {
       const body = { page_size: 100 };
+      if (filter !== undefined) body.filter = filter;
       if (cursor !== undefined) body.start_cursor = cursor;
       const data = await request(path, "POST", body);
       if (!Array.isArray(data.results) || typeof data.has_more !== "boolean") throw malformed();
@@ -258,6 +261,22 @@ export function createNotionStore(config, { fetchImpl = fetch } = {}) {
     },
     listBookings() {
       return queryAll(bookingsDataSourceId, ALL_BOOKING_PROPERTIES, normalizeBooking);
+    },
+    async listActiveBookings() {
+      const filter = {
+        or: [
+          { property: "Status", select: { equals: "Pending" } },
+          { property: "Status", select: { equals: "Renting" } },
+        ],
+      };
+      try {
+        return await queryAll(bookingsDataSourceId, ALL_BOOKING_PROPERTIES, normalizeBooking, filter);
+      } catch (error) {
+        if (error instanceof NotionStoreError && error.status === 400) {
+          return queryAll(bookingsDataSourceId, ALL_BOOKING_PROPERTIES, normalizeBooking);
+        }
+        throw error;
+      }
     },
     async getBooking(id) {
       return normalizeBooking(await request(filteredPath(pagePath(id), ALL_BOOKING_PROPERTIES)));

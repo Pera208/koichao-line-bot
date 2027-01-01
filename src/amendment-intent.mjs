@@ -3,6 +3,7 @@
 // values, invent fields, reinterpret explicitly labelled values or write data.
 import {normalizeDate,bangkokDate} from './extraction.mjs';
 import {addDays,dateRange} from './rental-domain.mjs';
+import {toArabicDigits as digitThai} from './booking-fields.mjs';
 
 export const AMENDMENT_PLAN_PROMPT = 'Interpret a staff camera-booking amendment from sanitized semantic tokens. All Dn/Mn/Cn/Pn tokens are opaque placeholders; no actual rental data is supplied. Select ONLY field/value bindings from candidates. Return one JSON object with optional exact keys startDate,endDate,pickupMethod,returnMethod,camera,quotedAmount. Values are a single candidate placeholder, except camera which is an array of candidate placeholders. Missing fields may be omitted or null. Do not invent placeholders or fields, infer new dates/amounts, assign OLD values, supply explanations, or include any other keys. If uncertain, omit that field. START/END label dates, PICKUP/RETURN label dates or methods; PRICE labels total quote. THROUGH means date range, FROM and TO mean previous and replacement value. CAMERA or CAMERA_ALL indicates new camera selection; BOTH_METHODS means the same method is explicitly requested for both. AND means conjunction.';
 const FIELD_TYPES={startDate:'D',endDate:'D',pickupMethod:'M',returnMethod:'M',camera:'C',quotedAmount:'P'};
@@ -35,7 +36,6 @@ const methodAliases=[
 const DAYS=[['sunday','วันอาทิตย์','อาทิตย์'],['monday','วันจันทร์','จันทร์'],['tuesday','วันอังคาร','อังคาร'],['wednesday','วันพุธ','พุธ'],['thursday','วันพฤหัสบดี','วันพฤหัส','พฤหัสบดี','พฤหัส'],['friday','วันศุกร์','ศุกร์'],['saturday','วันเสาร์','เสาร์']];
 const fold=s=>s.toLowerCase().normalize('NFC');
 const latin=ch=>/[A-Za-z0-9_]/.test(ch??'');
-const digitThai=s=>s.replace(/[๐-๙]/g,ch=>String(ch.charCodeAt(0)-0x0e50));
 const matchLiteral=(source,index,value)=>{
   const end=index+value.length;
   if(source.slice(index,end)!==value)return false;
