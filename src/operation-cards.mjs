@@ -7,7 +7,6 @@ const MAX_QUICK_ACTIONS = 13;
 const DARK = '#262520';
 const MUTED = '#66635E';
 const LIGHT = '#F7F5F0';
-const BRAND='#856C4C';
 const BORDER='#E4E0D9';
 const WHITE='#FFFFFF';
 const SURFACES={green:'#E7F4EC',amber:'#FFF2DD',red:'#FCE9EA',gray:'#F4F2EE',blue:'#EAF0F8'};
@@ -215,12 +214,12 @@ function chevron(){return labelText('›',{size:'lg',color:MUTED,flex:0,gravity:
 function tappable(items,act,opts={}){
  const action=actionArray(act)[0];return horizontal([...items,action?chevron():null],{...opts,...(action?{action}:{}),paddingTop:'4px',paddingBottom:'4px'});
 }
-function tile(act,iconName,{primary=false,inline=false}={}){
+function tile(act,iconName,{primary=false,inline=false,subtle=false}={}){
  const action=actionArray(act)[0];if(!action)return null;
- const label=labelText(action.label,{align:'center',weight:'bold',color:primary?WHITE:DARK,size:'sm',...(inline?{flex:0}: {})});
- const picture=icon(iconName,20);
+ const label=labelText(action.label,{align:'center',weight:subtle?'regular':'bold',color:primary?WHITE:subtle?MUTED:DARK,size:'sm',...(inline?{flex:0}: {})});
+ const picture=icon(iconName,subtle?17:20);
  return {...(inline?horizontal([picture,label],{justifyContent:'center',alignItems:'center',spacing:'xs'}):vertical([picture,label],{alignItems:'center',spacing:'xs'})),action,flex:1,
- paddingAll:'8px',backgroundColor:primary?BRAND:WHITE,borderColor:primary?BRAND:BORDER,borderWidth:'1px',cornerRadius:'8px',height:inline?'40px':'58px',justifyContent:'center'};
+ paddingAll:subtle?'6px':'8px',backgroundColor:primary?PALETTE.primary:subtle?WHITE:LIGHT,...(primary?{borderColor:PALETTE.primary,borderWidth:'1px'}:{}),cornerRadius:'8px',height:subtle?'34px':inline?'42px':'52px',justifyContent:'center'};
 }
 function metric(label,value,tone,act,{surface=false}={}){
  const action=actionArray(act)[0];
@@ -296,8 +295,8 @@ export function mainMenuCard({today,metrics,summary,metricActions={},nextTask,re
     ...resume.map(act=>flexButton(act,{link:true})),tile(action('สร้างการจอง','#จองกล้อง'),'calendar-plus-light',{primary:true,inline:true}),
     ...Array.from({length:3},(_,i)=>horizontal(nav.slice(i*2,i*2+2).map(([label,intent,name])=>tile(action(label,intent),name)),{spacing:'xs'})),divider(),
     tappable([icon('wallet',19),labelText('รายได้และการชำระเงิน',{weight:'bold',flex:1})],action('รายได้และการชำระเงิน','#การเงิน')),
-    divider(),horizontal([tile(action('ถามร้าน','#ถามร้าน'),'chat',{inline:true}),tile(action('ช่วยเหลือ','#ช่วยเหลือ'),'help',{inline:true})],{spacing:'xs'}),...contextualFooter(actions,{primary:false})];
-  const header=[horizontal([vertical([icon('brand-camera',28)],{flex:0,width:'44px',height:'44px',backgroundColor:'#EEE5D5',cornerRadius:'8px',paddingAll:'8px',justifyContent:'center',alignItems:'center'}),vertical([labelText('ค่อยเช่า',{weight:'bold',size:'xxl'}),small('ระบบจัดการร้าน')],{flex:1})],{alignItems:'center'})];
+    horizontal([tile(action('ถามร้าน','#ถามร้าน'),'chat',{inline:true,subtle:true}),tile(action('ช่วยเหลือ','#ช่วยเหลือ'),'help',{inline:true,subtle:true})],{spacing:'xs'}),...contextualFooter(actions,{primary:false})];
+  const header=[horizontal([vertical([labelText('📷',{size:'xl',align:'center'})],{flex:0,width:'40px',height:'40px',backgroundColor:SURFACES.green,borderColor:'#CDE4D6',borderWidth:'1px',cornerRadius:'10px',justifyContent:'center',alignItems:'center'}),vertical([labelText('ค่อยเช่า',{weight:'bold',size:'xxl'}),small('ระบบจัดการร้าน')],{flex:1,spacing:'none'})],{alignItems:'center',spacing:'sm'})];
   return card('ค่อยเช่า 📷',null,body,quick??[],[],{showMenu:false,customHeader:header,altText:'ค่อยเช่า 📷 · เมนูจัดการร้าน'});
 }
 export function financeMenuCard({actions,summary,quick=[]}={}){

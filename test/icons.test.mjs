@@ -29,7 +29,7 @@ test('monochrome icon assets are square transparent PNGs and main menu uses pinn
   assert.equal(menu().type,'flex');
   if(menu().quickReply?.items?.length)check(menu().quickReply.items.filter(item=>item.imageUrl));
   const imgs=[];function walk(n){if(n&&typeof n==='object'){if(n.type==='image'&&n.url)imgs.push(n.url);for(const v of Object.values(n))walk(v);}}walk(menu());
-  for(const name of ['calendar-plus-light','calendar-search','brand-camera','wallet','arrow-up-right','arrow-down-left'])assert(imgs.some(x=>x.endsWith('/'+name+'.png')),name);
+  for(const name of ['calendar-plus-light','calendar-search','wallet','arrow-up-right','arrow-down-left'])assert(imgs.some(x=>x.endsWith('/'+name+'.png')),name);
   assert(imgs.every(x=>x.includes('/c361b649cc08a2c14ff03504bdf6d345a91046a6/')||x.includes('/f1e60640da32f2d47b16f70be61f87c81ee34e89/')));
 
 });

@@ -295,6 +295,8 @@ test('draft, creation review, edit and destructive confirmation clarify price an
 test('unified home displays live metrics and future-task dates, fixed icon URLs, not fake zeros',()=>{
  const route=postbackAction('งานวันนี้','today','scope'),m=mainMenuCard({today:'2027-01-01',metrics:{pickups:1,returns:0,overdue:2,latePickup:1,overdueReturn:1},metricActions:{pickup:route,return:route,overdue:route},nextTask:{kind:'return',date:'2027-01-02',cameraNames:'DemoCam',booking:{returnScheduledAt:'2027-01-02T18:00:00+07:00'},action:route}});
  const rendered=json(m);assert.match(rendered,/18:00 น./);assert.match(rendered,/งานถัดไป · 2 ม.ค. 2570/);assert.match(rendered,/เลยกำหนดส่งมอบ 1/);assert.match(rendered,/เลยกำหนดคืน 1/);
+ assert.match(rendered,/"text":"📷"/);assert.match(rendered,/#E7F4EC/);assert.match(rendered,/#225E48/);
+ assert.doesNotMatch(rendered,/brand-camera|#856C4C|#EEE5D5/);
  for(const name of ['calendar-plus-light','calendar-search','camera','arrow-up-right','arrow-down-left','wallet'])assert.match(rendered,new RegExp('/c361b649cc08a2c14ff03504bdf6d345a91046a6/assets/icons/'+name+'.png'));
  assert.doesNotMatch(json(mainMenuCard({dataUnavailable:true})),/"text":"0"/);
 });
