@@ -3,7 +3,7 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {bangkokDate,normalizeDate} from './extraction.mjs';
 import {parseBookingIntake,scanDateExpressions} from './booking-intake.mjs';
-import {addDays,bookingRef,checkAvailability,dateRange,quote,resolveCamera} from './rental-domain.mjs';
+import {addDays,bookingRef,checkAvailability,dateRange,quote,resolveCamera,termsSchedule} from './rental-domain.mjs';
 import {confirmCard,draftCard,noticeCard,textMessage,quickAction,withQuick,postbackAction,formatDateRange,formatDate,formatTime,formatMethod,formatMoney} from './operation-cards.mjs';
 import {FIELD_ALIASES as aliases,METHOD_MAP as methodMap,parseThaiMoney,normalizeScheduledTime} from './booking-fields.mjs';
 
@@ -45,8 +45,8 @@ function resolveDate(value,today,existingFields={},key){
   if(found.length!==1)fail('วันที่ไม่ชัดเจน กรุณาระบุวันและเดือนให้ชัด');
   return found[0];
 }
-function scheduledTime(value,day){
-  return normalizeScheduledTime(value,day);
+function scheduledTime(value,day,extraDay){
+  return normalizeScheduledTime(value,day,{allowedDays:[day,extraDay].filter(Boolean)});
 }
 function cameraList(value,inventory){
   if(typeof value!=='string')fail('ระบุชื่อกล้องก่อน');
@@ -167,8 +167,8 @@ function validate(fields,inventory,bookings,current,durationDays,anchorFields={}
   attempt('customerContact',v=>fieldText(v,150,labels.customerContact));
   attempt('address',v=>fieldText(v,400,labels.address));
   attempt('returnLocation',v=>fieldText(v,400,labels.returnLocation));
-  attempt('pickupScheduledAt',v=>scheduledTime(v,start));
-  attempt('returnScheduledAt',v=>scheduledTime(v,end));
+  attempt('pickupScheduledAt',v=>scheduledTime(v,start,start?addDays(start,-1):null));
+  attempt('returnScheduledAt',v=>scheduledTime(v,end,end?addDays(end,1):null));
   if(cameras?.length&&range&&start>=today){
     availability=cameras.map(camera=>checkAvailability({camera,startDate:start,endDate:end,bookings,referenceDate:today}));
     for(let i=0;i<availability.length;i++)if(!availability[i].available){
@@ -241,9 +241,10 @@ function receiptRows(draft,inventory,estimate,range,explicitQuote=true){
     {label:'กล้อง',value:draft.cameraIds.map(id=>inventory.find(c=>c.id===id)?.name??'ไม่พบกล้อง').join(' + ')},
     {label:'ลูกค้า',value:draft.customer},{label:'ช่วงเช่า',value:formatDateRange(draft.startDate,draft.endDate,{duration:true})},
     {label:'วิธีรับ',value:formatMethod(draft.pickupMethod,'pickup')},{label:'วิธีคืน',value:formatMethod(draft.returnMethod,'return')},
-    ...(draft.pickupScheduledAt?[{label:'เวลานัดรับ',value:formatDate(draft.startDate)+' '+formatTime(draft.pickupScheduledAt)+' น.'}]:[]),
-    ...(draft.returnScheduledAt?[{label:'เวลานัดคืน',value:formatDate(draft.endDate)+' '+formatTime(draft.returnScheduledAt)+' น.'}]:[]),
-    {label:'ราคาเช่าประมาณ',value:formatMoney(estimate.total)},{label:explicitQuote?'ยอดตกลง':'ยอดที่จะบันทึกตามราคาประมาณ',value:formatMoney(draft.quotedAmount)},
+    ...(draft.pickupScheduledAt?[{label:'เวลานัดรับ',value:formatDate(draft.pickupScheduledAt.slice(0,10))+' '+formatTime(draft.pickupScheduledAt)+' น.'}]:[]),
+    ...(draft.returnScheduledAt?[{label:'เวลานัดคืน',value:formatDate(draft.returnScheduledAt.slice(0,10))+' '+formatTime(draft.returnScheduledAt)+' น.'}]:[]),
+    ...(()=>{try{const t=termsSchedule({startDate:draft.startDate,endDate:draft.endDate});return [{label:'กำหนดคืน/ส่งขนส่ง',value:formatDate(t.returnDueDate)+' (วันถัดไป)'},{label:'เลื่อนวันได้ถึง',value:formatDate(t.rescheduleDeadline)},{label:'มัดจำตามเงื่อนไข',value:formatMoney(t.depositAmount)+' (คืนหลังตรวจกล้อง)'}];}catch{return [];}})(),
+    {label:'ราคาเช่าประมาณ'+(estimate.lines?.some(l=>l.tier&&l.tier!=='base')?' (เรท '+estimate.lines.find(l=>l.tier&&l.tier!=='base').tier+' วัน)':''),value:formatMoney(estimate.total)},{label:explicitQuote?'ยอดตกลง':'ยอดที่จะบันทึกตามราคาประมาณ',value:formatMoney(draft.quotedAmount)},
     ...(draft.customerContact?[{label:'ติดต่อ',value:draft.customerContact}]:[]),...(draft.address?[{label:'ที่อยู่/จุดรับ',value:draft.address}]:[]),...(draft.returnLocation?[{label:'จุดคืน',value:draft.returnLocation}]:[]),
     {label:'รหัสการจอง',value:draft.ref}
   ];
@@ -425,7 +426,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
     // A repeated/no-op correction must not cancel a still-valid review card.
     // Compare canonical values after validation, rather than raw wording.
     const prior=token?state.inspect(id,token):null;
-    const unchangedRates=prior?.expectedRates?.length===result.cameras.length&&result.cameras.every(c=>prior.expectedRates.some(x=>x.id===c.id&&x.pricePerDay===c.pricePerDay));
+    const sameTierRate=(a,b)=>(a??null)===(b??null); const unchangedRates=prior?.expectedRates?.length===result.cameras.length&&result.cameras.every(c=>prior.expectedRates.some(x=>x.id===c.id&&x.pricePerDay===c.pricePerDay&&sameTierRate(x.pricePerDay3Plus,c.pricePerDay3Plus)&&sameTierRate(x.pricePerDay5Plus,c.pricePerDay5Plus)&&sameTierRate(x.pricePerDay7Plus,c.pricePerDay7Plus)));
     if(token&&unchangedRates&&Object.keys({...before,...fields}).every(k=>before[k]===fields[k])){
       set(src,{...processing,purpose:'booking-draft',processing:false,lastInputDigest:digest});
       return msg('ข้อมูลตรงกับร่างเดิม ยังไม่มีการเปลี่ยนแปลง');
@@ -442,7 +443,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
     }
     const draft={ref,customer:fields.customer,cameraIds:result.cameras.map(c=>c.id),startDate:result.start,endDate:result.end,pickupMethod:fields.pickupMethod,returnMethod:fields.returnMethod,quotedAmount:has(fields,'quotedAmount')?fields.quotedAmount:result.estimate.total};
     for(const key of ['customerContact','address','returnLocation','pickupScheduledAt','returnScheduledAt'])if(present(fields[key]))draft[key]=fields[key];
-    const operation={kind:'create',draft,expectedRates:result.cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay})),explicitQuote:has(fields,'quotedAmount'),...(session.returnOrigin?{returnOrigin:session.returnOrigin}:{})};
+    const operation={kind:'create',draft,expectedRates:result.cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay,...(c.pricePerDay3Plus!=null?{pricePerDay3Plus:c.pricePerDay3Plus}:{}),...(c.pricePerDay5Plus!=null?{pricePerDay5Plus:c.pricePerDay5Plus}:{}),...(c.pricePerDay7Plus!=null?{pricePerDay7Plus:c.pricePerDay7Plus}:{})})),explicitQuote:has(fields,'quotedAmount'),...(session.returnOrigin?{returnOrigin:session.returnOrigin}:{})};
     const pending=token?state.replacePending(id,token,operation):state.stage(id,operation);
     if(!pending){
       if(stillCurrent())state.clearSession(id);
@@ -504,8 +505,9 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
       // A new review binds freshly checked rates; invalidate the old token
       // before displaying any changed estimate. Preserve explicit agreed price.
       let reviewToken=session.token,expiresAt;
-      const rates=result.cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay}));
-      const changedRates=rates.length!==op.expectedRates?.length||rates.some(c=>!op.expectedRates?.some(old=>old.id===c.id&&old.pricePerDay===c.pricePerDay));
+      const rates=result.cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay,...(c.pricePerDay3Plus!=null?{pricePerDay3Plus:c.pricePerDay3Plus}:{}),...(c.pricePerDay5Plus!=null?{pricePerDay5Plus:c.pricePerDay5Plus}:{}),...(c.pricePerDay7Plus!=null?{pricePerDay7Plus:c.pricePerDay7Plus}:{})}));
+      const sameTier=(a,b)=>(a??null)===(b??null);
+      const changedRates=rates.length!==op.expectedRates?.length||rates.some(c=>!op.expectedRates?.some(old=>old.id===c.id&&old.pricePerDay===c.pricePerDay&&sameTier(old.pricePerDay3Plus,c.pricePerDay3Plus)&&sameTier(old.pricePerDay5Plus,c.pricePerDay5Plus)&&sameTier(old.pricePerDay7Plus,c.pricePerDay7Plus)));
       if(changedRates){
         const revised={...op,draft:{...op.draft,quotedAmount:op.explicitQuote?op.draft.quotedAmount:result.estimate.total},expectedRates:rates};
         const pending=state.replacePending(id,session.token,revised);

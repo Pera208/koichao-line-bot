@@ -46,8 +46,8 @@ function dateValue(value,now,booking,key){
   if(evidence.dates.length===1&&!evidence.issues.length)return evidence.dates[0];
   fail('ระบุวันที่ชัดเจน เช่น 10/1/2570 หรือ 2027-01-10');
 }
-function schedule(value,day){
-  return checked(()=>normalizeScheduledTime(value,day,{allowClear:true}));
+function schedule(value,day,extraDay){
+  return checked(()=>normalizeScheduledTime(value,day,{allowClear:true,allowedDays:[day,extraDay].filter(Boolean)}));
 }
 function parseFields(text){
   if(typeof text!=='string'||text.length>2000)fail('กรุณาส่งข้อความไม่เกิน 2,000 ตัวอักษร');
@@ -89,8 +89,9 @@ function toPatch(fields,b,inventory,now){
     else if(['customerContact','address','returnLocation'].includes(key))patch[key]=v===null||['ล้าง','ไม่ระบุ','-'].includes(v)?null:textValue(v,key==='customerContact'?150:400,fieldNames[key]);
     else if(!['pickupScheduledAt','returnScheduledAt'].includes(key))fail('รูปแบบคำขอไม่รองรับ');
   }
-  if(own(fields,'pickupScheduledAt'))patch.pickupScheduledAt=schedule(fields.pickupScheduledAt,patch.startDate??b.startDate);
-  if(own(fields,'returnScheduledAt'))patch.returnScheduledAt=schedule(fields.returnScheduledAt,patch.endDate??b.endDate);
+  const nextStart=patch.startDate??b.startDate,nextEnd=patch.endDate??b.endDate;
+  if(own(fields,'pickupScheduledAt'))patch.pickupScheduledAt=schedule(fields.pickupScheduledAt,nextStart,nextStart?addDays(nextStart,-1):null);
+  if(own(fields,'returnScheduledAt'))patch.returnScheduledAt=schedule(fields.returnScheduledAt,nextEnd,nextEnd?addDays(nextEnd,1):null);
   if(patch.startDate&&patch.startDate!==b.startDate&&b.pickupScheduledAt&&!own(patch,'pickupScheduledAt'))patch.pickupScheduledAt=null;
   if(patch.endDate&&patch.endDate!==b.endDate&&b.returnScheduledAt&&!own(patch,'returnScheduledAt'))patch.returnScheduledAt=null;
   return patch;

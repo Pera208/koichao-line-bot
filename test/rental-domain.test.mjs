@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   dateRange, addDays, resolveCamera, bookingRef, resolveBooking, checkAvailability,
-  quote, calendarBookings, revenueSummary, derivePaymentState,
+  quote, calendarBookings, revenueSummary, derivePaymentState, termsSchedule, canReschedule,
 } from '../src/rental-domain.mjs';
 
 const camera = { id: 'c1', name: 'Fuji FinePix J10', pricePerDay: 175, status: 'Available', condition: 'Good' };
@@ -83,7 +83,7 @@ test('safety blocks missing/invalid active dates; flawed and delivery buffer war
   const flawed = availability({camera:{...camera,condition:'Flawed'}});
   assert.equal(flawed.available,true);
   assert.ok(flawed.warnings.some(w => /Flawed/.test(w)));
-  assert.ok(flawed.warnings.some(w => /buffer/.test(w) && /ไม่เพิ่ม/.test(w)));
+  assert.ok(flawed.warnings.some(w => /วันถัดไป/.test(w) && /ไม่รวม/.test(w)));
   assert.throws(() => availability({bookings:null}));
 });
 
@@ -101,8 +101,8 @@ test('In Use must be backed by valid Renting and permits nonoverlapping later da
 test('quote inclusive rates, explicit durations and precision', () => {
   assert.deepEqual(quote({cameras:[camera,other],startDate:'2027-01-01',endDate:'2027-01-03'}), {
     days:3,total:895.35,lines:[
-      {cameraId:camera.id,cameraName:camera.name,pricePerDay:175,days:3,total:525},
-      {cameraId:other.id,cameraName:other.name,pricePerDay:123.45,days:3,total:370.35},
+      {cameraId:camera.id,cameraName:camera.name,pricePerDay:175,basePricePerDay:175,tier:'base',days:3,total:525},
+      {cameraId:other.id,cameraName:other.name,pricePerDay:123.45,basePricePerDay:123.45,tier:'base',days:3,total:370.35},
     ],
   });
   assert.equal(quote({cameras:[camera],days:1}).total,175);
@@ -191,4 +191,45 @@ test('overdue renting booking is recorded only once in conflicts',()=>{
   assert.equal(result.available,false);
   assert.equal(result.conflicts.length,1);
   assert.equal(result.conflicts[0].id,'ovd-1');
+});
+
+test('tiered pricing applies 3+/5+/7+ day rates and falls back to base rate', () => {
+  const tiered = { id: 'j10', name: 'Fujifilm Finepix J10', pricePerDay: 175, pricePerDay3Plus: 165, pricePerDay5Plus: 155, pricePerDay7Plus: 140 };
+  assert.equal(quote({ cameras: [tiered], days: 1 }).total, 175);
+  assert.equal(quote({ cameras: [tiered], days: 2 }).total, 350);
+  const q3 = quote({ cameras: [tiered], days: 3 });
+  assert.equal(q3.total, 495);
+  assert.equal(q3.lines[0].tier, '3+');
+  assert.equal(q3.lines[0].basePricePerDay, 175);
+  const q5 = quote({ cameras: [tiered], days: 5 });
+  assert.equal(q5.total, 775);
+  assert.equal(q5.lines[0].tier, '5+');
+  const q7 = quote({ cameras: [tiered], days: 7 });
+  assert.equal(q7.total, 980);
+  assert.equal(q7.lines[0].tier, '7+');
+  const q12 = quote({ cameras: [tiered], startDate: '2027-01-04', endDate: '2027-01-15' });
+  assert.equal(q12.days, 12);
+  assert.equal(q12.total, 1680);
+  assert.equal(quote({ cameras: [{ id: 'ftb', name: 'Canon FTb', pricePerDay: 100 }], days: 7 }).total, 700);
+});
+
+test('rental terms schedule, reschedule deadline, and return-due-date warning', () => {
+  const t = termsSchedule({ startDate: '2027-01-10', endDate: '2027-01-12' });
+  assert.deepEqual(t, {
+    startDate: '2027-01-10',
+    endDate: '2027-01-12',
+    days: 3,
+    returnDueDate: '2027-01-13',
+    rescheduleDeadline: '2027-01-05',
+    depositAmount: 200,
+  });
+  assert.equal(canReschedule({ startDate: '2027-01-10', endDate: '2027-01-12' }, '2027-01-05').eligible, true);
+  assert.equal(canReschedule({ startDate: '2027-01-10', endDate: '2027-01-12' }, '2027-01-06').eligible, false);
+  const adjacent = availability({
+    bookings: [booking({ startDate: '2027-01-05', endDate: '2027-01-07' })],
+    startDate: '2027-01-08',
+    endDate: '2027-01-09',
+  });
+  assert.equal(adjacent.available, true);
+  assert.ok(adjacent.warnings.some(w => w.includes('2027-01-08')));
 });

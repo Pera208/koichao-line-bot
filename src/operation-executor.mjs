@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { checkAvailability, quote, bookingRef, dateRange, derivePaymentState } from './rental-domain.mjs';
+import { addDays, checkAvailability, quote, bookingRef, dateRange, derivePaymentState } from './rental-domain.mjs';
 
 const methods = ['Line Man / Grab', 'EMS', 'In person pickup'];
 const statuses = ['Pending', 'Renting', 'Completed', 'Cancelled'];
@@ -49,7 +49,7 @@ function findRef(bookings, ref) {
   });
 }
 function createIdentity(draft) { return Object.fromEntries(['customer','customerContact','address','returnLocation','cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt'].filter(k=>has(draft,k)).map(k=>[k,draft[k]])); }
-function scheduled(value,day){if(value!=null)require(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:00\+07:00$/.test(value)&&Number.isFinite(Date.parse(value))&&value.slice(0,10)===day,'เวลานัดไม่ตรงวันเช่า');}
+function scheduled(value,day,extraDay=null){if(value!=null){const allowed=[day,extraDay].filter(Boolean);require(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:00\+07:00$/.test(value)&&Number.isFinite(Date.parse(value))&&allowed.includes(value.slice(0,10)),'เวลานัดไม่ตรงช่วงวันรับ/ส่งคืนตามเงื่อนไข');}}
 function verifyAvailability({inventory, bookings, draft, excludeBookingId, expectedRates, checkRates = true, referenceDate}) {
   cameraIds(draft.cameraIds);
   dateRange(draft.startDate, draft.endDate);
@@ -69,7 +69,12 @@ function verifyAvailability({inventory, bookings, draft, excludeBookingId, expec
       require(Array.isArray(expectedRates) && expectedRates.length === cameras.length, 'ข้อมูลราคาไม่ครบถ้วน');
       for (const camera of cameras) {
         const expected = expectedRates.filter(rate => rate?.id === camera.id);
-        require(expected.length === 1 && validMoney(expected[0].pricePerDay) && expected[0].pricePerDay === camera.pricePerDay, 'ราคากล้องเปลี่ยนแล้ว กรุณาตรวจสอบและยืนยันใหม่');
+        const sameTier = (a, b) => (a ?? null) === (b ?? null);
+        require(expected.length === 1 && validMoney(expected[0].pricePerDay) && expected[0].pricePerDay === camera.pricePerDay
+          && sameTier(expected[0].pricePerDay3Plus, camera.pricePerDay3Plus)
+          && sameTier(expected[0].pricePerDay5Plus, camera.pricePerDay5Plus)
+          && sameTier(expected[0].pricePerDay7Plus, camera.pricePerDay7Plus),
+          'ราคากล้องเปลี่ยนแล้ว กรุณาตรวจสอบและยืนยันใหม่');
       }
     }
   }
@@ -91,13 +96,13 @@ export function createMutationExecutor({store, now = () => new Date(), onSnapsho
   let tail = Promise.resolve();
   async function create(operation, onSnapshot) {
     const {draft, expectedRates} = operation;
-    keys(draft, ['ref','customer','cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','customerContact','address','returnLocation','pickupScheduledAt','returnScheduledAt']);
+    keys(draft, ['ref','customer','cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','customerContact','address','returnLocation','pickupScheduledAt','returnScheduledAt','depositAmount','termsAccepted']);
     require(safeId(draft.ref) && validText(draft.customer), 'ข้อมูลการจองไม่ครบถ้วน');
     cameraIds(draft.cameraIds);
     dateRange(draft.startDate, draft.endDate);
     method(draft.pickupMethod); method(draft.returnMethod); money(draft.quotedAmount);
     for (const key of ['customerContact','address','returnLocation']) if (draft[key] != null) require(validText(draft[key]), 'ข้อมูลการจองไม่ถูกต้อง');
-    scheduled(draft.pickupScheduledAt,draft.startDate);scheduled(draft.returnScheduledAt,draft.endDate);
+    scheduled(draft.pickupScheduledAt,draft.startDate,addDays(draft.startDate,-1));scheduled(draft.returnScheduledAt,draft.endDate,addDays(draft.endDate,1));
     const [inventory, bookings] = await Promise.all([store.listInventory(),store.listBookings()]);
     const existing = findRef(bookings, draft.ref);
     const identity = createIdentity(draft);
@@ -155,8 +160,8 @@ export function createMutationExecutor({store, now = () => new Date(), onSnapsho
           } else patch.paymentStatus = null;
         }
         const revisedTimes={...current,...patch};
-        if(has(patch,'pickupScheduledAt'))scheduled(patch.pickupScheduledAt,revisedTimes.startDate);
-        if(has(patch,'returnScheduledAt'))scheduled(patch.returnScheduledAt,revisedTimes.endDate);
+        if(has(patch,'pickupScheduledAt'))scheduled(patch.pickupScheduledAt,revisedTimes.startDate,addDays(revisedTimes.startDate,-1));
+        if(has(patch,'returnScheduledAt'))scheduled(patch.returnScheduledAt,revisedTimes.endDate,addDays(revisedTimes.endDate,1));
         if(has(patch,'startDate')&&current.pickupScheduledAt&&patch.startDate!==current.startDate&&!has(patch,'pickupScheduledAt'))require(false,'วันที่รับเปลี่ยนแต่ยังไม่ได้แก้เวลานัดรับ');
         if(has(patch,'endDate')&&current.returnScheduledAt&&patch.endDate!==current.endDate&&!has(patch,'returnScheduledAt'))require(false,'วันที่คืนเปลี่ยนแต่ยังไม่ได้แก้เวลานัดคืน');
         if (['cameraIds','startDate','endDate'].some(key => has(patch,key))) {

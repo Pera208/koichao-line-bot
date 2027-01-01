@@ -1,12 +1,12 @@
 const INVENTORY_PROPERTIES = ["Camera", "Price / Day", "Status", "Condition"];
-const ALL_INVENTORY_PROPERTIES=[...INVENTORY_PROPERTIES,"Battery type","Owner"];
+const ALL_INVENTORY_PROPERTIES=[...INVENTORY_PROPERTIES,"Price 3+ Days","Price 5+ Days","Price 7+ Days","Battery type","Owner"];
 const BOOKING_PROPERTIES = [
   "Cameras", "Rental Dates", "Status", "Pickup Method", "Return Method",
   "Booking Ref", "Quoted Amount", "Amount Paid", "Payment Status",
   "Picked Up At", "Returned At", "Total Revenue",
 ];
 
-const OPTIONAL_BOOKING_PROPERTIES=["Scheduled Pickup","Scheduled Return","Customer","Customer Contact","Address","Return Location","Included Accessories","Deposit Status"];
+const OPTIONAL_BOOKING_PROPERTIES=["Scheduled Pickup","Scheduled Return","Customer","Customer Contact","Address","Return Location","Included Accessories","Deposit Status","Deposit Amount","Terms Accepted","Return Due Date","Reschedule Deadline"];
 const ALL_BOOKING_PROPERTIES=[...BOOKING_PROPERTIES,...OPTIONAL_BOOKING_PROPERTIES];
 const PROPERTY_TYPES = {
   Camera: ["title"],
@@ -117,6 +117,9 @@ function normalizeInventory(page) {
     id,
     name: propertyText(p.Camera),
     pricePerDay: numeric(p["Price / Day"]),
+    ...(has(p,"Price 3+ Days")?{pricePerDay3Plus:numeric(p["Price 3+ Days"])}:{}),
+    ...(has(p,"Price 5+ Days")?{pricePerDay5Plus:numeric(p["Price 5+ Days"])}:{}),
+    ...(has(p,"Price 7+ Days")?{pricePerDay7Plus:numeric(p["Price 7+ Days"])}:{}),
     status: selection(p.Status),
     condition: selection(p.Condition) ?? propertyText(p.Condition),
     ...(has(p,"Battery type")?{batteryType:selection(p["Battery type"])}:{}),
@@ -157,6 +160,10 @@ function normalizeBooking(page) {
     ...(has(p,"Return Location")?{returnLocation:propertyText(p["Return Location"])}:{}),
     ...(has(p,"Included Accessories")?{includedAccessories:Array.isArray(p["Included Accessories"]?.multi_select)?p["Included Accessories"].multi_select.map(x=>x?.name).filter(nonempty):[]}:{}),
     ...(has(p,"Deposit Status")?{depositStatus:selection(p["Deposit Status"])}:{}),
+    ...(has(p,"Deposit Amount")?{depositAmount:numeric(p["Deposit Amount"])}:{}),
+    ...(has(p,"Terms Accepted")&&typeof p["Terms Accepted"]?.checkbox==="boolean"?{termsAccepted:p["Terms Accepted"].checkbox}:{}),
+    ...(has(p,"Return Due Date")?{returnDueDate:p["Return Due Date"]?.formula?.date?.start??null}:{}),
+    ...(has(p,"Reschedule Deadline")?{rescheduleDeadline:p["Reschedule Deadline"]?.formula?.date?.start??null}:{}),
     ...(notionUrl(id)?{notionUrl:notionUrl(id)}:{}),
   };
 }
@@ -176,6 +183,8 @@ const patchConverters = {
   returnedAt: ["Returned At", dateProperty],
   pickupScheduledAt: ["Scheduled Pickup", dateProperty],
   returnScheduledAt: ["Scheduled Return", dateProperty],
+  depositAmount: ["Deposit Amount", (value) => numberProperty(value, true)],
+  termsAccepted: ["Terms Accepted", (value) => { if (typeof value !== "boolean") throw invalid(); return { checkbox: value }; }],
   status: ["Status", (value) => selectProperty(value, BOOKING_STATUSES)],
 };
 
@@ -300,6 +309,8 @@ export function createNotionStore(config, { fetchImpl = fetch } = {}) {
       if (draft.returnLocation != null) properties["Return Location"] = textProperty(draft.returnLocation);
       if (draft.pickupScheduledAt != null) properties["Scheduled Pickup"] = dateProperty(draft.pickupScheduledAt);
       if (draft.returnScheduledAt != null) properties["Scheduled Return"] = dateProperty(draft.returnScheduledAt);
+      if (draft.depositAmount != null) properties["Deposit Amount"] = numberProperty(draft.depositAmount);
+      if (typeof draft.termsAccepted === "boolean") properties["Terms Accepted"] = { checkbox: draft.termsAccepted };
       return normalizeBooking(await request("/pages", "POST", {
         parent: { type: "data_source_id", data_source_id: bookingsDataSourceId },
         icon: { type: "external", external: { url: "https://www.notion.so/icons/user_gray.svg" } },

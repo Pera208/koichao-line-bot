@@ -567,7 +567,8 @@ export function cameraDetailCard({camera,availabilityToday,selectedAvailability,
   const next=nextBooking??camera.nextBooking;
   const nextDate=nextAvailableDate??camera.nextAvailableDate;
   const reason=Array.isArray(result?.reasons)?result.reasons.map(reasonLabel).filter(Boolean).join(' · '):'';
-  const contents=[statusText(physical),pair('ราคาเช่าพื้นฐาน',formatMoney(camera.pricePerDay)+'/วัน',{bold:true}),
+  const tierText=[camera.pricePerDay3Plus!=null?`3+: ${formatMoney(camera.pricePerDay3Plus)}`:null,camera.pricePerDay5Plus!=null?`5+: ${formatMoney(camera.pricePerDay5Plus)}`:null,camera.pricePerDay7Plus!=null?`7+: ${formatMoney(camera.pricePerDay7Plus)}`:null].filter(Boolean).join(' · ');
+  const contents=[statusText(physical),pair('ราคาเช่าพื้นฐาน',formatMoney(camera.pricePerDay)+'/วัน',{bold:true}),...(tierText?[small('เรทเช่าหลายวัน: '+tierText)]:[]),
     ...(camera.condition?[pair('สภาพ',statusLabels[statusKey(camera.condition)]??safe(camera.condition,60),{color:noteworthyCondition(camera.condition)?PALETTE.amber:MUTED})]:[]),
     divider(),
     ...(selected? [
@@ -640,7 +641,7 @@ export function quoteCard({ days, total, lines, startDate,endDate,actions=[],qui
     priceBlock('ราคาประมาณการ',total,verified===false?'amber':'green'),
     ...(verified===true?[small(availabilityNote||'เช็กช่วงนี้แล้ว: ว่าง (ไม่ใช่การจอง)',PALETTE.green)]:verified===false?[small(availabilityNote||'เช็กช่วงนี้แล้ว: ไม่ว่าง',PALETTE.red)]:availabilityNote?[small(availabilityNote,PALETTE.amber)]:[]),
   ],{backgroundColor:verified===true?SURFACES.green:LIGHT,borderColor:verified===true?'#C2DEC9':BORDER,borderWidth:'1px',cornerRadius:'8px',paddingAll:'10px',spacing:'xs'});
-  const content=[...entries.slice(0,8).map(line=>vertical([labelText(safe(line.cameraName,100),{weight:'bold'}),entries.length===1?pair('ราคาเช่าต่อวัน',formatMoney(line.pricePerDay)):pair(`${formatMoney(line.pricePerDay)} × ${count(line.days)} วัน`,formatMoney(line.total))])),
+  const content=[...entries.slice(0,8).map(line=>{const tierNote=line.tier&&line.tier!=='base'?` (เรท ${line.tier} วัน)`:'';return vertical([labelText(safe(line.cameraName,100),{weight:'bold'}),entries.length===1?pair('ราคาเช่าต่อวัน'+tierNote,formatMoney(line.pricePerDay)):pair(`${formatMoney(line.pricePerDay)} × ${count(line.days)} วัน${tierNote}`,formatMoney(line.total))]);}),
      summaryBox,
      small('ไม่รวมค่าจัดส่งหรือมัดจำ · ยังไม่ได้ระบุส่วนลด')];
   return card('คำนวณราคา',startDate&&endDate?formatDateRange(startDate,endDate,{duration:true}):`เช่า ${count(days)} วัน`,content,quick??[],contextualFooter(actions,{primary:true}));

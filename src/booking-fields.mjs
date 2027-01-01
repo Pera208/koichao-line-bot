@@ -68,7 +68,7 @@ function isRealIsoDate(day) {
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === day;
 }
 
-export function normalizeScheduledTime(value, day, {allowClear = false} = {}) {
+export function normalizeScheduledTime(value, day, {allowClear = false, allowedDays} = {}) {
   if (allowClear && (value === null || ['ล้าง', 'ไม่ระบุ', '-'].includes(value))) return null;
   if (typeof value !== 'string') throw new Error('ระบุวันและเวลานัดให้ชัดเจน');
   const raw = toArabicDigits(value).trim();
@@ -81,8 +81,9 @@ export function normalizeScheduledTime(value, day, {allowClear = false} = {}) {
       !isRealIsoDate(iso.slice(0, 10))) {
     throw new Error('วันหรือเวลานัดไม่ถูกต้อง');
   }
-  if (day && iso.slice(0, 10) !== day) {
-    throw new Error('วันที่นัดไม่ตรงกับวันเริ่ม/สิ้นสุดเช่า');
+  const validDays = Array.isArray(allowedDays) && allowedDays.length ? allowedDays : (day ? [day] : []);
+  if (validDays.length && !validDays.includes(iso.slice(0, 10))) {
+    throw new Error('วันที่นัดไม่ตรงกับช่วงวันรับ/ส่งคืนตามเงื่อนไข');
   }
   return iso;
 }

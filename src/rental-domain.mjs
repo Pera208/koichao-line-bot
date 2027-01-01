@@ -80,7 +80,52 @@ function validRange(booking) {
 }
 
 const overlaps = (a, b) => a.start <= b.end && b.start <= a.end;
-const SHIPPING_WARNING = 'ช่วงเช่าต้องรวมเวลาที่กล้องอยู่กับลูกค้าและเวลาเผื่อรับส่ง/จัดส่ง (custody/delivery buffer); ระบบไม่เพิ่มวันเผื่อจัดส่งให้อัตโนมัติ';
+export const RENTAL_TERMS = Object.freeze({
+  depositAmount: 200,
+  rescheduleMinDaysBefore: 5,
+  returnDueOffsetDays: 1,
+  couriers: Object.freeze(['ไปรษณีย์ไทย', 'แฟลชเอ็กซ์เพรส']),
+});
+
+export function termsSchedule({ startDate, endDate }) {
+  const range = dateRange(startDate, endDate);
+  return {
+    startDate: range.start,
+    endDate: range.end,
+    days: range.days,
+    returnDueDate: addDays(range.end, RENTAL_TERMS.returnDueOffsetDays),
+    rescheduleDeadline: addDays(range.start, -RENTAL_TERMS.rescheduleMinDaysBefore),
+    depositAmount: RENTAL_TERMS.depositAmount,
+  };
+}
+
+export function canReschedule(booking, referenceDate) {
+  const range = validRange(booking);
+  if (!range) return { eligible: false, rescheduleDeadline: null, daysUntilStart: null };
+  const refMs = parseDate(referenceDate);
+  const startMs = parseDate(range.start);
+  const daysUntilStart = (startMs - refMs) / DAY_MS;
+  const rescheduleDeadline = addDays(range.start, -RENTAL_TERMS.rescheduleMinDaysBefore);
+  return {
+    eligible: daysUntilStart >= RENTAL_TERMS.rescheduleMinDaysBefore,
+    rescheduleDeadline,
+    daysUntilStart,
+  };
+}
+
+export function resolveDailyRate(camera, days) {
+  const base = moneyCents(camera?.pricePerDay);
+  if (base === null) throw new Error('ราคาต่อวันของกล้องไม่ถูกต้อง');
+  const tier7 = moneyCents(camera?.pricePerDay7Plus);
+  const tier5 = moneyCents(camera?.pricePerDay5Plus);
+  const tier3 = moneyCents(camera?.pricePerDay3Plus);
+  if (days >= 7 && tier7 !== null && tier7 > 0) return { cents: tier7, baseCents: base, tier: '7+' };
+  if (days >= 5 && tier5 !== null && tier5 > 0) return { cents: tier5, baseCents: base, tier: '5+' };
+  if (days >= 3 && tier3 !== null && tier3 > 0) return { cents: tier3, baseCents: base, tier: '3+' };
+  return { cents: base, baseCents: base, tier: 'base' };
+}
+
+const SHIPPING_WARNING = 'กำหนดคืน/ส่งขนส่งภายในวันถัดไปนับจากวันเช่าวันสุดท้าย (ตามเงื่อนไขร้าน); ช่วงเช่าที่บันทึกยังไม่รวมวันเผื่อจัดส่งอัตโนมัติ';
 
 export function checkAvailability({ camera, startDate, endDate, bookings, excludeBookingId, referenceDate }) {
   if (!camera?.id) throw new Error('ไม่พบกล้องที่ต้องการตรวจสอบ');
@@ -134,6 +179,13 @@ export function checkAvailability({ camera, startDate, endDate, bookings, exclud
     } else if (overlaps(range, requested)) {
       if (!conflicts.includes(booking)) conflicts.push(booking);
       reasons.push('ช่วงวันที่ทับซ้อนกับรายการจอง Pending/Renting');
+    } else {
+      const returnDue = typeof booking.returnDueDate === 'string' && DATE_PATTERN.test(booking.returnDueDate)
+        ? booking.returnDueDate
+        : addDays(range.end, RENTAL_TERMS.returnDueOffsetDays);
+      if (returnDue >= requested.start && range.end < requested.start) {
+        warnings.push(`คิวก่อนหน้ามีกำหนดคืน/ส่งขนส่งภายใน ${returnDue} (วันถัดจากวันเช่าสุดท้าย) กรุณาตรวจสอบเวลานัดรับ`);
+      }
     }
   }
   // An active or damaged camera must never be accidentally marked available
@@ -201,12 +253,11 @@ export function quote({ cameras, startDate, endDate, days }) {
   const lines = cameras.map(camera => {
     if (!camera?.id || seen.has(camera.id)) throw new Error('รายการกล้องไม่สมบูรณ์หรือซ้ำกัน');
     seen.add(camera.id);
-    const rate = moneyCents(camera.pricePerDay);
-    if (rate === null) throw new Error('ราคาต่อวันของกล้องไม่ถูกต้อง');
+    const { cents: rate, baseCents, tier } = resolveDailyRate(camera, days);
     const amount = rate * days;
     if (!Number.isSafeInteger(amount)) throw new Error('ยอดเงินเกินช่วงที่ระบบรองรับ');
     total = safeAdd(total, amount);
-    return { cameraId: camera.id, cameraName: camera.name, pricePerDay: rate / 100, days, total: amount / 100 };
+    return { cameraId: camera.id, cameraName: camera.name, pricePerDay: rate / 100, basePricePerDay: baseCents / 100, tier, days, total: amount / 100 };
   });
   return { days, total: total / 100, lines };
 }
