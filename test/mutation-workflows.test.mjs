@@ -283,4 +283,18 @@ test('handover and return show direction-specific method labels and exact outsta
  assert.match(returnText,/Grab \/ LINE MAN \/ Flash/);
  assert.match(returnText,/ชำระบางส่วน · ค้าง ฿350/);
 });
+test('pickup and date-changing edit confirmation cards display actual customer name without extra getBooking call',async()=>{
+ const h=harness({clock:'2027-01-08T04:00:00Z'});
+ const pickupCard=await h.handle('pickup',initial.ref);
+ const pickupRes=await h.handle('confirm',token(pickupCard));
+ assert.match(body(pickupRes),/ส่งมอบกล้องแล้ว/);
+ assert.match(body(pickupRes),new RegExp(initial.customer));
+ assert.doesNotMatch(body(pickupRes),/ไม่ระบุ/);
+ const editCard=await h.handle('edit',initial.ref+'\nวันคืน: 10/1/2570');
+ const editRes=await h.handle('confirm',token(editCard));
+ assert.match(body(editRes),/แก้ไขการจองแล้ว/);
+ assert.match(body(editRes),new RegExp(initial.customer));
+ assert.doesNotMatch(body(editRes),/ไม่ระบุ/);
+});
+
 

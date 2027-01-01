@@ -818,7 +818,7 @@ export async function planNaturalBusinessQuery(input,{inventory,bookings=[],now,
  let localResult=null,localIssue=null,modelIssue=null;
  try{localResult=presentResult(local(),inventory,bookings);}catch(error){localIssue=error?.message;}
  const intentKnown=!!facts.intent;
- const draftNeedsTarget=draftIntents.has(facts.intent)&&facts.intent!=='draft-book'&&localResult&&!localResult.input&&!explicitRefs(input).length&&!facts.names.cameras.length&&!facts.customer&&/(?:ของ|ให้|ลูกค้า|\bfor\b|\bof\b)\s*[^\s]+/iu.test(input);
+ const draftNeedsTarget=draftIntents.has(facts.intent)&&facts.intent!=='draft-book'&&localResult&&!localResult.input&&!explicitRefs(input).length&&!facts.names.cameras.length&&!facts.customer&&/(?:ของ|ให้|จาก|ลูกค้า|\bfor\b|\bof\b|\bfrom\b)\s*[^\s]+/iu.test(input);
  const ambiguous=needsCustomer||draftNeedsTarget;
  if(!forceModel&&localResult&&!ambiguous)return localResult;
  // Compatibility: exact fixed-vocabulary questions were supported before

@@ -457,4 +457,16 @@ test('Flash Express formats under Grab / LINE MAN / Flash; read-jump cancel stay
  assertFlex(res);
  assert.doesNotMatch(json(res.contents.footer),/"style":"secondary"/);
 });
+test('bookingSelectorCard does not duplicate a single non-detail action and focused dailyCard exposes direct task action',()=>{
+ const pickOnly=postbackAction('เลือกรายการ','select-draft','tok-1');
+ const draftSel=bookingSelectorCard({bookings:[booking],inventory:[camera],today:dates.startDate,actionFor:()=>[pickOnly]});
+ assertFlex(draftSel);
+ assert.equal(nestedActions(draftSel.contents.body).filter(a=>a.data===pickOnly.data).length,1);
+ assert.doesNotMatch(bodyText(draftSel),/"type":"button"[^}]*"label":"เลือกรายการ"/);
+ const d=postbackAction('รายละเอียด','bookingdetails','KC-1'),p=postbackAction('ส่งมอบกล้อง','pickup','KC-1');
+ const focused=dailyCard({today:dates.startDate,task:'pickup',todayOnly:true,inventory:[camera],summary:{pickups:1},sections:[{title:'ส่งมอบกล้อง',kind:'pickup',bookings:[booking],actionFor:()=>[d,p]}]});
+ assertFlex(focused);
+ assert.equal(nestedActions(focused.contents.body).filter(a=>a.data===p.data).length,1);
+});
+
 

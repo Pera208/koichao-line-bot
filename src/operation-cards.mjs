@@ -444,7 +444,7 @@ function overdueDaysLabel(eventDate,today,kind) {
   if(days<=0)return null;
   return (kind==='pickup-overdue'?'เลยวันรับ ':'เกินคืน ')+count(days)+' วัน';
 }
-function bookingLine(booking,byId,{bookingRef,includeCustomerFields=false,actionFor,kind='schedule',groupLabel,compact=false,showRef,today}={}) {
+function bookingLine(booking,byId,{bookingRef,includeCustomerFields=false,actionFor,kind='schedule',groupLabel,compact=false,showDirect=false,showRef,today}={}) {
   const name=cameraNames(booking,byId),customer=includeCustomerFields?customerName(booking):null;
   const ref=refOf(booking,bookingRef);
   const useReturn=kind==='return'||kind==='overdue'||kind==='return-overdue'||(kind==='next'||kind==='schedule')&&statusKey(booking.status)==='renting';
@@ -459,14 +459,15 @@ function bookingLine(booking,byId,{bookingRef,includeCustomerFields=false,action
   const allLinks=actionArray(links),detail=findAction(allLinks,/รายละเอียด|เปิดรายการ/)??null;
   // Tapping any row consistently opens booking details (or the sole action if no detail link exists).
   const primary=detail??allLinks[0]??null;
-  const directAction=allLinks.find(a=>a!==detail)??null;
+  const directAction=allLinks.find(a=>a!==primary)??null;
   const parts=dayParts(eventDate);
   const dateBox=parts?vertical([small(MONTHS_SHORT[parts.month-1]),labelText(String(parts.day),{size:'xl',weight:'bold',align:'center'})],{flex:0,width:'44px',height:'48px',backgroundColor:SURFACES[overdue?'red':statusKey(booking.status)==='pending'?'amber':'gray'],...(overdue?{borderColor:'#F1C6CA',borderWidth:'1px'}:{}),cornerRadius:'8px',paddingAll:'4px',alignItems:'center',justifyContent:'center'}):null;
   if(compact){
     const method=formatMethod(useReturn?booking.returnMethod:booking.pickupMethod,eventKind);
     const meta=kind==='payment'?paymentSummary(p):kind==='logistics'?booking.logisticsNote??booking.logisticsLabel??'ข้อมูลนัดรับส่งไม่ครบ':detailLine(times?times+' น.':'เวลาไม่ระบุ',method);
     const topLine=lateLabel?horizontal([labelText(name,{weight:'bold',flex:1}),badge(lateLabel,'red')],{alignItems:'center'}):labelText(name,{weight:'bold'});
-    return tappable([dateBox,vertical([topLine,small(detailLine(customer,meta),kind==='payment'?statusTone(p.status):MUTED),...(kind!=='payment'&&p.status!=='Paid'?[small(pay,statusTone(p.status))]:[])],{flex:1,spacing:'xs'})],primary,{alignItems:'center',paddingTop:'3px',paddingBottom:'3px'});
+    const row=tappable([dateBox,vertical([topLine,small(detailLine(customer,meta),kind==='payment'?statusTone(p.status):MUTED),...(kind!=='payment'&&p.status!=='Paid'?[small(pay,statusTone(p.status))]:[])],{flex:1,spacing:'xs'})],primary,{alignItems:'center',paddingTop:'3px',paddingBottom:'3px'});
+    return showDirect&&directAction?vertical([row,pill(directAction,{tone:'green',compact:true})],{spacing:'xs'}):row;
   }
   const details=vertical([
     horizontal([labelText(name,{weight:'bold',flex:1}),badge(statusText,statusToneKey)],{alignItems:'flex-start'}),
@@ -541,7 +542,7 @@ export function dashboardCard({today,date,task,todayOnly=false,sections,inventor
         const p=paymentInfo(b);
         const links=actionArray(next?.(b));contents.push(tappable([labelText(detailLine(customerName(b),section.kind==='payment'?paymentSummary(p):section.kind==='logistics'?'ตรวจข้อมูลนัดรับส่ง':cameraNames(b,byId)),{size:'xs',flex:1,color:section.kind==='payment'?statusTone(p.status):MUTED})],findAction(links,/รายละเอียด/)??links[0]));
       }else{
-        contents.push(bookingLine(b,byId,{bookingRef,includeCustomerFields:true,actionFor:next,kind:section.kind,compact:true,today:today??date}));
+        contents.push(bookingLine(b,byId,{bookingRef,includeCustomerFields:true,actionFor:next,kind:section.kind,compact:true,showDirect:Boolean(task),today:today??date}));
         seen.add(key);
       }
       totalShown++;

@@ -370,5 +370,40 @@ test('selector, detail actions, and home open exact booking even when Notion row
  assert.match(json(manualAmbiguous),/k3ndo0o0/);
  assert.match(json(manualAmbiguous),/lipda/);
 });
+test('selector-filter provides working filter choices for pickup, return, edit, cancel, and search; maintenance camera hides create CTA; focused KPI shows 1-tap handover',async()=>{
+ const h=harness();
+ for(const verb of ['select-pickup','select-return','select-edit','select-cancel','bookingdetails']){
+  const list=await h.handle(verb);
+  const filterBtn=findActions(list,'selector-filter')[0];
+  assert.ok(filterBtn,`missing selector-filter on ${verb}`);
+  const panel=await h.flow.handle(filterBtn,{source:src});
+  const panelJson=json(panel);
+  assert.doesNotMatch(panelJson,/ไม่มีรายการ/,`${verb} filter panel should not be empty`);
+  assert.ok(findActions(panel,verb).length>=3,`${verb} filter panel should expose filter choices`);
+ }
+ const pickupList=await h.handle('select-pickup');
+ const pickupFilterPanel=await h.flow.handle(findActions(pickupList,'selector-filter')[0],{source:src});
+ const lateChoice=findActions(pickupFilterPanel,'select-pickup').find(a=>a.label.includes('เลยวันรับ'));
+ assert.ok(lateChoice);
+ const lateView=await h.flow.handle(lateChoice,{source:src});
+ assert.match(json(lateView),/เลยวันรับ/);
+ const returnList=await h.handle('select-return');
+ const returnFilterPanel=await h.flow.handle(findActions(returnList,'selector-filter')[0],{source:src});
+ const overdueChoice=findActions(returnFilterPanel,'select-return').find(a=>a.label.includes('เกินกำหนดคืน'));
+ assert.ok(overdueChoice);
+ const overdueView=await h.flow.handle(overdueChoice,{source:src});
+ assert.match(json(overdueView),/เกินกำหนดคืน/);
+
+ const maintCam=fixtureInventory.find(c=>c.status==='Maintenance');
+ assert.ok(maintCam);
+ const camDetail=await h.handle('inventorydetail',JSON.stringify({cameraId:maintCam.id}));
+ assert.doesNotMatch(json(camDetail),/"label":"สร้างการจอง"/);
+
+ const home=await h.flow.home({source:src});
+ const pickupKpi=findActions(home,'today').find(a=>a.label==='ส่งมอบวันนี้');
+ const focusedPickup=await h.flow.handle(pickupKpi,{source:src});
+ assert.match(json(focusedPickup),/"label":"ส่งมอบกล้อง"/);
+});
+
 
 

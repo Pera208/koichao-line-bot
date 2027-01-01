@@ -324,9 +324,9 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
     catch{return msg('อาจบันทึกแล้ว แต่บันทึกสถานะยืนยันไม่สำเร็จ กรุณาตรวจ Notion ก่อนทำซ้ำ',[button('ดูการจอง','bookingdetails',ref)]);}
     // Reuse the fresh inventory snapshot from executor when available to cut redundant reads.
     // Results remain explicit if one optional display read fails. Never report a successful write as failed.
-    let detail=b,inventory=snapshot?.inventory??[];
+    let detail=snapshot?.booking??b,inventory=snapshot?.inventory??[];
     if(!inventory.length){
-      try{const [list,current]=await Promise.all([store.listInventory(),store.getBooking(b.id)]);inventory=list;detail=current??b;}catch{}
+      try{const [list,current]=await Promise.all([store.listInventory(),store.getBooking(b.id)]);inventory=list;detail=current??detail;}catch{}
     }
     const title=({create:'บันทึกการจองแล้ว',edit:'แก้ไขการจองแล้ว',payment:'บันทึกการชำระแล้ว',pickup:'ส่งมอบกล้องแล้ว',return:'รับคืนกล้องแล้ว',cancel:'ยกเลิกการจองแล้ว'})[entry.operation.kind]??'บันทึกใน Notion แล้ว';
     const payState=derivePaymentState(detail);

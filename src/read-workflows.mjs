@@ -724,10 +724,11 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const selectedAvailability=avail?.start?checkAvailability({camera:cam,startDate:avail.start,endDate:avail.end,bookings,referenceDate:day}):null;
    let total;
    if(selectedDates.days){try{total=quote({cameras:[cam],startDate:selectedDates.start,endDate:selectedDates.end}).total;}catch{}}
+   const unrentable=['maintenance','broken','testing'].includes(fold(cam.status))||['maintenance','broken','testing'].includes(fold(cam.condition));
    const createButton=contextAction('สร้างการจอง','book-context',seedInput([cam],{...selectedDates,total,returnTo:{verb:'inventorydetail',input:JSON.stringify(payload??{cameraId:cam.id})}}),src);
    return cameraDetailCard({camera:{...cam,...details},...details,notionUrl:url??undefined,
      actions:[filterAction(selectedAvailability&&!selectedAvailability.available?'เปลี่ยนวันที่':'เช็กวันว่าง','available-context',availState,src),filterAction('ดูคิวทั้งหมด','calendar',f,src),
-       contextAction('คำนวณราคา',quoteRoute,quoteInput,src),...(!selectedAvailability||selectedAvailability.available?[createButton]:[])],
+       contextAction('คำนวณราคา',quoteRoute,quoteInput,src),...(!unrentable&&(!selectedAvailability||selectedAvailability.available)?[createButton]:[])],
      quick:[back],...(selectedAvailability?{selectedAvailability,selectedRange:formatDateRange(avail.start,avail.end)}:{})});
  }
  async function quoteFlow(input,event,typed={}){
@@ -866,12 +867,42 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      if(verb==='selector-filter'){
        const f=decode(input,src,'calendar'),target=f?.panel;
        if(!f||!['bookingdetails','select-pickup','select-return','select-payment','select-edit','select-cancel'].includes(target))fail('กรุณาเปิดรายการก่อน');
-       delete f.panel;const edit=patch=>({...f,...patch,page:1});
+       delete f.panel;const day=today(),edit=patch=>({...f,...patch,page:1});
+       const targetChoices=target==='select-pickup'?[
+         {action:filterAction('ส่งมอบวันนี้',target,edit({status:'pending',start:day,end:day,rangeMode:'today',taskScope:'due-pickup'}),src),active:f.taskScope==='due-pickup'||(f.status==='pending'&&f.rangeMode==='today')},
+         {action:filterAction('เลยวันรับ',target,filterDate(edit({status:'latepickup',taskScope:undefined}),day,'all'),src),active:f.status==='latepickup'},
+         {action:filterAction('พรุ่งนี้',target,filterDate(edit({status:'pending',taskScope:undefined}),day,'tomorrow'),src),active:f.status==='pending'&&f.rangeMode==='tomorrow'&&!f.taskScope},
+         {action:filterAction('7 วันข้างหน้า',target,filterDate(edit({status:'pending',taskScope:undefined}),day,'week'),src),active:f.status==='pending'&&f.rangeMode==='week'&&!f.taskScope},
+         {action:filterAction('รอรับทั้งหมด',target,filterDate(edit({status:'pending',taskScope:undefined}),day,'all'),src),active:f.status==='pending'&&!f.start&&!f.taskScope},
+       ]:target==='select-return'?[
+         {action:filterAction('รับคืนวันนี้',target,edit({status:'renting',start:day,end:day,rangeMode:'today',taskScope:'due-return'}),src),active:f.taskScope==='due-return'||(f.status==='renting'&&f.rangeMode==='today')},
+         {action:filterAction('เกินกำหนดคืน',target,filterDate(edit({status:'overdue',taskScope:undefined}),day,'all'),src),active:f.status==='overdue'},
+         {action:filterAction('พรุ่งนี้',target,filterDate(edit({status:'renting',taskScope:undefined}),day,'tomorrow'),src),active:f.status==='renting'&&f.rangeMode==='tomorrow'&&!f.taskScope},
+         {action:filterAction('7 วันข้างหน้า',target,filterDate(edit({status:'renting',taskScope:undefined}),day,'week'),src),active:f.status==='renting'&&f.rangeMode==='week'&&!f.taskScope},
+         {action:filterAction('กำลังเช่าทั้งหมด',target,filterDate(edit({status:'renting',taskScope:undefined}),day,'all'),src),active:f.status==='renting'&&!f.start&&!f.taskScope},
+       ]:target==='select-edit'?[
+         {action:filterAction('กำลังดำเนินการ',target,edit({status:'active'}),src),active:f.status==='active'},
+         {action:filterAction('รอรับกล้อง',target,edit({status:'pending'}),src),active:f.status==='pending'},
+         {action:filterAction('กำลังเช่า',target,edit({status:'renting'}),src),active:f.status==='renting'},
+         {action:filterAction('วันนี้',target,filterDate(edit({taskScope:undefined}),day,'today'),src),active:f.rangeMode==='today'},
+         {action:filterAction('7 วันข้างหน้า',target,filterDate(edit({taskScope:undefined}),day,'week'),src),active:f.rangeMode==='week'},
+         {action:filterAction('ทุกช่วงเวลา',target,filterDate(edit({taskScope:undefined}),day,'all'),src),active:!f.start},
+       ]:target==='select-cancel'?[
+         {action:filterAction('วันนี้',target,filterDate(edit({status:'pending',taskScope:undefined}),day,'today'),src),active:f.rangeMode==='today'},
+         {action:filterAction('พรุ่งนี้',target,filterDate(edit({status:'pending',taskScope:undefined}),day,'tomorrow'),src),active:f.rangeMode==='tomorrow'},
+         {action:filterAction('7 วันข้างหน้า',target,filterDate(edit({status:'pending',taskScope:undefined}),day,'week'),src),active:f.rangeMode==='week'},
+         {action:filterAction('ทุกช่วงเวลา',target,filterDate(edit({status:'pending',taskScope:undefined}),day,'all'),src),active:!f.start},
+       ]:target==='bookingdetails'?[
+         ...['active','pending','renting','completed','cancelled','all'].map(status=>({action:filterAction(BOOKING_STATUS_LABELS[status],target,edit({status}),src),active:f.status===status})),
+         ...(f.start?[filterAction('ทุกช่วงเวลา',target,{...filterDate(f,day,'all'),taskScope:undefined},src)]:[]),
+       ]:[
+         ...['attention','outstanding','unknown','unpaid','partial','paid','exceptional','all'].map(payment=>({action:filterAction(PAYMENT_LABELS[payment],target,edit({payment}),src),active:f.payment===payment})),
+         ...(f.start?[filterAction('ทุกช่วงเวลา',target,{...filterDate(f,day,'all'),taskScope:undefined},src)]:[]),
+       ];
        return filterCard({title:'ตัวกรองรายการ',subtitle:'ปรับเงื่อนไขการค้นหารายการ',choices:[
          ...(f.cameraIds.length?[filterAction('ทุกกล้อง',target,edit({cameraIds:[]}),src)]:[]),
          ...(f.query||f.customer?[filterAction('ล้างคำค้น',target,edit({query:undefined,customer:undefined}),src)]:[]),
-         ...(f.start?[filterAction('ทุกช่วงเวลา',target,{...filterDate(f,today(),'all'),taskScope:undefined},src)]:[]),
-         ...(target==='select-payment'?['attention','outstanding','unknown','unpaid','partial','paid','exceptional','all'].map(payment=>filterAction(PAYMENT_LABELS[payment],target,edit({payment}),src)):[]),
+         ...targetChoices,
        ],footer:[filterAction('กลับรายการเดิม',target,f,src)]});
      }
      if(verb==='selector-search'){const f=decode(input,src,'calendar');if(!f||!['bookingdetails','select-pickup','select-return','select-payment','select-edit','select-cancel'].includes(f.panel))fail('กรุณาเปิดรายการก่อน');const selectorVerb=f.panel;delete f.panel;wait(src,'booking-selector',{verb:selectorVerb,filter:f});return msg('ส่งชื่อลูกค้าหรือชื่อกล้อง',[filterAction('กลับรายการเดิม',selectorVerb,f,src)]);}

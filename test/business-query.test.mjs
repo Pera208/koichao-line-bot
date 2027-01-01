@@ -357,3 +357,13 @@ test('explicit contextual route switches clear stale context, bare input preserv
  let failures=0;const noModel=async()=>{failures++;throw Error('429');};
  const failed=await planNaturalBusinessQuery('แพรวจ่ายครบหรือยัง',{...opts,model:noModel});assert(failed.issues[0].includes('ชื่อลูกค้า'));assert(!failed.action);assert.equal(failures,1);
 });
+test('natural Thai return request using จาก routes to model for target extraction',async()=>{
+ const {planNaturalBusinessQuery}=await import('../src/business-query.mjs');
+ let calls=0;
+ const model=async input=>{calls++;assert.equal(input,'รับคืนกล้องจากคุณภูมิ');return {intent:'draft-return',customer:'คุณภูมิ'};};
+ const planned=await planNaturalBusinessQuery('รับคืนกล้องจากคุณภูมิ',{...qctx,model});
+ assert.equal(calls,1);
+ assert.equal(planned.action,'draft-return');
+ assert.equal(planned.customer,'คุณภูมิ');
+});
+
