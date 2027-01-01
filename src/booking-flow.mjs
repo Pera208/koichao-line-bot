@@ -15,7 +15,20 @@ const labels=Object.freeze({
 });
 const required=['customer','camera','startDate','endDate','pickupMethod','returnMethod'];
 const keys=Object.keys(labels);
-const formText='ลูกค้า: \nกล้อง: \nวันรับ: \nวันคืน: \nวิธีรับ: \nวิธีคืน: \nราคา: \nติดต่อ: \nที่อยู่: \nสถานที่คืน: \nเวลานัดรับ: \nเวลานัดคืน: ';
+const formText=[
+  '🔖 ฟอร์มรายละเอียดการเช่ากล้อง',
+  '˖ ࣪  รบกวนลูกค้ากรอกข้อมูลให้ครบถ้วน และตรวจสอบข้อมูลให้ถูกต้องก่อนส่งนะคะ ( ˆ͈̑꒳ˆ͈̑ )੭♡',
+  '',
+  'ชื่อ : ',
+  'เบอร์โทร : ',
+  'กล้อง : Canon Powershot A2300',
+  'วันที่เช่า :  ',
+  'รูปแบบการรับกล้อง : ',
+  'วัน / เวลารับกล้อง : ',
+  'ที่อยู่จัดส่ง / สถานที่นัดรับ : ',
+  'รูปแบบการคืนร้าน : ',
+  'วัน / เวลาส่งคืน :'
+].join('\n');
 const cancelButton=()=>postbackAction('ยกเลิกร่าง','cancel-workflow');
 const sendExample=example=>example;
 const suggestions=()=>[quickAction('แบบฟอร์มจอง','#แบบฟอร์มจอง'),cancelButton()];
@@ -283,6 +296,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
       const filledKeys=keys.filter(k=>present(session.fields?.[k])&&!requested.includes(k));
       const optionalKeys=keys.filter(k=>!required.includes(k)&&!requested.includes(k)&&!present(session.fields?.[k]));
       const headerNote=filledKeys.length?'ข้อมูลที่มีแล้ว: '+filledKeys.map(k=>formLabel(k)+' = '+session.fields[k]).join(' · ')+'\n':'';
+      if(!requested.length&&!headerNote)return msg(formText,[cancelButton(),quickAction('เมนู','#เมนู')]);
       const fieldLines=requested.length
         ?[...requested.map(k=>formLabel(k)+': '),...(optionalKeys.length?['', 'ช่องเพิ่มเติม (ถ้ามี):', ...optionalKeys.map(k=>formLabel(k)+': ')]:[])].join('\n')
         :formText;

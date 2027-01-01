@@ -28,7 +28,10 @@ const server=createServer(async(req,res)=>{
   const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw Error('input too large');chunks.push(chunk)}
   const body=JSON.parse(Buffer.concat(chunks).toString()||'{}');
   if(path==='/reset'){h=createPreview({scene:body.scene==='empty'?'empty':body.scene==='error'?'error':'normal'});return reply(res,200,{ok:true});}
-  if(path==='/scenario'){if(!Object.hasOwn(commands,body.name))return reply(res,400,{error:'unknown fixture'});h=createPreview({scene:sceneFor(body.name)});return reply(res,200,await h.event(commands[body.name]));}
+  if(path==='/scenario'){
+   if(!Object.hasOwn(commands,body.name))return reply(res,400,{error:'unknown fixture'});
+   h=createPreview({scene:sceneFor(body.name)});return reply(res,200,await h.event(commands[body.name]));
+  }
   if(path==='/event'){return reply(res,200,await h.event(body.input,{staff:body.staff,chat:body.chat,date:body.date}));}
  }
  return reply(res,404,{error:'not found'});

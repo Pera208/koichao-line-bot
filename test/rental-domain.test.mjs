@@ -231,7 +231,8 @@ test('rental terms schedule, reschedule deadline, and return-due-date warning', 
     endDate: '2027-01-09',
   });
   assert.equal(adjacent.available, true);
-  assert.ok(adjacent.warnings.some(w => w.includes('2027-01-08')));
+  assert.ok(adjacent.warnings.some(w => w.includes('8 ม.ค. 2570')));
+  assert.ok(!adjacent.warnings.some(w => w.includes('2027-01-08')));
 });
 
 test('legacy cameras are excluded from resolveCamera and blocked in checkAvailability', () => {

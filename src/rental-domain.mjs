@@ -3,6 +3,11 @@
 const DAY_MS = 86_400_000;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+const MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+function formatThaiDate(iso) {
+  const [year, month, day] = iso.split('-').map(Number);
+  return `${day} ${MONTHS_SHORT[month - 1]} ${year + 543}`;
+}
 const normalize = value => typeof value === 'string'
   ? value.trim().toLowerCase().replace(/\s+/gu, '')
   : '';
@@ -210,11 +215,9 @@ export function checkAvailability({ camera, startDate, endDate, bookings, exclud
       if (!conflicts.includes(booking)) conflicts.push(booking);
       reasons.push('ช่วงวันที่ทับซ้อนกับรายการจอง Pending/Renting');
     } else {
-      const returnDue = typeof booking.returnDueDate === 'string' && DATE_PATTERN.test(booking.returnDueDate)
-        ? booking.returnDueDate
-        : addDays(range.end, RENTAL_TERMS.returnDueOffsetDays);
-      if (returnDue >= requested.start && range.end < requested.start) {
-        warnings.push(`คิวก่อนหน้ามีกำหนดคืน/ส่งขนส่งภายใน ${returnDue} (วันถัดจากวันเช่าสุดท้าย) กรุณาตรวจสอบเวลานัดรับ`);
+      const returnDue = returnDueDateFor(booking);
+      if (returnDue && returnDue >= requested.start && range.end < requested.start) {
+        warnings.push(`คิวก่อนหน้ามีกำหนดคืน/ส่งขนส่งภายใน ${formatThaiDate(returnDue)} (วันถัดจากวันเช่าสุดท้าย) กรุณาตรวจสอบเวลานัดรับ`);
       }
     }
   }

@@ -677,7 +677,6 @@ export function revenueCard(summary = {}) {
     ...(Number.isSafeInteger(unknownEstimateCount)&&unknownEstimateCount>0?[small(`ไม่ทราบมูลค่าการจอง ${count(unknownEstimateCount)} รายการ`)]:[]),
     ...(exceptionalPaymentCount>0?[small('ยอดชำระผิดปกติ/เกินยอด '+count(exceptionalPaymentCount)+' รายการ',PALETTE.red)]:[]),
     divider(),
-    // unslop-anything-ignore template-punctuation
     small(`รอรับ ${count(counts.pending)} · กำลังเช่า ${count(counts.renting)} · เสร็จสิ้น ${count(counts.completed)}`),
     small('จัดกลุ่มตามเดือนเริ่มเช่า ไม่ใช่เดือนรับเงินจริง'),
   ],quick,contextualFooter(actions,{primary:false}));
@@ -820,7 +819,6 @@ export function filterCard({title='ตัวกรอง',subtitle='ปรับ
   const footerRows=actionArray(footer).slice(0,2);
   return card(title,subtitle,body,[...overflow,...asArray(quick)],footerRows.length?[buttonRow(footerRows,{links:true})]:[],{tone:'blue',altText:`${title} · ${subtitle}`});
 }
-// unslop-anything-ignore em-dash
 export function draftCard({title='สร้างการจอง — ฉบับร่าง',summary,rows, prompt,warnings,issueDetails,actions=[],quick=[],subtitle,optionalText,primary=true}={}){
   const fields=typeof summary==='string'?[summary]:asArray(summary);
   const collected=[...fields.filter(Boolean).slice(0,6).map(x=>labelText(x,{size:'sm',maxChars:300})),...genericRows(rows,true)];

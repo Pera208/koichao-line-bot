@@ -319,6 +319,25 @@ test('partial bookform shows already filled and optional fields alongside missin
  assert.match(form.text,/ช่องเพิ่มเติม/);
  assert.match(form.text,/ลูกค้า:/);
 });
+test('fresh bookform returns the exact customer rental details form template',()=>{
+ const h=setup();
+ const form=h.flow.start(staff,{structured:true});
+ assert.equal(form.type,'text');
+ assert.equal(form.text,[
+  '🔖 ฟอร์มรายละเอียดการเช่ากล้อง',
+  '˖ ࣪  รบกวนลูกค้ากรอกข้อมูลให้ครบถ้วน และตรวจสอบข้อมูลให้ถูกต้องก่อนส่งนะคะ ( ˆ͈̑꒳ˆ͈̑ )੭♡',
+  '',
+  'ชื่อ : ',
+  'เบอร์โทร : ',
+  'กล้อง : Canon Powershot A2300',
+  'วันที่เช่า :  ',
+  'รูปแบบการรับกล้อง : ',
+  'วัน / เวลารับกล้อง : ',
+  'ที่อยู่จัดส่ง / สถานที่นัดรับ : ',
+  'รูปแบบการคืนร้าน : ',
+  'วัน / เวลาส่งคืน :'
+ ].join('\n'));
+});
 test('resumed draft conflict renders structured noticeCard instead of plain text',async()=>{
  const h=setup();
  const initial=await h.flow.submit(staff,full);
