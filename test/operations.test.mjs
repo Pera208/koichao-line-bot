@@ -143,7 +143,7 @@ test('server drain waits for acknowledged webhook work to settle',async t=>{
 });
 
 test('overdue Renting record never appears available simply because its scheduled end passed',async()=>{
-  const h=harness();h.bookings.push({id:'10000000-0000-0000-0000-000000000099',ref:'KC-OVERDUE',cameraIds:[h.inventory[0].id],startDate:'2027-01-01',endDate:'2027-01-04',status:'Renting',quotedAmount:400,amountPaid:100});
+  const h=harness();h.bookings.push({id:'10000000-0000-0000-0000-000000000099',ref:'KC-OVERDUE',cameraIds:[h.inventory[0].id],startDate:'2027-01-01',endDate:'2027-01-03',status:'Renting',quotedAmount:300,amountPaid:100});
   const m=await h.send('#เช็กกล้องว่าง 2027-01-10 | 2027-01-12 | DemoCam');assert.match(String(metricValue(m,'ว่างให้เช่า')),/^0(?: ตัว)?$/);assert(json(m).includes('ยังไม่รับคืน'),json(m));
   const rev=await h.send('#สรุปรายได้ ทั้งหมด');assert(json(rev).includes('ทุกเดือน'));assert(json(rev).includes('฿100'));
 });

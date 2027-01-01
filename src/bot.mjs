@@ -11,13 +11,7 @@ export const COMMANDS = [
 const text = (value) => ({ type: 'text', text: value });
 const hashtag = (action) => '#' + (COMMANDS.find(([key])=>key===action)?.[1] ??
   ({menu:'เมนู'})[action] ?? action);
-// Public PNG assets are pinned to an immutable Git commit for stable LINE caching.
-const iconBase = 'https://raw.githubusercontent.com/Pera208/koichao-line-bot/f1e60640da32f2d47b16f70be61f87c81ee34e89/assets/icons/';
-const iconFor = action => action==='businessquery'?'chat':action;
-const button = (label, action) => ({
-  type: 'action', imageUrl: iconBase + iconFor(action) + '.png',
-  action: { type: 'message', label, text: hashtag(action) }
-});
+
 export function verifySignature(raw, signature, secret) {
   if (typeof signature !== 'string' || !secret) return false;
   const expected = createHmac('sha256', secret).update(raw).digest();

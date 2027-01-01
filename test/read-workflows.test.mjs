@@ -10,7 +10,7 @@ const fixtureInventory=Array.from({length:12},(_,i)=>({
  notionUrl:'https://www.notion.so/0000000000000000000000000000000'+i.toString(16)
 }));
 const fixtureBookings=[
- {id:'b1',ref:'KC-OVD',cameraIds:['c0'],customer:'Test overdue',startDate:'2027-01-01',endDate:'2027-01-04',status:'Renting',quotedAmount:400,amountPaid:null,paymentStatus:null,returnScheduledAt:'2027-01-04T18:00:00+07:00'},
+ {id:'b1',ref:'KC-OVD',cameraIds:['c0'],customer:'Test overdue',startDate:'2027-01-01',endDate:'2027-01-03',status:'Renting',quotedAmount:300,amountPaid:null,paymentStatus:null,returnScheduledAt:'2027-01-04T18:00:00+07:00'},
  {id:'b2',ref:'KC-TOD',cameraIds:['c1'],customer:'แพรว TEST',startDate:'2027-01-05',endDate:'2027-01-09',status:'Pending',pickupScheduledAt:'2027-01-05T10:00:00+07:00',pickupMethod:'In person pickup',returnMethod:'EMS',quotedAmount:875,amountPaid:500,customerContact:'test@example.invalid',address:'TEST ADDRESS',returnLocation:'TEST RETURN',notionUrl:'https://www.notion.so/11111111111111111111111111111111'},
  {id:'b3',ref:'KC-RETURN',cameraIds:['c3'],customer:'Test due',startDate:'2027-01-01',endDate:'2027-01-05',status:'Renting',returnScheduledAt:'2027-01-05T18:00:00+07:00',quotedAmount:500,amountPaid:500,paymentStatus:'Paid'},
  {id:'b4',ref:'KC-FUTURE',cameraIds:['c4'],customer:'Test future',startDate:'2027-01-08',endDate:'2027-01-09',status:'Pending',quotedAmount:200,amountPaid:0},

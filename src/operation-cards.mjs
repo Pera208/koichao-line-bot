@@ -1,6 +1,6 @@
 // Display-only LINE messages. Domain checks and authorization belong to the caller.
 // Staff-only detail views intentionally render selected customer fields, not raw records.
-import {derivePaymentState} from './rental-domain.mjs';
+import {derivePaymentState,resolveDailyRate,returnDueDateFor} from './rental-domain.mjs';
 const MAX_LIST_ROWS = 8;
 const MAX_GENERIC_ROWS = 12;
 const MAX_QUICK_ACTIONS = 13;
@@ -369,7 +369,7 @@ function reasonLabel(reason) {
   if(typeof reason!=='string')return '';
   if(/ทับซ้อน/.test(reason))return 'ติดจอง';
   if(/ไม่ได้ระบุกล้อง|วันที่ไม่สมบูรณ์|ช่วงวันที่ถูกต้อง/.test(reason))return 'ข้อมูลรายการจองไม่ครบ · ตรวจ Notion';
-  if(/เลยวันคืน/.test(reason))return 'เลยกำหนดคืน · ยังไม่รับคืน';
+  if(/เลยวันคืน|เลยกำหนดคืน/.test(reason))return 'เลยกำหนดคืน · ยังไม่รับคืน';
   if(/Maintenance|Broken|Testing|ไม่พร้อมให้เช่า/i.test(reason))return 'กล้องไม่พร้อมใช้งาน';
   if(/In Use|ระหว่างใช้งาน/i.test(reason))return 'กล้องอยู่ระหว่างใช้งาน';
   if(/สถานะกล้องไม่ชัดเจน/.test(reason))return 'สถานะกล้องไม่ชัดเจน';
@@ -391,8 +391,10 @@ export function availabilityCard({ startDate, endDate, results, totals, filterSu
   contents.push(divider(),...listRows(entries,sizeLimit(limit),(entry)=>{
     const reasons=[...new Set(asArray(entry.reasons).map(reasonLabel).filter(Boolean))],conflicts=asArray(entry.conflicts);
     const dateList=conflicts.filter(c=>dayParts(c.startDate)&&dayParts(c.endDate)).slice(0,2).map(c=>formatDateRange(c.startDate,c.endDate,{duration:false}));
-    const available=entry.available===true,perDay=entry.camera?.pricePerDay;
-    const rateText=days>1&&typeof perDay==='number'&&Number.isFinite(perDay)?`${formatMoney(perDay)}/วัน · ${count(days)} วัน ${formatMoney(perDay*days)}`:`${formatMoney(perDay)}/วัน`;
+    const available=entry.available===true;
+    let perDay=entry.camera?.pricePerDay,tierTag='';
+    try{const r=resolveDailyRate(entry.camera,days);perDay=r.cents/100;if(r.tier!=='base')tierTag=` (${r.tier})`;}catch{}
+    const rateText=days>1&&typeof perDay==='number'&&Number.isFinite(perDay)?`${formatMoney(perDay)}/วัน${tierTag} · ${count(days)} วัน ${formatMoney(perDay*days)}`:`${formatMoney(perDay)}/วัน`;
     const conflictText=dateList.length?'ติดจอง: '+dateList.join(' · '):reasons.join(' · ')||'ยังยืนยันความว่างไม่ได้';
     const links=actionArray(actionFor?.(entry)),detail=findAction(links,/รายละเอียด/),conflict=findAction(links,/ดูคิว|ติดจอง/),main=available?detail:conflict??detail;
     const exception=!available&&reasons.some(r=>!/ติดจอง/.test(r));
@@ -408,9 +410,9 @@ export function availabilityCard({ startDate, endDate, results, totals, filterSu
     ],{flex:1,spacing:'none',...(main?{action:main}:{})});
     const remaining=links.filter(a=>a!==main).filter(a=>available||a!==detail);
     const rowActionList=available?remaining.filter(a=>a!==detail).slice(0,2).map(a=>relabel(a,/จอง/.test(a.label)?'จอง':'ราคา')):remaining.slice(0,1);
-    const pills=rowActionList.map((act,i)=>pill(act,{tone:available&&(/จอง/.test(act.label)||i===0)?'green':'neutral',compact:true,wrap:false,flex:0})).filter(Boolean);
-    const row=pills.length?horizontal([info,horizontal(pills,{flex:0,spacing:'xs',alignItems:'center'})],{alignItems:'center',spacing:'sm'}):info;
-    const critical=asArray(entry.warnings).filter(w=>!/custody\/delivery buffer|ช่วงวันที่รวมวันแรก|เผื่อเวลารับส่ง/.test(String(w))).slice(0,1);
+    const pills=rowActionList.map((act,i)=>pill(act,{tone:available&&(/จอง/.test(act.label)||i===0)?'green':'neutral',compact:true,wrap:false,flex:1})).filter(Boolean);
+    const row=pills.length?vertical([info,horizontal(pills,{spacing:'xs',alignItems:'center'})],{spacing:'xs'}):info;
+    const critical=asArray(entry.warnings).filter(w=>!/custody\/delivery buffer|ช่วงวันที่รวมวันแรก|เผื่อเวลารับส่ง|ไม่รวมวันเผื่อจัดส่ง/.test(String(w))).slice(0,1);
     return critical.length?vertical([row,...critical.map(w=>small(w,PALETTE.amber))],{spacing:'xs'}):row;
   },offset));
   if(!entries.length)contents.push(labelText(emptyText??'ไม่พบกล้องที่ตรงกับตัวกรอง ลองเปลี่ยนตัวกรอง'));
@@ -587,12 +589,16 @@ export function cameraDetailCard({camera,availabilityToday,selectedAvailability,
   return card(safe(camera.name,100),'รายละเอียดกล้อง',contents,quick,contextualFooter([...actionArray(actions),uriAction('ดูใน Notion',notionUrl??camera.notionUrl??camera.url)]));
 }
 function handoverBlock(b){
+ const dueDate=returnDueDateFor(b);
  const columns=['pickup','return'].map(kind=>{
    const at=kind==='pickup'?b.pickupScheduledAt:b.returnScheduledAt, day=kind==='pickup'?b.startDate:b.endDate;
    const parts=at?localParts(at):null, time=formatTime(at);
+   const displayDay=parts?.date??day;
+   const showDue=kind==='return'&&dueDate&&dueDate!==displayDay;
    return vertical([
-     labelText(kind==='pickup'?'ส่งมอบกล้อง':'รับคืนกล้อง',{size:'xs',color:MUTED,flex:0}),
-     labelText(formatDate(parts?.date??day),{weight:'bold',flex:0}),
+     labelText(kind==='pickup'?'เริ่มเช่า / ส่งมอบ':'วันเช่าสุดท้าย',{size:'xs',color:MUTED,flex:0}),
+     labelText(formatDate(displayDay),{weight:'bold',flex:0}),
+     ...(showDue?[labelText('คืนภายใน '+formatDate(dueDate,{year:false}),{size:'xs',color:PALETTE.blue,weight:'bold',flex:0})]:[]),
      labelText(time?time+' น.':'เวลาไม่ระบุ',{size:'sm',flex:0}),
      labelText(formatMethod(kind==='pickup'?b.pickupMethod:b.returnMethod,kind),{size:'xs',color:MUTED,flex:0})
    ],{flex:1,spacing:'xs'});
@@ -615,6 +621,7 @@ export function bookingDetailCard({booking,inventory,bookingRef,actions=[],quick
     ...(contact?[String(contact).length>24?longField('ติดต่อ',contact):pair('ติดต่อ',safe(contact,150))]:[]),
     ...(address?[longField('จุดรับ',address)]:[]),
     ...(returnLocation?[longField('จุดคืน',returnLocation)]:[]),
+    ...(b.depositStatus||b.customerIdStatus?[small(detailLine(b.depositStatus?'มัดจำ: '+({Pending:'รอโอน','With-Customer':'อยู่ที่ร้าน (฿200)',Returned:'คืนแล้ว'}[b.depositStatus]??b.depositStatus):'',b.customerIdStatus?'บัตร ปชช.: '+({'Not Taken':'ยังไม่เก็บ',Taken:'ตรวจแล้ว',Deleted:'ลบแล้ว'}[b.customerIdStatus]??b.customerIdStatus):''))]:[]),
     vertical([horizontal([labelText('การชำระเงิน',{weight:'bold',flex:1}),labelText(p.label,{color:statusTone(p.status),size:'xs',align:'end',flex:1})]),
      pair('ยอดตกลง',formatMoney(agreed),{bold:true}),pair('ยอดชำระสะสม',formatMoney(paid)),divider(),
      priceBlock('ยอดค้างชำระ',due,due>0?'amber':due===0?'green':'gray'),
@@ -637,13 +644,15 @@ export function bookingDetailCard({booking,inventory,bookingRef,actions=[],quick
 export function quoteCard({ days, total, lines, startDate,endDate,actions=[],quick,verifiedAvailable,availabilityState,availabilityNote } = {}) {
   const entries = asArray(lines);
   const verified=verifiedAvailable??(typeof availabilityState==='boolean'?availabilityState:availabilityState?.available);
+  const savings=entries.reduce((sum,line)=>sum+(typeof line.basePricePerDay==='number'&&typeof line.pricePerDay==='number'&&line.basePricePerDay>line.pricePerDay?(line.basePricePerDay-line.pricePerDay)*(line.days??days??1):0),0);
   const summaryBox=vertical([
     priceBlock('ราคาประมาณการ',total,verified===false?'amber':'green'),
+    ...(savings>0?[small(`ประหยัด ${formatMoney(savings)} จากเรทเช่าหลายวัน`,PALETTE.green)]:[]),
     ...(verified===true?[small(availabilityNote||'เช็กช่วงนี้แล้ว: ว่าง (ไม่ใช่การจอง)',PALETTE.green)]:verified===false?[small(availabilityNote||'เช็กช่วงนี้แล้ว: ไม่ว่าง',PALETTE.red)]:availabilityNote?[small(availabilityNote,PALETTE.amber)]:[]),
   ],{backgroundColor:verified===true?SURFACES.green:LIGHT,borderColor:verified===true?'#C2DEC9':BORDER,borderWidth:'1px',cornerRadius:'8px',paddingAll:'10px',spacing:'xs'});
   const content=[...entries.slice(0,8).map(line=>{const tierNote=line.tier&&line.tier!=='base'?` (เรท ${line.tier} วัน)`:'';return vertical([labelText(safe(line.cameraName,100),{weight:'bold'}),entries.length===1?pair('ราคาเช่าต่อวัน'+tierNote,formatMoney(line.pricePerDay)):pair(`${formatMoney(line.pricePerDay)} × ${count(line.days)} วัน${tierNote}`,formatMoney(line.total))]);}),
      summaryBox,
-     small('ไม่รวมค่าจัดส่งหรือมัดจำ · ยังไม่ได้ระบุส่วนลด')];
+     small('มัดจำ ฿200 (คืนหลังตรวจกล้อง) · ไม่รวมค่าจัดส่ง')];
   return card('คำนวณราคา',startDate&&endDate?formatDateRange(startDate,endDate,{duration:true}):`เช่า ${count(days)} วัน`,content,quick??[],contextualFooter(actions,{primary:true}));
 }
 
@@ -745,9 +754,10 @@ export function confirmCard({ title, rows, token, warnings, expiresAt, includeCu
       labelText('ใหม่: '+safe(c.after??'ไม่ระบุ',max),{color:PALETTE.blue,weight:'bold',maxChars:max+10})]);
   });
   const diffBox=differences.length?vertical(differences.flatMap((d,i)=>[...(i?[divider()]:[]),d]),{backgroundColor:LIGHT,borderColor:BORDER,borderWidth:'1px',cornerRadius:'8px',paddingAll:'9px',spacing:'xs'}):null;
-  const warningBox=warningList.length?vertical([
-    ...warningList.slice(0,3).map(warning => small(`ควรตรวจ: ${safe(warning,170)}`,PALETTE.amber)),
-    ...(warningList.length > 3 ? [small(`มีอีก ${warningList.length - 3} ข้อ`,PALETTE.amber)] : []),
+  const filteredWarnings=warningList.filter(w=>!/custody\/delivery buffer|ไม่รวมวันเผื่อจัดส่ง/.test(String(w)));
+  const warningBox=filteredWarnings.length?vertical([
+    ...filteredWarnings.slice(0,3).map(warning => small(`ควรตรวจ: ${safe(warning,170)}`,PALETTE.amber)),
+    ...(filteredWarnings.length > 3 ? [small(`มีอีก ${filteredWarnings.length - 3} ข้อ`,PALETTE.amber)] : []),
   ],{backgroundColor:SURFACES.amber,borderColor:'#F0D5A6',borderWidth:'1px',cornerRadius:'8px',paddingAll:'8px',spacing:'xs'}):null;
   const expires=formatTime(expiresAt);
   const identityRows=kind==='edit'&&differences.length?asArray(rows).filter(row=>['ลูกค้า','ชื่อลูกค้า','กล้อง'].includes(row.label)):[];

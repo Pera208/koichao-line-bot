@@ -57,7 +57,7 @@ test('pickup and return timestamps and transitions; no inferred payment',async()
 test('pickup rejects actual custody by other renter regardless of dates and late pickup',async()=>{
   const initial=booking(); const {execute,state}=mock([initial,booking({id:'b2',status:'Renting',startDate:'2026-12-29',endDate:'2026-12-30'})],undefined,'2027-01-02T00:00:00Z');
   await assert.rejects(execute(update('pickup',initial)),failure(false));
-  state.rows=[booking({startDate:'2026-12-30',endDate:'2027-01-01'})]; await assert.rejects(execute(update('pickup',state.rows[0])),failure(false)); assert.equal(state.updates,0);
+  state.rows=[booking({startDate:'2026-12-29',endDate:'2026-12-31'})]; await assert.rejects(execute(update('pickup',state.rows[0])),failure(false)); assert.equal(state.updates,0);
 });
 test('cancel only Pending, preserves payment and exposes refund warning; payment rejected on cancelled',async()=>{
   const initial=booking({amountPaid:50,paymentStatus:'Partial'}); const {execute,state}=mock([initial]);

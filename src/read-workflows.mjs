@@ -4,7 +4,7 @@
 import {randomBytes} from 'node:crypto';
 import {deflateRawSync,inflateRawSync} from 'node:zlib';
 import {bangkokDate,normalizeDate} from './extraction.mjs';
-import {dateRange,addDays,resolveCamera,bookingRef,resolveBooking,checkAvailability,quote,calendarBookings,revenueSummary,derivePaymentState} from './rental-domain.mjs';
+import {dateRange,addDays,resolveCamera,bookingRef,resolveBooking,checkAvailability,quote,calendarBookings,revenueSummary,derivePaymentState,returnDueDateFor} from './rental-domain.mjs';
 import {
   textMessage,withQuick,quickAction,dateAction,postbackAction,uriAction,
   stockCard,availabilityCard,calendarCard,quoteCard,revenueCard,operationResultCard,noticeCard,filterCard,
@@ -115,7 +115,7 @@ function handoverDate(b,kind){const value=kind==='pickup'?b.pickupScheduledAt:b.
  // A scheduled timestamp may have a timezone offset. Convert to a Bangkok
  // day rather than extracting UTC text or assuming an arbitrary locale.
  if(typeof value==='string'&&value.includes('T')&&Number.isFinite(Date.parse(value)))return bangkokDate(new Date(value));
- return kind==='pickup'?b.startDate:b.endDate;
+ return kind==='pickup'?b.startDate:(returnDueDateFor(b)??b.endDate);
 }
 function sortPriority(rows,today,kind='pickup'){
  const day=b=>handoverDate(b,kind)??'9999-12-31';
@@ -127,7 +127,7 @@ function sortPriority(rows,today,kind='pickup'){
 // takes precedence over a rescheduled handover appointment for today.
 function taskGroups(bookings,day,actualToday=day){
  const pending=bookings.filter(b=>b.status==='Pending'),renting=bookings.filter(b=>b.status==='Renting');
- const overdue=sortPriority(renting.filter(b=>dateOK(b.endDate)&&b.endDate<actualToday),actualToday,'return');
+ const overdue=sortPriority(renting.filter(b=>{const due=returnDueDateFor(b)??b.endDate;return dateOK(due)&&due<actualToday;}),actualToday,'return');
  const latePickup=sortPriority(pending.filter(b=>dateOK(b.startDate)&&b.startDate<actualToday),actualToday,'pickup');
  const lateIds=new Set([...overdue,...latePickup].map(b=>b.id));
  const pickups=sortPriority(pending.filter(b=>!lateIds.has(b.id)&&handoverDate(b,'pickup')===day),day,'pickup');
@@ -197,7 +197,7 @@ function paymentMatches(b,filter){
 }
 function statusMatches(b,status,day){
  if(status==='all')return true;if(status==='active')return active(b);
- if(status==='overdue')return b.status==='Renting'&&dateOK(b.endDate)&&b.endDate<day;
+ if(status==='overdue'){const due=returnDueDateFor(b)??b.endDate;return b.status==='Renting'&&dateOK(due)&&due<day;}
  if(status==='latepickup')return b.status==='Pending'&&dateOK(b.startDate)&&b.startDate<day;
  return b.status?.toLowerCase()===status;
 }
@@ -308,7 +308,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const payload={...(typeof b?.id==='string'&&b.id.trim()?{id:b.id.trim()}:{}),ref:id,...(origin?{returnTo:origin}:{})};
    const result=[];
    const mutation=(label,verb)=>origin||!directRef?contextAction(label,verb,payload,src):action(label,verb,directRef);
-   if(b.status==='Pending'&&validRange(b)&&b.startDate<=day&&b.endDate>=day)result.push(mutation('ส่งมอบกล้อง','pickup'));
+   if(b.status==='Pending'&&validRange(b)&&addDays(b.startDate,-1)<=day&&(returnDueDateFor(b)??b.endDate)>=day)result.push(mutation('ส่งมอบกล้อง','pickup'));
    if(b.status==='Renting')result.push(mutation('รับคืนกล้อง','return'));
    if(active(b))result.push(mutation(b.status==='Renting'?'แก้/ต่อเช่า':'แก้ไขการจอง','edit'));
    if(usable(b))result.push(mutation(derivePaymentState(b).status==='Paid'?'แก้ไขยอดชำระ':'บันทึกชำระ','payment'));
@@ -323,7 +323,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const result=[origin?contextAction('รายละเอียด','bookingdetails',payload,src):action('รายละเอียด','bookingdetails',detailTarget)];
    const mutation=(label,verb)=>origin||!directRef?contextAction(label,verb,payload,src):action(label,verb,directRef);
    const target=verb?.replace(/^select-/,'');
-   if(target==='pickup'&&b.status==='Pending'&&validRange(b)&&b.startDate<=today()&&b.endDate>=today())result.push(mutation('ส่งมอบกล้อง','pickup'));
+   if(target==='pickup'&&b.status==='Pending'&&validRange(b)&&addDays(b.startDate,-1)<=today()&&(returnDueDateFor(b)??b.endDate)>=today())result.push(mutation('ส่งมอบกล้อง','pickup'));
    if(target==='return'&&b.status==='Renting')result.push(mutation('รับคืนกล้อง','return'));
    if(target==='payment'&&usable(b))result.push(mutation('บันทึกชำระ','payment'));
    if(target==='edit'&&active(b))result.push(mutation('แก้ไข','edit'));
@@ -360,7 +360,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      filterAction('ค้นหา','calendar-search',f,src)];
  }
  function isOverdueActive(b,day){
-   return (b.status==='Renting'&&dateOK(b.endDate)&&b.endDate<day)||(b.status==='Pending'&&dateOK(b.startDate)&&b.startDate<day);
+   const due=returnDueDateFor(b)??b.endDate; return (b.status==='Renting'&&dateOK(due)&&due<day)||(b.status==='Pending'&&dateOK(b.startDate)&&b.startDate<day);
  }
  function calendarMatches(b,f,inventory,day){
    if(!statusMatches(b,f.status,day)||!paymentMatches(b,f.payment))return false;
@@ -663,7 +663,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const rows=bookings.filter(b=>active(b)&&validRange(b)&&b.cameraIds?.includes(camera.id)&&b.endDate>=day).sort((a,b)=>a.startDate.localeCompare(b.startDate)||a.endDate.localeCompare(b.endDate));
    const nextBooking=rows[0];
    const future=rows.find(b=>b.startDate>day);
-   const overdue=bookings.some(b=>b.status==='Renting'&&dateOK(b.endDate)&&b.endDate<day&&b.cameraIds?.includes(camera.id));
+   const overdue=bookings.some(b=>{const due=returnDueDateFor(b)??b.endDate;return b.status==='Renting'&&dateOK(due)&&due<day&&b.cameraIds?.includes(camera.id);});
    const actualRenting=bookings.some(b=>b.status==='Renting'&&b.cameraIds?.includes(camera.id));
    let operationalLabel=overdue?'เกินกำหนดคืน':actualRenting?'มีรายการกำลังเช่า':!availabilityToday.available?'วันนี้ยังไม่ว่าง':future?.startDate===addDays(day,1)?'มีคิวพรุ่งนี้':'วันนี้ว่าง';
    let nextAvailableDate;

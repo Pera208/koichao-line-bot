@@ -39,7 +39,7 @@ function findAction(node,name){
 const token=card=>{const found=findAction(card,'confirm');assert.ok(found,'expected confirmation token: '+JSON.stringify(card));return found;};
 const body=card=>JSON.stringify(card);
 test('future pickup preflight rejects before confirmation, offers edit, valid pickup/return and duplicate confirmation',async()=>{
- const h=harness();
+ const h=harness({clock:'2027-01-05T04:00:00Z'});
  const denied=await h.handle('pickup',initial.ref);assert.equal(findAction(denied,'confirm'),null);assert.ok(findAction(denied,'edit'));assert.match(body(denied),/ยังส่งมอบกล้องไม่ได้/);assert.equal(h.updates.length,0);
  const badReturn=await h.handle('return',initial.ref);assert.equal(findAction(badReturn,'confirm'),null);assert.match(body(badReturn),/รอรับกล้อง/);
  h.setClock('2027-01-08T04:00:00Z');

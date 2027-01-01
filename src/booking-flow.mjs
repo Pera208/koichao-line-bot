@@ -3,7 +3,7 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {bangkokDate,normalizeDate} from './extraction.mjs';
 import {parseBookingIntake,scanDateExpressions} from './booking-intake.mjs';
-import {addDays,bookingRef,checkAvailability,dateRange,quote,resolveCamera,termsSchedule} from './rental-domain.mjs';
+import {addDays,bookingRef,checkAvailability,dateRange,quote,rateSnapshot,resolveCamera,termsSchedule} from './rental-domain.mjs';
 import {confirmCard,draftCard,noticeCard,textMessage,quickAction,withQuick,postbackAction,formatDateRange,formatDate,formatTime,formatMethod,formatMoney} from './operation-cards.mjs';
 import {FIELD_ALIASES as aliases,METHOD_MAP as methodMap,parseThaiMoney,normalizeScheduledTime} from './booking-fields.mjs';
 
@@ -443,7 +443,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
     }
     const draft={ref,customer:fields.customer,cameraIds:result.cameras.map(c=>c.id),startDate:result.start,endDate:result.end,pickupMethod:fields.pickupMethod,returnMethod:fields.returnMethod,quotedAmount:has(fields,'quotedAmount')?fields.quotedAmount:result.estimate.total};
     for(const key of ['customerContact','address','returnLocation','pickupScheduledAt','returnScheduledAt'])if(present(fields[key]))draft[key]=fields[key];
-    const operation={kind:'create',draft,expectedRates:result.cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay,...(c.pricePerDay3Plus!=null?{pricePerDay3Plus:c.pricePerDay3Plus}:{}),...(c.pricePerDay5Plus!=null?{pricePerDay5Plus:c.pricePerDay5Plus}:{}),...(c.pricePerDay7Plus!=null?{pricePerDay7Plus:c.pricePerDay7Plus}:{})})),explicitQuote:has(fields,'quotedAmount'),...(session.returnOrigin?{returnOrigin:session.returnOrigin}:{})};
+    const operation={kind:'create',draft,expectedRates:result.cameras.map(rateSnapshot),explicitQuote:has(fields,'quotedAmount'),...(session.returnOrigin?{returnOrigin:session.returnOrigin}:{})};
     const pending=token?state.replacePending(id,token,operation):state.stage(id,operation);
     if(!pending){
       if(stillCurrent())state.clearSession(id);
@@ -505,7 +505,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
       // A new review binds freshly checked rates; invalidate the old token
       // before displaying any changed estimate. Preserve explicit agreed price.
       let reviewToken=session.token,expiresAt;
-      const rates=result.cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay,...(c.pricePerDay3Plus!=null?{pricePerDay3Plus:c.pricePerDay3Plus}:{}),...(c.pricePerDay5Plus!=null?{pricePerDay5Plus:c.pricePerDay5Plus}:{}),...(c.pricePerDay7Plus!=null?{pricePerDay7Plus:c.pricePerDay7Plus}:{})}));
+      const rates=result.cameras.map(rateSnapshot);
       const sameTier=(a,b)=>(a??null)===(b??null);
       const changedRates=rates.length!==op.expectedRates?.length||rates.some(c=>!op.expectedRates?.some(old=>old.id===c.id&&old.pricePerDay===c.pricePerDay&&sameTier(old.pricePerDay3Plus,c.pricePerDay3Plus)&&sameTier(old.pricePerDay5Plus,c.pricePerDay5Plus)&&sameTier(old.pricePerDay7Plus,c.pricePerDay7Plus)));
       if(changedRates){

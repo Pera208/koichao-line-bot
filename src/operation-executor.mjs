@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { addDays, checkAvailability, quote, bookingRef, dateRange, derivePaymentState } from './rental-domain.mjs';
+import { addDays, checkAvailability, quote, bookingRef, dateRange, derivePaymentState, returnDueDateFor } from './rental-domain.mjs';
 
 const methods = ['Line Man / Grab', 'EMS', 'In person pickup'];
 const statuses = ['Pending', 'Renting', 'Completed', 'Cancelled'];
@@ -41,7 +41,9 @@ function uncertain(error) {
 }
 function todayBangkok(date) {
   require(date instanceof Date && Number.isFinite(date.getTime()), 'ไม่สามารถตรวจสอบเวลาปัจจุบันได้');
-  return new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit'}).format(date);
+  const parts = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(date);
+  const pick = type => parts.find(p => p.type === type)?.value;
+  return `${pick('year')}-${pick('month')}-${pick('day')}`;
 }
 function findRef(bookings, ref) {
   return bookings.filter(row => {
@@ -85,8 +87,8 @@ export function preflightPickup({current, inventory, bookings, now = () => new D
   const timestamp = now();
   const today = todayBangkok(timestamp);
   dateRange(current.startDate,current.endDate);
-  require(today <= current.endDate, 'เลยวันที่สิ้นสุดการเช่าแล้ว กรุณาแก้ไขวันที่ก่อนส่งมอบกล้อง');
-  require(today >= current.startDate, 'ยังไม่ถึงวันเริ่มเช่า กรุณาแก้ไขวันที่ก่อนส่งมอบกล้อง');
+  require(today <= (returnDueDateFor(current) ?? current.endDate), 'เลยกำหนดวันเช่าแล้ว กรุณาแก้ไขวันที่ก่อนส่งมอบกล้อง');
+  require(today >= addDays(current.startDate, -1), 'ยังไม่ถึงช่วงวันส่งมอบ (ส่งมอบล่วงหน้าได้ 1 วันก่อนวันเริ่มเช่า)');
   require(!bookings.some(row => row.id !== current.id && row.status === 'Renting' && row.cameraIds?.some(id => current.cameraIds?.includes(id))), 'กล้องยังอยู่กับลูกค้ารายอื่น');
   verifyAvailability({inventory,bookings,draft:current,excludeBookingId:current.id,checkRates:false,referenceDate:today});
   return timestamp;
@@ -145,7 +147,7 @@ export function createMutationExecutor({store, now = () => new Date(), onSnapsho
     let warning;
     switch (kind) {
       case 'edit': {
-        keys(input, ['cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt','customer','customerContact','address','returnLocation']);
+        keys(input, ['cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt','customer','customerContact','address','returnLocation','depositStatus','customerIdStatus']);
         require(Object.keys(input).length > 0 && ['Pending','Renting'].includes(current.status), 'แก้ไขได้เฉพาะรายการรอรับหรือกำลังเช่า');
         patch = {...input};
         if (has(patch,'customer')) require(validText(patch.customer) && patch.customer.length<=100, 'ชื่อลูกค้าไม่ถูกต้อง');

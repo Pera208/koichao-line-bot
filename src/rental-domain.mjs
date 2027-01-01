@@ -113,6 +113,24 @@ export function canReschedule(booking, referenceDate) {
   };
 }
 
+export function returnDueDateFor(booking) {
+  if (typeof booking?.returnDueDate === 'string' && DATE_PATTERN.test(booking.returnDueDate)) {
+    try { parseDate(booking.returnDueDate); return booking.returnDueDate; } catch {}
+  }
+  const range = validRange(booking);
+  return range ? addDays(range.end, RENTAL_TERMS.returnDueOffsetDays) : null;
+}
+
+export function rateSnapshot(camera) {
+  return {
+    id: camera.id,
+    pricePerDay: camera.pricePerDay,
+    ...(camera.pricePerDay3Plus != null ? { pricePerDay3Plus: camera.pricePerDay3Plus } : {}),
+    ...(camera.pricePerDay5Plus != null ? { pricePerDay5Plus: camera.pricePerDay5Plus } : {}),
+    ...(camera.pricePerDay7Plus != null ? { pricePerDay7Plus: camera.pricePerDay7Plus } : {}),
+  };
+}
+
 export function resolveDailyRate(camera, days) {
   const base = moneyCents(camera?.pricePerDay);
   if (base === null) throw new Error('ราคาต่อวันของกล้องไม่ถูกต้อง');
@@ -173,9 +191,9 @@ export function checkAvailability({ camera, startDate, endDate, bookings, exclud
     if (!range) {
       if (!conflicts.includes(booking)) conflicts.push(booking);
       reasons.push('มีรายการจอง Pending/Renting ที่วันที่ไม่สมบูรณ์ จึงยังยืนยันความว่างไม่ได้');
-    } else if (referenceDate && statusOf(booking.status)==='renting' && range.end < referenceDate) {
+    } else if (referenceDate && statusOf(booking.status)==='renting' && (returnDueDateFor(booking) ?? range.end) < referenceDate) {
       if (!conflicts.includes(booking)) conflicts.push(booking);
-      reasons.push('รายการเช่าเลยวันคืนแล้วแต่ยังไม่บันทึกคืน จึงยังยืนยันความว่างไม่ได้');
+      reasons.push('รายการเช่าเลยกำหนดคืนแล้วแต่ยังไม่บันทึกคืน จึงยังยืนยันความว่างไม่ได้');
     } else if (overlaps(range, requested)) {
       if (!conflicts.includes(booking)) conflicts.push(booking);
       reasons.push('ช่วงวันที่ทับซ้อนกับรายการจอง Pending/Renting');

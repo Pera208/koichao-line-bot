@@ -6,7 +6,7 @@ const BOOKING_PROPERTIES = [
   "Picked Up At", "Returned At", "Total Revenue",
 ];
 
-const OPTIONAL_BOOKING_PROPERTIES=["Scheduled Pickup","Scheduled Return","Customer","Customer Contact","Address","Return Location","Included Accessories","Deposit Status","Deposit Amount","Terms Accepted","Return Due Date","Reschedule Deadline"];
+const OPTIONAL_BOOKING_PROPERTIES=["Scheduled Pickup","Scheduled Return","Customer","Customer Contact","Address","Return Location","Included Accessories","Deposit Status","Deposit Amount","Terms Accepted","Return Due Date","Reschedule Deadline","Customer's ID"];
 const ALL_BOOKING_PROPERTIES=[...BOOKING_PROPERTIES,...OPTIONAL_BOOKING_PROPERTIES];
 const PROPERTY_TYPES = {
   Camera: ["title"],
@@ -29,6 +29,8 @@ const PROPERTY_TYPES = {
 const BOOKING_STATUSES = ["Pending", "Renting", "Completed", "Cancelled"];
 const PAYMENT_STATUSES = ["Unpaid", "Partial", "Paid"];
 const METHODS = ["Line Man / Grab", "EMS", "In person pickup"];
+const DEPOSIT_STATUSES = ["Pending", "With-Customer", "Returned"];
+const CUSTOMER_ID_STATUSES = ["Not Taken", "Taken", "Deleted"];
 
 class NotionStoreError extends Error {
   constructor(message, status) {
@@ -164,6 +166,7 @@ function normalizeBooking(page) {
     ...(has(p,"Terms Accepted")&&typeof p["Terms Accepted"]?.checkbox==="boolean"?{termsAccepted:p["Terms Accepted"].checkbox}:{}),
     ...(has(p,"Return Due Date")?{returnDueDate:p["Return Due Date"]?.formula?.date?.start??null}:{}),
     ...(has(p,"Reschedule Deadline")?{rescheduleDeadline:p["Reschedule Deadline"]?.formula?.date?.start??null}:{}),
+    ...(has(p,"Customer's ID")?{customerIdStatus:selection(p["Customer's ID"])}:{}),
     ...(notionUrl(id)?{notionUrl:notionUrl(id)}:{}),
   };
 }
@@ -184,6 +187,8 @@ const patchConverters = {
   pickupScheduledAt: ["Scheduled Pickup", dateProperty],
   returnScheduledAt: ["Scheduled Return", dateProperty],
   depositAmount: ["Deposit Amount", (value) => numberProperty(value, true)],
+  depositStatus: ["Deposit Status", (value) => selectProperty(value, DEPOSIT_STATUSES, true)],
+  customerIdStatus: ["Customer's ID", (value) => { if (!CUSTOMER_ID_STATUSES.includes(value)) throw invalid(); return { status: { name: value } }; }],
   termsAccepted: ["Terms Accepted", (value) => { if (typeof value !== "boolean") throw invalid(); return { checkbox: value }; }],
   status: ["Status", (value) => selectProperty(value, BOOKING_STATUSES)],
 };
