@@ -296,5 +296,28 @@ test('pickup and date-changing edit confirmation cards display actual customer n
  assert.match(body(editRes),new RegExp(initial.customer));
  assert.doesNotMatch(body(editRes),/ไม่ระบุ/);
 });
+test('date edit on tiered-price camera confirms cleanly and still blocks when tier rate actually changes',async()=>{
+ const h=harness({clock:'2027-01-01T04:00:00Z'});
+ Object.assign(h.inventory[0],{pricePerDay:150,pricePerDay3Plus:120,pricePerDay5Plus:100,pricePerDay7Plus:85});
+ const review=await h.handle('edit',initial.ref+'\nวันคืน: 12/1/2570');
+ assert.equal(review.type,'flex');
+ assert.match(body(review),/฿500/); // 5 days * 100/day (5+ tier)
+ const confirmed=await h.handle('confirm',token(review));
+ assert.match(body(confirmed),/แก้ไขการจองแล้ว/);
+ // Stage another edit, then mutate the 5+ tier rate before confirm -> must reject
+ const review2=await h.handle('edit',initial.ref+'\nวันคืน: 13/1/2570');
+ h.inventory[0].pricePerDay5Plus=95;
+ const rejected=await h.handle('confirm',token(review2));
+ assert.match(body(rejected),/ราคากล้องเปลี่ยนแล้ว/);
+});
+test('rescheduling startDate on a Pending booking within 5 days shows non-blocking policy warning',async()=>{
+ const h=harness({clock:'2027-01-05T04:00:00Z'}); // initial.startDate is 2027-01-08 (3 days away < 5)
+ const review=await h.handle('edit',initial.ref+'\nวันรับ: 9/1/2570\nวันคืน: 10/1/2570');
+ assert.equal(review.type,'flex');
+ assert.match(body(review),/เลยกำหนดเลื่อนวันเช่าตามเงื่อนไขร้าน/);
+ const confirmed=await h.handle('confirm',token(review));
+ assert.match(body(confirmed),/แก้ไขการจองแล้ว/);
+});
+
 
 

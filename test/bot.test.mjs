@@ -113,6 +113,18 @@ test('group-wide member authorization is explicit and limited to the configured 
  assert.equal(readConfig({LINE_ALLOW_GROUP_MEMBERS:'true'}).allowGroupMembers,true);assert.equal(readConfig({}).allowGroupMembers,false);
 });
 
+test('LINE_DISABLE_ALLOWLIST defaults to false and permits signed user/group events when explicitly enabled',()=>{
+ assert.equal(readConfig({}).disableAllowlist,false);
+ assert.equal(readConfig({LINE_DISABLE_ALLOWLIST:'true'}).disableAllowlist,true);
+ assert.equal(readConfig({LINE_DISABLE_ALLOWLIST:'false'}).disableAllowlist,false);
+ const openCfg={...config,disableAllowlist:true,groupId:'',staffIds:new Set(),allowGroupMembers:false,allowStaffDm:false};
+ assert(authorized({type:'user',userId:'any-user'},openCfg));
+ assert(authorized({type:'group',groupId:'any-group',userId:'any-user'},openCfg));
+ assert(!authorized({type:'group',groupId:'',userId:'any-user'},openCfg));
+ assert(!authorized({type:'user',userId:null},openCfg));
+ assert(!authorized({type:'room',roomId:'r1',userId:'any-user'},openCfg));
+});
+
 test('postback action carries contextual input alongside dates without a visible command',()=>{
  assert.deepEqual(parsePostback({data:'action=bookingdetails&input=KC-7F2A'}),{action:'bookingdetails',input:'KC-7F2A'});
  assert.deepEqual(parsePostback({data:'action=pick-available-start',params:{date:'2027-01-08'}}),{action:'pick-available-start',input:'2027-01-08'});

@@ -101,6 +101,8 @@ export function createMutationExecutor({store, now = () => new Date(), onSnapsho
     cameraIds(draft.cameraIds);
     dateRange(draft.startDate, draft.endDate);
     method(draft.pickupMethod); method(draft.returnMethod); money(draft.quotedAmount);
+    if (draft.depositAmount != null) money(draft.depositAmount);
+    if (draft.termsAccepted !== undefined) require(typeof draft.termsAccepted === 'boolean', 'ข้อมูลการยอมรับเงื่อนไขไม่ถูกต้อง');
     for (const key of ['customerContact','address','returnLocation']) if (draft[key] != null) require(validText(draft[key]), 'ข้อมูลการจองไม่ถูกต้อง');
     scheduled(draft.pickupScheduledAt,draft.startDate,addDays(draft.startDate,-1));scheduled(draft.returnScheduledAt,draft.endDate,addDays(draft.endDate,1));
     const [inventory, bookings] = await Promise.all([store.listInventory(),store.listBookings()]);

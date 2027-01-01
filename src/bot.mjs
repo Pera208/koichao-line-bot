@@ -26,6 +26,9 @@ export function verifySignature(raw, signature, secret) {
 }
 export function authorized(source, config) {
   if (!source?.userId) return false;
+  if (config.disableAllowlist === true) {
+    return source.type === 'user' || (source.type === 'group' && Boolean(source.groupId));
+  }
   const listed=config.staffIds?.includes(source.userId)===true;
   if (source.type === 'user') return listed && config.allowStaffDm === true;
   return source.type === 'group' && Boolean(config.groupId) && source.groupId === config.groupId && (listed || config.allowGroupMembers===true);

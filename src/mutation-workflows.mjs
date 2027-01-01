@@ -2,7 +2,7 @@
 // This module never writes until createMutationExecutor receives a durable confirmation.
 import {randomBytes} from 'node:crypto';
 import {normalizeDate,bangkokDate} from './extraction.mjs';
-import {dateRange,addDays,resolveCamera,bookingRef,resolveBooking,checkAvailability,quote,derivePaymentState} from './rental-domain.mjs';
+import {dateRange,addDays,resolveCamera,bookingRef,resolveBooking,checkAvailability,quote,derivePaymentState,canReschedule} from './rental-domain.mjs';
 import * as cards from './operation-cards.mjs';
 import {bookingFingerprint,createMutationExecutor,preflightPickup} from './operation-executor.mjs';
 import {planNaturalAmendment} from './amendment-intent.mjs';
@@ -124,13 +124,18 @@ function prepareEditPatch(b,patch,inventory,bookings,now){
     const checks=cameras.map(camera=>checkAvailability({camera,startDate:updated.startDate,endDate:updated.endDate,bookings,excludeBookingId:b.id,referenceDate:bangkokDate(now)}));
     const unavailable=checks.findIndex(c=>!c.available);
     if(unavailable!==-1)fail(cameras[unavailable].name+' ไม่ว่างช่วงใหม่: '+(checks[unavailable].reasons?.[0]??'กรุณาตรวจตารางเช่า'));
-    expectedRates=cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay}));estimate=checked(()=>quote({cameras,startDate:updated.startDate,endDate:updated.endDate})).total;
+    expectedRates=cameras.map(c=>({id:c.id,pricePerDay:c.pricePerDay,...(c.pricePerDay3Plus!=null?{pricePerDay3Plus:c.pricePerDay3Plus}:{}),...(c.pricePerDay5Plus!=null?{pricePerDay5Plus:c.pricePerDay5Plus}:{}),...(c.pricePerDay7Plus!=null?{pricePerDay7Plus:c.pricePerDay7Plus}:{})}));
+    estimate=checked(()=>quote({cameras,startDate:updated.startDate,endDate:updated.endDate})).total;
   }
   const rows=[row('ลูกค้า',b.customer??'ไม่ระบุ'),row('กล้อง',nameList(b.cameraIds,inventory))];
   const changes=Object.entries(patch).filter(([key])=>!['startDate','endDate'].includes(key)).map(([key,value])=>({label:fieldNames[key],before:displayField(key,b[key],inventory),after:displayField(key,value,inventory)}));
   const warnings=[];
   if(termsChanged){
     if(own(patch,'startDate')||own(patch,'endDate'))changes.unshift({label:'ช่วงเช่า',before:fmtRange(b.startDate,b.endDate),after:fmtRange(updated.startDate,updated.endDate)});
+    if(own(patch,'startDate')&&b.status==='Pending'){
+      const resched=canReschedule(b,bangkokDate(now));
+      if(!resched.eligible&&resched.rescheduleDeadline)warnings.push('เลยกำหนดเลื่อนวันเช่าตามเงื่อนไขร้าน (ต้องแจ้งก่อนวันเช่า 5 วัน · ภายใน '+fmtDate(resched.rescheduleDeadline)+')');
+    }
     const prevEstimate=estimated(b,inventory);
     changes.push({label:'ราคาเช่าประมาณ',before:fmtMoney(prevEstimate),after:fmtMoney(estimate)});
     if(!own(patch,'quotedAmount'))rows.push(row('ยอดตกลง',fmtMoney(b.quotedAmount)+' (คงเดิม)'));
