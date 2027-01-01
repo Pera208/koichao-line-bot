@@ -512,3 +512,36 @@ test('ephemeral read and navigation taps never write :read or :nav to durable st
  assert.equal(h.rawState.getSession(scope(group)+':nav'),null);
  assert.equal(h.rawState.getSession(scope(group)+':read'),null);
 });
+
+test('search list row tap, detail payment, editform, and draft-pick act on exact booking despite duplicate Booking Ref',async()=>{
+ const h=harness();
+ const idA='10000000-0000-0000-0000-000000000011',idB='10000000-0000-0000-0000-000000000022';
+ h.bookings.push(
+  {id:idA,ref:'-',customer:'k3ndo0o0',cameraIds:[h.inventory[0].id],startDate:'2027-01-05',endDate:'2027-01-06',pickupMethod:'Line Man / Grab',returnMethod:'Line Man / Grab',status:'Pending',quotedAmount:350,amountPaid:0,paymentStatus:'Unpaid'},
+  {id:idB,ref:'-',customer:'lipda',cameraIds:[h.inventory[1].id],startDate:'2027-01-10',endDate:'2027-01-11',pickupMethod:'In person pickup',returnMethod:'In person pickup',status:'Pending',quotedAmount:200,amountPaid:0,paymentStatus:'Unpaid'}
+ );
+ const search=await h.send('#ดูการจอง',group);
+ const detailJump=actionsIn(search).find(a=>a.action==='read-jump');
+ assert(detailJump?.input);
+ const detail=await h.tap('read-jump',detailJump.input,group);
+ assert.doesNotMatch(json(detail),/ไม่พบการจองเดิมจากข้อมูลปัจจุบัน/);
+ const payJump=flatActions(detail).find(a=>a.label==='บันทึกชำระ');
+ assert(payJump?.data);
+ const payPrompt=await h.tap(payJump.data,'',group);
+ assert.match(json(payPrompt),/k3ndo0o0/);
+ const fullBtn=flatActions(payPrompt).find(a=>a.label?.startsWith('ชำระครบ'));
+ assert(fullBtn?.data);
+ const confirmCard=await h.tap(fullBtn.data,'',group);
+ assert(hasConfirm(confirmCard));
+ await h.tap('confirm',token(confirmCard).split(' ')[1],group);
+ assert.equal(h.bookings[0].amountPaid,350);
+ assert.equal(h.bookings[0].paymentStatus,'Paid');
+ assert.equal(h.bookings[1].amountPaid,0);
+ const draftCancel=await h.send('#ถามร้าน ยกเลิกการจอง',group);
+ const pick=flatActions(draftCancel).find(a=>a.label==='เลือกรายการ');
+ assert(pick?.data);
+ const cancelConfirm=await h.tap(pick.data,'',group);
+ assert(hasConfirm(cancelConfirm));
+ assert.match(json(cancelConfirm),/k3ndo0o0/);
+});
+

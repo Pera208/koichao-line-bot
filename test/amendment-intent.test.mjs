@@ -104,6 +104,8 @@ test('complete local grammar handles unambiguous multi-field amendment without p
  let calls=0;
  const result=await planNaturalAmendment('เปลี่ยนวิธีรับเป็น Grab และราคาเป็น 450 บาท',{inventory,booking,now,model:async()=>{calls++;throw Error('unnecessary provider');}});
  assert.equal(calls,0);assert(result.handledLocally);assert.deepEqual(result.fields,{pickupMethod:'Line Man / Grab',quotedAmount:'450'});
+ const flash=await planNaturalAmendment('เปลี่ยนวิธีคืนเป็น Flash Express',{inventory,booking,now,model:async()=>{calls++;throw Error('unnecessary provider');}});
+ assert.equal(calls,0);assert(flash.handledLocally);assert.deepEqual(flash.fields,{returnMethod:'Line Man / Grab'});
 });
 
 test('contradictory explicit old camera or amount cannot fall through to model',async()=>{

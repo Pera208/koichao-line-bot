@@ -343,4 +343,32 @@ test('conflicted camera availability row includes direct วันว่าง�
  const conflicts=findActions(card,'conflicts').concat(findActions(card,'read-jump').filter(a=>a.label==='ดูคิว'));
  assert(conflicts.length>=1);
 });
+test('selector, detail actions, and home open exact booking even when Notion rows share a duplicate Booking Ref',async()=>{
+ const dupA={...fixtureBookings[1],id:'11111111-1111-1111-1111-111111111111',ref:'-',customer:'k3ndo0o0',startDate:'2027-01-04',endDate:'2027-01-15',pickupScheduledAt:null,status:'Pending',quotedAmount:null,amountPaid:null};
+ const dupB={...fixtureBookings[4],id:'22222222-2222-2222-2222-222222222222',ref:'-',customer:'lipda',startDate:'2026-05-30',endDate:'2026-06-03',status:'Completed',quotedAmount:null,amountPaid:null};
+ const h=harness(undefined,{bookings:[dupA,dupB]});
+ const search=await h.handle('bookingdetails');
+ const rowJumps=findActions(search,'read-jump').filter(a=>a.label==='รายละเอียด');
+ assert.equal(rowJumps.length,2);
+ const detailA=await h.flow.handle(rowJumps[0],{source:src});
+ assert.doesNotMatch(json(detailA),/ไม่พบการจองเดิมจากข้อมูลปัจจุบัน/);
+ assert.match(json(detailA),/k3ndo0o0/);
+ assert.match(json(detailA),/4 ม\.ค\. 2570/);
+ const detailB=await h.flow.handle(rowJumps[1],{source:src});
+ assert.doesNotMatch(json(detailB),/ไม่พบการจองเดิมจากข้อมูลปัจจุบัน/);
+ assert.match(json(detailB),/lipda/);
+ assert.match(json(detailB),/30 พ\.ค\. 2569/);
+ assert.match(json(detailB),/3 มิ\.ย\. 2569/);
+ const home=await h.flow.home({source:src});
+ const homeAct=findActions(home,'bookingdetails')[0];
+ assert.equal(homeAct.input,dupA.id);
+ const homeDetail=await h.flow.handle(homeAct,{source:src});
+ assert.match(json(homeDetail),/k3ndo0o0/);
+ assert.match(json(homeDetail),/4 ม\.ค\. 2570/);
+ const manualAmbiguous=await h.handle('bookingdetails','-');
+ assert.equal(manualAmbiguous.type,'flex');
+ assert.match(json(manualAmbiguous),/k3ndo0o0/);
+ assert.match(json(manualAmbiguous),/lipda/);
+});
+
 

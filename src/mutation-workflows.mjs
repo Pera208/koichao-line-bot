@@ -36,7 +36,7 @@ function checked(fn){try{return fn();}catch(e){if(e instanceof InputError)throw 
 function amount(value){
   return checked(()=>parseThaiMoney(value));
 }
-function method(v){const normalized=typeof v==='string'?methods.get(v.trim().toLowerCase()):null;if(!normalized)fail('วิธีรับ/คืน: รับเอง, Grab / LINE MAN หรือ EMS');return normalized;}
+function method(v){const normalized=typeof v==='string'?methods.get(v.trim().toLowerCase()):null;if(!normalized)fail('วิธีรับ/คืน: รับเอง, Grab / LINE MAN / Flash หรือ EMS');return normalized;}
 function dateValue(value,now,booking,key){
   const v=typeof value==='string'?digits(value.trim()):'';
   if(v==='วันนี้'||v==='today')return bangkokDate(now);
@@ -200,7 +200,7 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
     return openSession(src,purpose,{ref:bookingRef(b),bookingId:b.id,fingerprint:bookingFingerprint(b),...extra,...(returnOrigin?{returnOrigin}:{})});
   };
   const returnContext=(src,b,origin)=>origin??(sessionFor(src)?.bookingId===b.id?sessionFor(src)?.returnOrigin:null);
-  const detailAction=(label,src,b,origin)=>{const ref=typeof b==='string'?b:bookingRef(b);return readFlows?.detailAction?.(label,ref,origin,src)??action(label,'bookingdetails',ref);};
+  const detailAction=(label,src,b,origin)=>{const target=typeof b==='string'?b:(b.id||bookingRef(b));return readFlows?.detailAction?.(label,target,origin,src)??action(label,'bookingdetails',target);};
   const recoveryActions=(src,b,origin)=>[detailAction('ดูการจอง',src,b,origin),readFlows?.navigationBack?.(origin,src)??action('งานวันนี้','today')].filter(Boolean);
   const readBooking=async(ref)=>{const [inventory,bookings]=await reads();return {inventory,bookings,b:findBooking(ref,bookings)};};
   async function currentSelected(src,session,{withBookings=false}={}){
@@ -215,7 +215,7 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
     selected(src,'mutation-edit',b,{structured,returnOrigin:origin});
     return cards.draftCard({title:'แก้ไขการจอง',rows:[...bookingHeader(b,inventory),row('ยอดตกลง',fmtMoney(b.quotedAmount))],
       prompt:structured?editFormText(b):'ต้องการแก้ไขอะไร?\nเช่น เลื่อนวันคืนเป็น 10 ม.ค. หรือ ราคา 500 บาท\nส่งข้อความได้เลย ไม่ต้องใส่รหัสการจอง',
-      actions:[action(structured?'แก้ด้วยข้อความ':'แก้แบบฟอร์ม',structured?'edit':'editform',bookingRef(b)),detailAction('ดูการจอง',src,b,returnContext(src,b,origin)),action('ยกเลิกร่าง','cancel-workflow')]});
+      actions:[action(structured?'แก้ด้วยข้อความ':'แก้แบบฟอร์ม',structured?'edit':'editform',b.id),detailAction('ดูการจอง',src,b,returnContext(src,b,origin)),action('ยกเลิกร่าง','cancel-workflow')]});
   }
   function paymentPrompt(src,b,inventory,mode=null,issue=null,origin){
     if(b.status==='Cancelled')fail('รายการนี้ยกเลิกแล้ว ไม่สามารถบันทึกการชำระ');
@@ -230,9 +230,9 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
       :canAdd?'ระบุยอดรับเพิ่ม หรือยอดชำระสะสมที่ตรวจสอบแล้ว':'ระบุยอดชำระสะสมที่ตรวจสอบแล้วเพื่อแก้ไข';
     const fullLabel=payment.outstanding>0&&('ชำระครบ ('+fmtMoney(payment.outstanding)+')').length<=20?'ชำระครบ ('+fmtMoney(payment.outstanding)+')':'ชำระครบแล้ว';
     const actions=[
-      ...(payment.agreed!==null&&payment.status!=='Paid'?[action(fullLabel,'paymentmode',bookingRef(b)+'|full')]:[]),
-      ...(canAdd?[action('รับเงินเพิ่ม','paymentmode',bookingRef(b)+'|additional')]:[]),
-      ...(payment.agreed!==null?[action('ยอดชำระสะสม','paymentmode',bookingRef(b)+'|cumulative')]:[]),
+      ...(payment.agreed!==null&&payment.status!=='Paid'?[action(fullLabel,'paymentmode',b.id+'|full')]:[]),
+      ...(canAdd?[action('รับเงินเพิ่ม','paymentmode',b.id+'|additional')]:[]),
+      ...(payment.agreed!==null?[action('ยอดชำระสะสม','paymentmode',b.id+'|cumulative')]:[]),
       detailAction('ดูการจอง',src,b,returnContext(src,b,origin)),action('ยกเลิกร่าง','cancel-workflow')];
     return cards.draftCard({title:'บันทึกการชำระเงิน',rows:[...bookingHeader(b,inventory),row('ยอดตกลง',fmtMoney(payment.agreed)),row('ชำระก่อนหน้า',fmtMoney(payment.paid)),row('ค้างชำระ',fmtMoney(payment.outstanding)),row('สถานะการชำระ',payment.label)],prompt:prompt+'\nส่งข้อมูลได้เลย',warnings:issue?[issue]:[],actions});
   }
@@ -251,9 +251,9 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
   async function naturalEdit(src,b,input,inventory,bookings,session,origin){
     const result=await planNaturalAmendment(input,{inventory,booking:b,now:now(),model:intakeModel});
     requireActive(src,session);
-    if(result.issues?.length||!result.fields||!Object.keys(result.fields).length)return msg('⚠️ '+(result.issues?.join('\n')||'ยังไม่ทราบว่าต้องการแก้ไขอะไร')+'\nส่งข้อมูลแก้ไขได้เลย ยังไม่ได้บันทึก',[button('แก้แบบฟอร์ม','editform',bookingRef(b)),...contextualButtons(bookingRef(b))]);
+    if(result.issues?.length||!result.fields||!Object.keys(result.fields).length)return msg('⚠️ '+(result.issues?.join('\n')||'ยังไม่ทราบว่าต้องการแก้ไขอะไร')+'\nส่งข้อมูลแก้ไขได้เลย ยังไม่ได้บันทึก',[button('แก้แบบฟอร์ม','editform',b.id),...contextualButtons(b.id)]);
     // No model may approve a write: check the record and inventory again after interpretation.
-    const fresh=await readBooking(bookingRef(b));requireActive(src,session);
+    const fresh=await readBooking(b.id);requireActive(src,session);
     if(bookingFingerprint(b)!==bookingFingerprint(fresh.b))fail('รายการจองเปลี่ยนระหว่างตีความ กรุณาลองใหม่');
     return stageEdit(src,fresh.b,result.fields,fresh.inventory,fresh.bookings,{session,origin});
   }
@@ -277,7 +277,7 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
   async function handover(src,actionName,b,inventory,bookings,origin){
     const ref=bookingRef(b),returnOrigin=returnContext(src,b,origin),kind=actionName==='cancelbooking'?'cancel':actionName;
     const deny=(title,message,edit=false)=>cards.noticeCard({title,message,details:bookingHeader(b,inventory),kind:'error',actions:[
-      ...(edit&&active(b)?[action('แก้ไขวันส่งมอบ','edit',ref)]:[]),...recoveryActions(src,b,returnOrigin)]});
+      ...(edit&&active(b)?[action('แก้ไขวันส่งมอบ','edit',b.id)]:[]),...recoveryActions(src,b,returnOrigin)]});
     if(kind==='pickup'){
       try{preflightPickup({current:b,inventory,bookings,now});}
       catch(e){return deny('ยังส่งมอบกล้องไม่ได้',b.status==='Pending'&&b.startDate&&b.startDate>bangkokDate(now())?'กำหนดส่งมอบ '+fmtDate(b.startDate)+' — หากต้องรับก่อนกำหนด กรุณาแก้ไขวันรับแล้วตรวจคิวใหม่':String(e?.message||'กรุณาตรวจตารางเช่า').slice(0,200),b.status==='Pending');}
@@ -334,10 +334,10 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
     const payColor=payState.status==='Paid'?'#16794D':payState.status==='Overpaid'||payState.status==='Exceptional'?'#B32635':'#A35C08';
     const rows=[...(inventory.length?bookingHeader({...detail,customer:detail.customer??entry.operation.draft?.customer},inventory):[row('ช่วงเช่า',fmtRange(detail.startDate,detail.endDate))]),row('สถานะ',statuses[detail.status]??'ไม่ระบุ'),row('ยอดตกลง',fmtMoney(detail.quotedAmount)),row('ชำระสะสม',fmtMoney(detail.amountPaid)),{label:'สถานะการชำระ',value:payValue,color:payColor},row('รหัสการจอง',ref)];
     const next=recoveryActions(src,b,entry.operation.returnOrigin);
-    if(detail.status!=='Cancelled'&&derivePaymentState(detail).status!=='Paid')next.push(action('บันทึกชำระ','payment',ref));
+    if(detail.status!=='Cancelled'&&derivePaymentState(detail).status!=='Paid')next.push(action('บันทึกชำระ','payment',b.id));
     const today=bangkokDate(now());
-    if(detail.status==='Pending'&&detail.startDate<=today&&today<=detail.endDate)next.push(action('ส่งมอบกล้อง','pickup',ref));
-    if(detail.status==='Renting')next.push(action('รับคืนกล้อง','return',ref));
+    if(detail.status==='Pending'&&detail.startDate<=today&&today<=detail.endDate)next.push(action('ส่งมอบกล้อง','pickup',b.id));
+    if(detail.status==='Renting')next.push(action('รับคืนกล้อง','return',b.id));
     if(entry.operation.kind==='create')next.push(action('จองใหม่','book'));
     const notionUrl=detail.notionUrl??notionPageUrl(detail.id);
     if(notionUrl)next.push(cards.uriAction('ดูใน Notion',notionUrl));
@@ -375,7 +375,7 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
         const [b,inventory]=await Promise.all([store.getBooking(op.bookingId),store.listInventory()]);selectedBooking=b;
         if(!b||bookingFingerprint(b)!==op.expectedFingerprint)fail('รายการจองเปลี่ยนแล้ว กรุณาสร้างร่างใหม่');
         selected(src,'mutation-edit-price',b,{token:input,returnOrigin:op.returnOrigin});
-        return cards.draftCard({title:'แก้ยอดตกลง',rows:[...bookingHeader({...b,...op.patch},inventory),row('ยอดตกลงเดิม',fmtMoney(b.quotedAmount))],prompt:'ส่ง 500 เพื่อแก้ยอดตกลง\nร่างเดิมยังไม่ถูกบันทึก',actions:[action('ยกเลิก','canceldraft',input),action('ดูการจอง','bookingdetails',bookingRef(b))]});
+        return cards.draftCard({title:'แก้ยอดตกลง',rows:[...bookingHeader({...b,...op.patch},inventory),row('ยอดตกลงเดิม',fmtMoney(b.quotedAmount))],prompt:'ส่ง 500 เพื่อแก้ยอดตกลง\nร่างเดิมยังไม่ถูกบันทึก',actions:[action('ยกเลิก','canceldraft',input),action('ดูการจอง','bookingdetails',b.id)]});
       }
       if(actionName==='payment'||actionName==='paymentmode'){
         const parts=input.split('|').map(s=>s.trim());
@@ -440,9 +440,9 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
         }
         if(!stillActive(src,session))return msg(e.message);
         const stale=/รายการจองเปลี่ยน|ร่างหมดอายุ/.test(e.message);if(stale)state.clearSession(scope(src));
-        return msg(e.message+'\n'+(stale?'กรุณาเปิดการจองใหม่ ยังไม่ได้บันทึก':'ลองส่งข้อมูลใหม่ ยังไม่ได้บันทึก'),stale?recoveryActions(src,session.bookingId,session.returnOrigin).map(action=>({type:'action',action})):contextualButtons(session.ref));
+        return msg(e.message+'\n'+(stale?'กรุณาเปิดการจองใหม่ ยังไม่ได้บันทึก':'ลองส่งข้อมูลใหม่ ยังไม่ได้บันทึก'),stale?recoveryActions(src,session.bookingId,session.returnOrigin).map(action=>({type:'action',action})):contextualButtons(session.bookingId??session.ref));
       }
-      return msg('ยังอ่านหรือแก้ข้อมูลไม่สำเร็จ กรุณาส่งข้อความอีกครั้ง ยังไม่ได้บันทึก',contextualButtons(session.ref));
+      return msg('ยังอ่านหรือแก้ข้อมูลไม่สำเร็จ กรุณาส่งข้อความอีกครั้ง ยังไม่ได้บันทึก',contextualButtons(session.bookingId??session.ref));
     }finally{
       if(stillActive(src,session)&&sessionFor(src)?.processing)state.setSession(scope(src),{...session,processing:false});
     }

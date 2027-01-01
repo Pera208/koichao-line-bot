@@ -20,7 +20,7 @@ export const READ_ACTIONS=new Set([
  'calendar-filter','calendar-search','selector-filter','selector-search','available-filter','conflicts','stock-filter','stock-search','quote-available','finance','read-jump',
 ]);
 export const READ_SESSION_PURPOSES=new Set(['availability-query','quote-query','business-query','picker-available','picker-calendar','booking-selector','revenue-query','calendar-search','stock-search']);
-const STOCK_PAGE=5,AVAIL_PAGE=4,BOOKING_PAGE=5;
+const STOCK_PAGE=5,AVAIL_PAGE=6,BOOKING_PAGE=5;
 const msg=(value,actions=[])=>withQuick(textMessage(value),actions);
 // Never truncate or silently broaden a scoped query to fit a button.
 const action=(label,verb,input='')=>postbackAction(label,verb,input);
@@ -292,10 +292,21 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    return response;
  }
  const cameraActions=(c,src,filter)=>[contextAction('รายละเอียด','inventorydetail',{cameraId:c.id,...(filter?{filter}: {})},src)];
- const detailActions=(b,day=today(),origin,src)=>{
+ const DIRECT_REF_RE=/^(?:KC-|B-|[a-f0-9]{8}-[a-f0-9]{4}-)/i;
+ function uniqueDirectTarget(b,bookings,requireDirectFormat=false){
+   const id=ref(b);
+   if(!id)return null;
+   const uniqueRef=!bookings||resolveBooking(id,bookings).match?.id===b?.id;
+   if(uniqueRef&&(!requireDirectFormat||DIRECT_REF_RE.test(id)))return id;
+   if(typeof b?.id==='string'&&b.id.trim()&&(!requireDirectFormat||DIRECT_REF_RE.test(b.id.trim())))return b.id.trim();
+   return null;
+ }
+ const detailActions=(b,day=today(),origin,src,bookings)=>{
    const id=ref(b);if(!id)return [];
+   const directRef=uniqueDirectTarget(b,bookings,true);
+   const payload={...(typeof b?.id==='string'&&b.id.trim()?{id:b.id.trim()}:{}),ref:id,...(origin?{returnTo:origin}:{})};
    const result=[];
-   const mutation=(label,verb)=>origin?contextAction(label,verb,{ref:id,returnTo:origin},src):action(label,verb,id);
+   const mutation=(label,verb)=>origin||!directRef?contextAction(label,verb,payload,src):action(label,verb,directRef);
    if(b.status==='Pending'&&validRange(b)&&b.startDate<=day&&b.endDate>=day)result.push(mutation('ส่งมอบกล้อง','pickup'));
    if(b.status==='Renting')result.push(mutation('รับคืนกล้อง','return'));
    if(active(b))result.push(mutation(b.status==='Renting'?'แก้/ต่อเช่า':'แก้ไขการจอง','edit'));
@@ -303,10 +314,13 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    if(b.status==='Pending')result.push(mutation('ยกเลิกการจอง','cancelbooking'));
    return result;
  };
- const listActions=(b,verb,origin,src)=>{
+ const listActions=(b,verb,origin,src,bookings)=>{
    const id=ref(b);if(!id)return [];
-   const result=[origin?contextAction('รายละเอียด','bookingdetails',{ref:id,returnTo:origin},src):action('รายละเอียด','bookingdetails',id)];
-   const mutation=(label,verb)=>origin?contextAction(label,verb,{ref:id,returnTo:origin},src):action(label,verb,id);
+   const detailTarget=uniqueDirectTarget(b,bookings,false)??b?.id??id;
+   const directRef=uniqueDirectTarget(b,bookings,true);
+   const payload={...(typeof b?.id==='string'&&b.id.trim()?{id:b.id.trim()}:{}),ref:id,...(origin?{returnTo:origin}:{})};
+   const result=[origin?contextAction('รายละเอียด','bookingdetails',payload,src):action('รายละเอียด','bookingdetails',detailTarget)];
+   const mutation=(label,verb)=>origin||!directRef?contextAction(label,verb,payload,src):action(label,verb,directRef);
    const target=verb?.replace(/^select-/,'');
    if(target==='pickup'&&b.status==='Pending'&&validRange(b)&&b.startDate<=today()&&b.endDate>=today())result.push(mutation('ส่งมอบกล้อง','pickup'));
    if(target==='return'&&b.status==='Renting')result.push(mutation('รับคืนกล้อง','return'));
@@ -384,7 +398,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    return calendarCard({startDate:f.start,endDate:f.end,bookings:rows,inventory,bookingRef:ref,today:day,
      offset:(f.page-1)*BOOKING_PAGE,limit:BOOKING_PAGE,invalidCount,all:!f.start,title,includeCustomerFields:true,
      filterSummary:calendarSummary(f,inventory,rows.length),emptyText:'ไม่พบการจองตามตัวกรองนี้',
-     actionFor:b=>listActions(b,b.status==='Pending'?'select-pickup':b.status==='Renting'?'select-return':null,{verb:'calendar',filter:f},src),
+     actionFor:b=>listActions(b,b.status==='Pending'?'select-pickup':b.status==='Renting'?'select-return':null,{verb:'calendar',filter:f},src,bookings),
      quick:scheduleNav(f,src,rows.length)});
  }
  async function calendarFilter(input,event){
@@ -461,18 +475,23 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      filterAction('ตัวกรอง','selector-filter',{...f,panel:verb},src)];
    return bookingSelectorCard({title:titles[verb]??'เลือกการจอง',subtitle:'ค้นหาจากชื่อลูกค้าหรือชื่อกล้อง',bookings:rows,inventory,today:day,kind:verb==='select-pickup'?'pickup':verb==='select-return'?'return':verb==='select-payment'?'payment':'schedule',
      filterSummary:[...(f.start?[rangeSummary(f)]:[]),...calendarSummary(f,inventory,rows.length)],emptyText:'ไม่พบการจองตามตัวกรองนี้',
-     bookingRef:ref,offset:(f.page-1)*BOOKING_PAGE,limit:BOOKING_PAGE,includeCustomerFields:true,actionFor:b=>listActions(b,verb,{verb,filter:f},src),quick});
+     bookingRef:ref,offset:(f.page-1)*BOOKING_PAGE,limit:BOOKING_PAGE,includeCustomerFields:true,actionFor:b=>listActions(b,verb,{verb,filter:f},src,bookings),quick});
  }
  async function bookingDetails(input,event,typed={}){
-   let query=dataText(input),origin=typed.returnTo;
-   if(query.startsWith('{')){try{const x=JSON.parse(query);if(typeof x.ref==='string'){query=x.ref;origin=x.returnTo;}}catch{}}
-   if(!query)return selector('bookingdetails','',event,typed);
+   let query=dataText(input),origin=typed.returnTo,exactId=null;
+   if(query.startsWith('{')){try{const x=JSON.parse(query);if(typeof x.id==='string'&&x.id.trim())exactId=x.id.trim();if(typeof x.ref==='string')query=x.ref;if(x.returnTo!==undefined)origin=x.returnTo;}catch{}}
+   if(!query&&!exactId)return selector('bookingdetails','',event,typed);
    const [inventory,bookings]=typed.snapshot??await reads();
-   const direct=resolveBooking(query,bookings).match;
-   if(!direct){if(origin||typed.notice)return msg('ไม่พบการจองเดิมจากข้อมูลปัจจุบัน',[navigationBack(origin,event.source),action('ค้นหาการจอง','bookingdetails')]);return selector('bookingdetails',query,event,{snapshot:[inventory,bookings]});}
+   const resolved=exactId?null:resolveBooking(query,bookings);
+   const direct=exactId?(bookings.find(b=>b.id===exactId)??null):resolved.match;
+   if(!direct){
+     if(!exactId&&resolved?.candidates?.length>1)return selector('bookingdetails',query,event,{snapshot:[inventory,bookings]});
+     if(origin||typed.notice)return msg('ไม่พบการจองเดิมจากข้อมูลปัจจุบัน',[navigationBack(origin,event.source),action('ค้นหาการจอง','bookingdetails')]);
+     return selector('bookingdetails',query,event,{snapshot:[inventory,bookings]});
+   }
    clear(event.source);
    const url=pageUrl(direct);
-   return bookingDetailCard({booking:direct,inventory,bookingRef:ref,actions:detailActions(direct,today(),origin,event.source),notice:typed.notice,notionUrl:url??undefined,includeCustomerFields:true,
+   return bookingDetailCard({booking:direct,inventory,bookingRef:ref,actions:detailActions(direct,today(),origin,event.source,bookings),notice:typed.notice,notionUrl:url??undefined,includeCustomerFields:true,
      quick:[navigationBack(origin,event.source),...(origin?.verb==='conflicts'?[filterAction('กลับผลเช็กวันว่าง','available',validateFilter(origin.payload.filter,'available'),event.source)]:[]),action('ตารางเช่า','calendar'),action('วันนี้','today')]});
  }
  async function dashboard(input,typed={},src){
@@ -488,7 +507,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const sectionFilter=(status='all',extra={})=>({kind:'calendar',cameraIds:[],page:1,sort:'asc',status,payment:'all',rangeMode:'all',start:null,end:null,...extra});
    const pickupFilter=sectionFilter('pending',{start:day,end:day,rangeMode:'custom',taskScope:'due-pickup'}),returnFilter=sectionFilter('renting',{start:day,end:day,rangeMode:'custom',taskScope:'due-return'});
    const payFilter=sectionFilter('active',{payment:'attention'});
-   const section=(title,kind,rows,verb,f)=>({title,kind,bookings:dedupe(rows),actionFor:b=>listActions(b,verb==='calendar'?b.status==='Pending'?'select-pickup':b.status==='Renting'?'select-return':null:verb,{verb:'today',input:JSON.stringify({day,task:typed.todayOnly?typed.task+'-today':typed.task})},src),viewAllAction:filterAction('ดูทั้งหมด',verb,f,src)});
+   const section=(title,kind,rows,verb,f)=>({title,kind,bookings:dedupe(rows),actionFor:b=>listActions(b,verb==='calendar'?b.status==='Pending'?'select-pickup':b.status==='Renting'?'select-return':null:verb,{verb:'today',input:JSON.stringify({day,task:typed.todayOnly?typed.task+'-today':typed.task})},src,bookings),viewAllAction:filterAction('ดูทั้งหมด',verb,f,src)});
    const sections=[];
    if(!typed.todayOnly&&(!typed.task||typed.task==='return'||typed.task==='overdue'))sections.push(section('เกินกำหนดคืน','return-overdue',overdue,'calendar',sectionFilter('overdue')));
    if(!typed.task||typed.task==='pickup'||typed.task==='overdue'){
@@ -506,7 +525,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    }
    const logistics=[...new Map((typed.task==='pickup'?pickups:typed.task==='return'?returns:typed.task==='overdue'?[...latePickup,...overdue]:[...pickups,...returns]).map(b=>[b.id,b])).values()].filter(b=>b.status==='Pending'?(!b.pickupScheduledAt||!b.pickupMethod):(!b.returnScheduledAt||!b.returnMethod)).length;
    const actualOverdue=overdue.length+latePickup.length;
-   return dailyCard({date:day,today:day,task:typed.task,todayOnly:Boolean(typed.todayOnly),sections,inventory,bookingRef:ref,summary:{pickups:['return','overdue'].includes(typed.task)?0:pickups.length,returns:['pickup','overdue'].includes(typed.task)?0:returns.length,overdue:typed.todayOnly?0:(typed.task==='pickup'?0:overdue.length)+(typed.task==='return'?0:latePickup.length),actualOverdue,latePickup:typed.todayOnly||typed.task==='return'?0:latePickup.length,overdueReturn:typed.todayOnly||typed.task==='pickup'?0:overdue.length,paymentAttention:typed.task?0:attention.length,logistics},actionFor:(b,section)=>section?.actionFor?.(b)??listActions(b,null),
+   return dailyCard({date:day,today:day,task:typed.task,todayOnly:Boolean(typed.todayOnly),sections,inventory,bookingRef:ref,summary:{pickups:['return','overdue'].includes(typed.task)?0:pickups.length,returns:['pickup','overdue'].includes(typed.task)?0:returns.length,overdue:typed.todayOnly?0:(typed.task==='pickup'?0:overdue.length)+(typed.task==='return'?0:latePickup.length),actualOverdue,latePickup:typed.todayOnly||typed.task==='return'?0:latePickup.length,overdueReturn:typed.todayOnly||typed.task==='pickup'?0:overdue.length,paymentAttention:typed.task?0:attention.length,logistics},actionFor:(b,section)=>section?.actionFor?.(b)??listActions(b,null,null,src,bookings),
      quick:[...(typed.todayOnly&&actualOverdue>0?[action('เกินกำหนด','today',JSON.stringify({day,task:'overdue'}))]:[]),filterAction('ส่งมอบวันนี้','select-pickup',pickupFilter,src),filterAction('รับคืนวันนี้','select-return',returnFilter,src),filterAction('ยอดชำระที่ต้องตรวจ','select-payment',payFilter,src),action('ตารางเช่า','calendar'),action('พรุ่งนี้','today',addDays(day,1))]});
  }
  async function home(event,{resumeDraft=false,resumeWorkflow=false}={}){
@@ -518,8 +537,9 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      const priority=b=>latePickup.includes(b)||overdueReturn.includes(b)?0:handoverDate(b,b.status==='Pending'?'pickup':'return')===day?1:2;
      const candidates=bookings.filter(b=>active(b)&&dateOK(handoverDate(b,b.status==='Pending'?'pickup':'return'))).sort((a,b)=>priority(a)-priority(b)||handoverDate(a,a.status==='Pending'?'pickup':'return').localeCompare(handoverDate(b,b.status==='Pending'?'pickup':'return'))||String(a.status==='Pending'?a.pickupScheduledAt:a.returnScheduledAt).localeCompare(String(b.status==='Pending'?b.pickupScheduledAt:b.returnScheduledAt)));
      const b=candidates[0],kind=b?.status==='Pending'?'pickup':'return';
+     const nextTarget=b?(uniqueDirectTarget(b,bookings,false)??b.id??ref(b)):null;
      return mainMenuCard({resumeDraft,resumeWorkflow,today:day,metrics:{pickups:pickups.length,returns:returns.length,overdue:latePickup.length+overdueReturn.length,latePickup:latePickup.length,overdueReturn:overdueReturn.length},inventoryCount:inventory.length,
-       nextTask:b?{booking:b,kind,date:handoverDate(b,kind),cameraNames:cameraNames(b,inventory),action:action('รายละเอียด','bookingdetails',ref(b))}:null,
+       nextTask:b?{booking:b,kind,date:handoverDate(b,kind),cameraNames:cameraNames(b,inventory),action:action('รายละเอียด','bookingdetails',nextTarget)}:null,
        metricActions:{pickup:action('ส่งมอบวันนี้','today',JSON.stringify({day,task:'pickup-today'})),return:action('รับคืนวันนี้','today',JSON.stringify({day,task:'return-today'})),overdue:action('เกินกำหนด','today',JSON.stringify({day,task:'overdue'}))}});
    }catch{return mainMenuCard({resumeDraft,resumeWorkflow,metrics:null,inventoryCount:null,nextTask:null,dataUnavailable:true});}
  }
@@ -600,7 +620,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const origin={verb:'conflicts',payload:{cameraId:camera.id,filter:f,page}};
    return bookingSelectorCard({title:'คิวชน · '+camera.name,subtitle:formatDateRange(f.start,f.end,{duration:true}),bookings:rows,inventory,bookingRef:ref,offset:(page-1)*BOOKING_PAGE,limit:BOOKING_PAGE,
      filterSummary:[],emptyText:'ขณะนี้ไม่พบคิวที่ชนช่วงที่เลือก กรุณาเช็กวันว่างอีกครั้ง',
-     actionFor:b=>listActions(b,null,origin,src),
+     actionFor:b=>listActions(b,null,origin,src,bookings),
      quick:[contextAction('วันว่างถัดไป','available-ranges',{cameraId:camera.id,filter:f},src),...(page>1?[contextAction('หน้าก่อน','conflicts',{...origin.payload,page:page-1},src)]:[]),...(page*BOOKING_PAGE<rows.length?[contextAction('หน้าถัดไป','conflicts',{...origin.payload,page:page+1},src)]:[]),filterAction('กลับผลเช็กวันว่าง','available',f,src)]});
  }
  async function availableRanges(input,event,typed={}){
@@ -972,5 +992,5 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    if(session.purpose==='booking-selector'){if(input.length>120||/^(?:ok|โอเค|ครับ|ค่ะ|จ้า|ขอบคุณ|ได้)$/i.test(input))return null;return selector(session.verb,session.filter?encode({...session.filter,query:input,customer:undefined,page:1},src):input,event);}
    return null;
  }
- return {handle:handleRead,handleIncoming,home,navigationBack,restoreOrigin,detailAction:(label,ref,origin,src)=>origin?contextAction(label,'bookingdetails',{ref,returnTo:origin},src):action(label,'bookingdetails',ref)};
+ return {handle:handleRead,handleIncoming,home,navigationBack,restoreOrigin,detailAction:(label,target,origin,src)=>{const payload=target&&typeof target==='object'?target:{ref:target};return origin?contextAction(label,'bookingdetails',{...payload,returnTo:origin},src):action(label,'bookingdetails',payload.id??payload.ref);}};
 }

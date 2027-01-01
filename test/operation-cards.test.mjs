@@ -401,11 +401,12 @@ test('withQuick prevents duplicate กลับเมนู/เมนู chips a
  assert.match(fBody,/#EAF0F8/);
  assert.doesNotMatch(fBody,/…/);
 });
-test('secondary actions render as bordered buttons instead of bare links and never send dark primary color on secondary',()=>{
+test('secondary actions render as bordered pills instead of bare links/grey slabs and availability shows compact inline rows',()=>{
  const fin=financeMenuCard({summary:{outstandingCount:1,unknownCount:1,exceptionalCount:0}});
  const finButtons=fin.contents.body.contents.at(-1).contents;
- assert.equal(finButtons[0].style,'secondary');
- assert.equal(finButtons[0].color,undefined);
+ assert.equal(finButtons[0].type,'box');
+ assert.equal(finButtons[0].borderWidth,'1px');
+ assert.equal(finButtons[0].borderColor,'#E4E0D9');
  const avail=availabilityCard({
   ...dates,
   results:[
@@ -418,12 +419,42 @@ test('secondary actions render as bordered buttons instead of bare links and nev
  });
  const availJson=json(avail.contents.body);
  assert.doesNotMatch(availJson,/"style":"link"/);
- assert.doesNotMatch(availJson,/"style":"secondary"[^}]*"color":"#225E48"/);
+ assert.doesNotMatch(availJson,/"style":"secondary"/);
+ assert.match(availJson,/2 วัน ฿350/);
  assert.match(availJson,/วันว่างถัดไป/);
+ const zeroBlocked=availabilityCard({...dates,results:[{camera,available:true}]});
+ assert.doesNotMatch(json(zeroBlocked.contents.body.contents[0]),/#FFF2DD/);
  const draft=draftCard({prompt:'วางข้อความ',actions:[postbackAction('แบบฟอร์มจอง','bookform','x'),postbackAction('ยกเลิกร่าง','cancel-workflow','')],primary:false});
  const [formBtn,cancelBtn]=draft.contents.footer.contents[0].contents;
- assert.equal(formBtn.style,'secondary');
+ assert.equal(formBtn.type,'box');
+ assert.equal(formBtn.borderWidth,'1px');
  assert.equal(cancelBtn.style,'link');
  assert.equal(cancelBtn.color,'#B32635');
+});
+
+test('Flash Express formats under Grab / LINE MAN / Flash; read-jump cancel stays red; cancel confirm avoids double-red; result cards avoid secondary slabs',async()=>{
+ const {formatMethod}=await import('../src/operation-cards.mjs');
+ for(const raw of ['Line Man / Grab','Flash','Flash Express','แฟลช','แฟลชเอ็กซ์เพรส']){
+  assert.equal(formatMethod(raw),'Grab / LINE MAN / Flash');
+ }
+ const wrappedCancel=postbackAction('ยกเลิกการจอง','read-jump',JSON.stringify({action:'cancelbooking',input:'id-1'}));
+ const editAct=postbackAction('แก้ไขการจอง','read-jump',JSON.stringify({action:'edit',input:'id-1'}));
+ const payAct=postbackAction('บันทึกชำระ','read-jump',JSON.stringify({action:'payment',input:'id-1'}));
+ const detail=bookingDetailCard({booking:{...booking,status:'Pending',pickupMethod:'Line Man / Grab'},inventory:[camera],actions:[editAct,payAct,wrappedCancel],notionUrl:'https://www.notion.so/test'});
+ assertFlex(detail);
+ assert.match(bodyText(detail),/Grab \/ LINE MAN \/ Flash/);
+ const lastFooterRow=detail.contents.footer.contents.at(-1).contents;
+ const cancelFooterBtn=lastFooterRow.find(x=>x.action?.label==='ยกเลิกการจอง');
+ assert.ok(cancelFooterBtn,'wrapped ยกเลิกการจอง must be in the bottom secondary link row');
+ assert.equal(cancelFooterBtn.style,'link');
+ assert.equal(cancelFooterBtn.color,'#B32635');
+ const cancelConfirm=confirmCard({kind:'cancel',token:'tok',rows:[{label:'กล้อง',value:'DemoCam'}],warnings:['การยกเลิกนี้ไม่คืนเงินอัตโนมัติ'],usePostback:true});
+ const [cancelPrimary,cancelAbort]=cancelConfirm.contents.footer.contents;
+ assert.equal(cancelPrimary.color,'#B32635');
+ assert.equal(cancelAbort.style,'link');
+ assert.equal(cancelAbort.color,'#66635E');
+ const res=operationResultCard({title:'บันทึกแล้ว',rows:[{label:'กล้อง',value:'DemoCam'}],actions:[postbackAction('ดูรายละเอียด','bookingdetails','id-1'),postbackAction('บันทึกชำระ','payment','id-1'),uriAction('ดูใน Notion','https://www.notion.so/test')]});
+ assertFlex(res);
+ assert.doesNotMatch(json(res.contents.footer),/"style":"secondary"/);
 });
 

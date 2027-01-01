@@ -37,7 +37,7 @@ function price(value){
 }
 function method(value){
   const m=typeof value==='string'&&methodMap.get(value.trim().toLowerCase());
-  if(!m)fail('วิธีรับ/คืนต้องระบุให้ชัด: รับเอง, Line Man / Grab หรือ EMS');return m;
+  if(!m)fail('วิธีรับ/คืนต้องระบุให้ชัด: รับเอง, Grab / LINE MAN / Flash หรือ EMS');return m;
 }
 function resolveDate(value,today,existingFields={},key){
   if(typeof value!=='string')fail('วันที่ไม่ชัดเจน');
@@ -196,7 +196,7 @@ function compactSummary(fields={},estimate=null,duration=null){
 function choiceItems(key,{inventory=[],fields={},estimate=null,today,notes=[]}={}){
   const choice=(label,value)=>({label,value});
   if(key==='pickupMethod'||key==='returnMethod'){
-    const base=[choice(key==='pickupMethod'?'รับเอง':'คืนเอง','In person pickup'),choice('LINE MAN / Grab','Line Man / Grab'),choice('EMS','EMS')];
+    const base=[choice(key==='pickupMethod'?'รับเอง':'คืนเอง','In person pickup'),choice('Grab/LINE MAN/Flash','Line Man / Grab'),choice('EMS','EMS')];
     if(key==='returnMethod'&&fields.pickupMethod){
       const match=base.find(c=>c.value===fields.pickupMethod);
       const shortName=fields.pickupMethod==='In person pickup'?'รับเอง':fields.pickupMethod==='Line Man / Grab'?'Grab':'EMS';
@@ -294,9 +294,9 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
     }
     return draftCard({
       title:'จองกล้อง',
-      subtitle:'วางข้อความจากลูกค้า หรือกรอกแบบฟอร์ม',
-      summary:['เช่น เช่า Instax Mini 12 วันที่ 8–9 ม.ค. ลูกค้าแพรว รับเอง คืน Grab'],
-      prompt:'วางข้อความการจองจากลูกค้าได้เลย',
+      subtitle:'วางข้อความจากลูกค้า หรือเปิดแบบฟอร์มด้านล่าง',
+      summary:['ตัวอย่าง: เช่า Instax Mini 12 วันที่ 8–9 ม.ค. ลูกค้าแพรว รับเอง คืน Grab'],
+      prompt:'พิมพ์หรือวางข้อความการจองในแชทนี้ได้เลย',
       actions:[quickAction('แบบฟอร์มจอง','#แบบฟอร์มจอง').action,cancelButton()],
       quick:[quickAction('เช็กกล้องว่าง','#เช็กกล้องว่าง'),cancelButton()],
       primary:false

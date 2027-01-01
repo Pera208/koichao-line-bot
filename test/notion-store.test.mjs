@@ -146,6 +146,7 @@ test("create uses official data source parent and explicit Pending and unknown p
   assert.equal(requests[0].url.pathname, "/v1/pages");
   const body = requests[0].body;
   assert.deepEqual(body.parent, { type: "data_source_id", data_source_id: "bookings-id" });
+  assert.deepEqual(body.icon, { type: "external", external: { url: "https://www.notion.so/icons/user_gray.svg" } });
   assert.deepEqual(body.properties, {
     "Booking Ref": { rich_text: [{ type: "text", text: { content: "TEST-0001" } }] },
     Customer: { title: [{ type: "text", text: { content: "Synthetic private customer" } }] },

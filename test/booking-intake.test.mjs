@@ -83,6 +83,8 @@ test('exact contextual replies avoid AI calls, including optional selected time 
  for(const [text,requestedFields,wanted] of [
   ['คืนเองที่ร้าน',['returnMethod'],{returnMethod:'In person pickup'}],
   ['Grab',['pickupMethod'],{pickupMethod:'Line Man / Grab'}],
+  ['Flash Express',['returnMethod'],{returnMethod:'Line Man / Grab'}],
+  ['แฟลช',['pickupMethod'],{pickupMethod:'Line Man / Grab'}],
   ['วิธีคืน: EMS',['customer','returnMethod'],{returnMethod:'EMS'}],
   ['6',['endDate'],{endDate:'2027-02-06'}],
   ['500 บาท',['quotedAmount'],{quotedAmount:'500'}],

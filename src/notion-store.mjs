@@ -302,6 +302,7 @@ export function createNotionStore(config, { fetchImpl = fetch } = {}) {
       if (draft.returnScheduledAt != null) properties["Scheduled Return"] = dateProperty(draft.returnScheduledAt);
       return normalizeBooking(await request("/pages", "POST", {
         parent: { type: "data_source_id", data_source_id: bookingsDataSourceId },
+        icon: { type: "external", external: { url: "https://www.notion.so/icons/user_gray.svg" } },
         properties,
       }));
     },

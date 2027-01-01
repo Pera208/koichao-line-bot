@@ -171,7 +171,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   return readFlows.handle(command,event);
  }
  async function applyDraft(kind,request,row,event){
-   const ref=bookingRef(row),action=draftVerb[kind];
+   const ref=row.id||bookingRef(row),action=draftVerb[kind];
    let input=ref;
    if(action==='amendment'&&request)input+=' '+request;
    if(action==='payment'&&request.trim()){
@@ -201,7 +201,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    const [inventory,bookings]=await reads();
    let eligible=bookings.filter(b=>kind==='draft-return'?b.status==='Renting':kind==='draft-pickup'||kind==='draft-cancel'?b.status==='Pending':kind==='draft-edit'?['Pending','Renting'].includes(b.status):b.status!=='Cancelled');
    if(command.action==='draft-pick'){
-     const selected=resolveBooking(pickRef,eligible).match;
+     const selected=eligible.find(b=>b.id===pickRef)??resolveBooking(pickRef,eligible).match;
      if(!selected||!session.candidates.includes(selected.id))return msg('ไม่พบรายการที่เลือก กรุณาเริ่มใหม่');
      state.clearSession(id);return applyDraft(kind,request,selected,event);
    }
@@ -218,7 +218,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    if(!eligible.length)return msg('ไม่พบการจอง ส่งชื่อลูกค้าหรือกล้อง',[cancelButton()]);
    const offset=(page-1)*6;
    return bookingSelectorCard({title:'เลือกรายการที่ต้องการดำเนินการ',bookings:eligible,inventory,bookingRef,offset,limit:6,
-    actionFor:b=>postbackAction('เลือกรายการ','draft-pick',nonce+'|'+bookingRef(b)),quick:[...(page>1?[postbackAction('ก่อนหน้า','draft-page',nonce+'|'+String(page-1))]:[]),...(offset+6<eligible.length?[postbackAction('ถัดไป','draft-page',nonce+'|'+String(page+1))]:[]),cancelButton()]});
+    actionFor:b=>postbackAction('เลือกรายการ','draft-pick',nonce+'|'+(b.id&&!String(b.id).includes('|')?b.id:bookingRef(b))),quick:[...(page>1?[postbackAction('ก่อนหน้า','draft-page',nonce+'|'+String(page-1))]:[]),...(offset+6<eligible.length?[postbackAction('ถัดไป','draft-page',nonce+'|'+String(page+1))]:[]),cancelButton()]});
  }
  async function handleCore(command,event){
   const src=event.source,action=command?.action;
@@ -226,13 +226,18 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   if(event.activated!==true||!authorized(src,config)||typeof action!=='string'||typeof input!=='string'||input.length>2000||!knownAction(action))return null;
   // Context carried by read cards is read-only metadata, never a target
   // override. Consequential routes still validate the selected record.
+  let explicitBookingTarget=false;
   if((mutationActions.has(action)||action==='book-context')&&input.startsWith('{')){
     try{
       const data=JSON.parse(input);
       const returnOrigin=safeOrigin(data.returnTo);if(returnOrigin){
         event={...event,returnOrigin};command={...command,readOrigin:returnOrigin};
       }
-      if(mutationActions.has(action)&&typeof data.ref==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(data.ref)){input=data.ref;command={...command,input};}
+      if(mutationActions.has(action)){
+        const target=typeof data.id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(data.id)?data.id
+          :typeof data.ref==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(data.ref)?data.ref:null;
+        if(target){input=target;command={...command,input};explicitBookingTarget=Boolean(data.id);}
+      }
     }catch{}
   }
   try{
@@ -269,7 +274,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    const select=selectors[action];
    // No-argument mutation commands show read-only selectors; this is navigation,
    // not replacement of the active draft.
-   if(select&&(!input.trim()||(!input.includes('|')&&!input.includes('\n')&&!/^(?:KC-|B-|[a-f0-9]{8}-[a-f0-9]{4}-)/i.test(input.trim())))){
+   if(select&&!explicitBookingTarget&&(!input.trim()||(!input.includes('|')&&!input.includes('\n')&&!/^(?:KC-|B-|[a-f0-9]{8}-[a-f0-9]{4}-)/i.test(input.trim())))){
     return await readRoute({action:select,input},event);
    }
    if((draftActions.has(action)||bookingActions.has(action)||mutationActions.has(action))&&!config.notionWriteEnabled)return msg('ยังไม่เปิดบันทึกข้อมูลร้าน');
@@ -311,8 +316,8 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
     const [ref]=input.split(/[|\n\s]/);
     const sameMutation=active&&active.purpose?.startsWith('mutation-')&&(
        (action==='editprice'&&input===active.token)||
-       (['payment','paymentmode'].includes(action)&&active.purpose==='mutation-payment'&&ref===active.ref)||
-       (['edit','editform','amendment'].includes(action)&&active.purpose==='mutation-edit'&&ref===active.ref));
+       (['payment','paymentmode'].includes(action)&&active.purpose==='mutation-payment'&&(ref===active.ref||ref===active.bookingId))||
+       (['edit','editform','amendment'].includes(action)&&active.purpose==='mutation-edit'&&(ref===active.ref||ref===active.bookingId)));
     if(active&&!sameMutation)return interrupted(src,active);
     navState.clearSession(readScope(src));foreground(src,'workflow');
     return await mutation.handle(command,event);

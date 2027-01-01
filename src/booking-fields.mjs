@@ -23,8 +23,13 @@ export const METHOD_MAP = new Map(Object.entries({
   'นัดรับ/คืน':'In person pickup','รับที่ร้าน':'In person pickup','คืนที่ร้าน':'In person pickup',
   'รับเองที่ร้าน':'In person pickup','คืนเองที่ร้าน':'In person pickup','ที่ร้าน':'In person pickup',
   'grab':'Line Man / Grab','line man':'Line Man / Grab','lineman':'Line Man / Grab',
-  'line man / grab':'Line Man / Grab','grab/line man':'Line Man / Grab',
+  'line man / grab':'Line Man / Grab','grab/line man':'Line Man / Grab','grab / line man':'Line Man / Grab',
+  'grab / line man / flash':'Line Man / Grab','grab/line man/flash':'Line Man / Grab',
+  'grab / lineman / flash':'Line Man / Grab','grab/lineman/flash':'Line Man / Grab',
+  'line man / grab / flash':'Line Man / Grab',
+  'flash':'Line Man / Grab','flash express':'Line Man / Grab','flashexpress':'Line Man / Grab',
   'แกร็บ':'Line Man / Grab','ไลน์แมน':'Line Man / Grab',
+  'แฟลช':'Line Man / Grab','แฟลชเอ็กซ์เพรส':'Line Man / Grab','แฟลช เอ็กซ์เพรส':'Line Man / Grab',
   'ems':'EMS','ไปรษณีย์':'EMS','ส่งไปรษณีย์':'EMS'
 }));
 

@@ -263,7 +263,7 @@ test('paymentPrompt puts one-tap full payment first when agreed amount is known 
  assert.equal(prompt.type,'flex');
  const footer=JSON.stringify(prompt.contents.footer);
  const labels=[];
- const walk=n=>{if(!n||typeof n!=='object')return;if(n.type==='button'&&n.action?.label)labels.push(n.action.label);if(Array.isArray(n.contents))n.contents.forEach(walk);};
+ const walk=n=>{if(!n||typeof n!=='object')return;if((n.type==='button'||n.type==='box')&&n.action?.label)labels.push(n.action.label);if(Array.isArray(n.contents))n.contents.forEach(walk);};
  walk(prompt.contents.footer);
  assert.match(labels[0],/^ชำระครบ/,footer);
  assert.ok(labels.indexOf('รับเงินเพิ่ม')>0,footer);
@@ -280,7 +280,7 @@ test('handover and return show direction-specific method labels and exact outsta
  await h.handle('confirm',token(pickupCard));
  const returnCard=await h.handle('return','KC-MIX');
  const returnText=body(returnCard);
- assert.match(returnText,/LINE MAN \/ Grab/);
+ assert.match(returnText,/Grab \/ LINE MAN \/ Flash/);
  assert.match(returnText,/ชำระบางส่วน · ค้าง ฿350/);
 });
 
