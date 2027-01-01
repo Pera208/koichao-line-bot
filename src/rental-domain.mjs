@@ -48,10 +48,19 @@ function byCandidates(candidates) {
   return { match: candidates.length === 1 ? candidates[0] : null, candidates };
 }
 
-export function resolveCamera(query, inventory) {
+export function isLegacyCamera(camera) {
+  return camera?.legacy === true || statusOf(camera?.status) === 'legacy';
+}
+
+export function activeCameras(inventory) {
+  return Array.isArray(inventory) ? inventory.filter(item => !isLegacyCamera(item)) : [];
+}
+
+export function resolveCamera(query, inventory, { includeLegacy = false } = {}) {
   const needle = normalize(query);
   if (!needle || !Array.isArray(inventory)) return byCandidates([]);
-  const named = inventory.filter(item => normalize(item?.name));
+  const pool = includeLegacy ? inventory : activeCameras(inventory);
+  const named = pool.filter(item => normalize(item?.name));
   const exact = named.filter(item => normalize(item.name) === needle);
   if (exact.length) return byCandidates(exact);
   return byCandidates(named.filter(item => normalize(item.name).includes(needle)));
@@ -156,6 +165,9 @@ export function checkAvailability({ camera, startDate, endDate, bookings, exclud
   const cameraStatus = statusOf(camera.status);
   const condition = statusOf(camera.condition);
 
+  if (isLegacyCamera(camera)) {
+    reasons.push('กล้องนี้ยกเลิกให้บริการแล้ว (Legacy)');
+  }
   if ([cameraStatus, condition].some(value => ['maintenance', 'broken', 'testing'].includes(value))) {
     reasons.push('กล้องไม่พร้อมให้เช่า (Maintenance/Broken/Testing)');
   }

@@ -233,3 +233,14 @@ test('rental terms schedule, reschedule deadline, and return-due-date warning', 
   assert.equal(adjacent.available, true);
   assert.ok(adjacent.warnings.some(w => w.includes('2027-01-08')));
 });
+
+test('legacy cameras are excluded from resolveCamera and blocked in checkAvailability', () => {
+  const legacyCam = { id: 'old1', name: 'Canon FTb (Manual)', pricePerDay: 100, status: 'Available', condition: 'Good', legacy: true };
+  const activeCam = { id: 'new1', name: 'Fujifilm Finepix J10', pricePerDay: 175, status: 'Available', condition: 'Good', legacy: false };
+  assert.equal(resolveCamera('Canon FTb', [legacyCam, activeCam]).match, null);
+  assert.equal(resolveCamera('Canon FTb', [legacyCam, activeCam], { includeLegacy: true }).match.id, 'old1');
+  assert.equal(resolveCamera('Finepix J10', [legacyCam, activeCam]).match.id, 'new1');
+  const avail = checkAvailability({ camera: legacyCam, startDate: '2027-01-10', endDate: '2027-01-11', bookings: [] });
+  assert.equal(avail.available, false);
+  assert.ok(avail.reasons.some(r => /Legacy/.test(r)));
+});

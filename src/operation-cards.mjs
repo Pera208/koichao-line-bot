@@ -187,7 +187,7 @@ export function flexButton(value,{primary=false,tone,link=false}={}) {
   return {type:'button',height:'sm',style,...(color?{color}:{}),action:act};
 }
 const PILL_BORDERS={green:'#C2DEC9',amber:'#F0D5A6',blue:'#C2D6EE',red:'#F1C6CA',neutral:BORDER};
-function pill(value,{tone='neutral',compact=false,wrap=true,flex=1}={}){
+function pill(value,{tone='neutral',compact=false,tight=false,wrap=true,flex=1}={}){
   const act=actionArray(value)[0];if(!act)return null;
   if(destructive(act))return {...flexButton(act,{link:true}),...(flex?{flex}:{})};
   const bg=tone==='neutral'?WHITE:(SURFACES[tone]??WHITE);
@@ -196,9 +196,9 @@ function pill(value,{tone='neutral',compact=false,wrap=true,flex=1}={}){
     type:'box',layout:'vertical',action:act,...(flex?{flex}:{flex:0}),
     backgroundColor:bg,borderColor:PILL_BORDERS[tone]??BORDER,borderWidth:'1px',
     cornerRadius:'8px',justifyContent:'center',alignItems:'center',
-    paddingTop:compact?'5px':'7px',paddingBottom:compact?'5px':'7px',
-    paddingStart:'10px',paddingEnd:'10px',
-    contents:[labelText(act.label,{align:'center',weight:'bold',color:textColor,size:compact?'xs':'sm',wrap,maxChars:40,flex:0})],
+    paddingTop:tight?'4px':compact?'5px':'7px',paddingBottom:tight?'4px':compact?'5px':'7px',
+    paddingStart:tight?'8px':'10px',paddingEnd:tight?'8px':'10px',
+    contents:[labelText(act.label,{align:'center',weight:'bold',color:textColor,size:compact||tight?'xs':'sm',wrap,maxChars:40,flex:0})],
   };
 }
 function buttonRow(actions,{primary=false,links=true,compact=false,tones=[]}={}) {
@@ -410,8 +410,8 @@ export function availabilityCard({ startDate, endDate, results, totals, filterSu
     ],{flex:1,spacing:'none',...(main?{action:main}:{})});
     const remaining=links.filter(a=>a!==main).filter(a=>available||a!==detail);
     const rowActionList=available?remaining.filter(a=>a!==detail).slice(0,2).map(a=>relabel(a,/จอง/.test(a.label)?'จอง':'ราคา')):remaining.slice(0,1);
-    const pills=rowActionList.map((act,i)=>pill(act,{tone:available&&(/จอง/.test(act.label)||i===0)?'green':'neutral',compact:true,wrap:false,flex:1})).filter(Boolean);
-    const row=pills.length?vertical([info,horizontal(pills,{spacing:'xs',alignItems:'center'})],{spacing:'xs'}):info;
+    const pills=rowActionList.map((act,i)=>pill(act,{tone:available&&(/จอง/.test(act.label)||i===0)?'green':'neutral',compact:true,tight:true,wrap:false,flex:0})).filter(Boolean);
+    const row=pills.length?horizontal([info,horizontal(pills,{flex:0,spacing:'xs',alignItems:'center'})],{alignItems:'center',spacing:'sm'}):info;
     const critical=asArray(entry.warnings).filter(w=>!/custody\/delivery buffer|ช่วงวันที่รวมวันแรก|เผื่อเวลารับส่ง|ไม่รวมวันเผื่อจัดส่ง/.test(String(w))).slice(0,1);
     return critical.length?vertical([row,...critical.map(w=>small(w,PALETTE.amber))],{spacing:'xs'}):row;
   },offset));

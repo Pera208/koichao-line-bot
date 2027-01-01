@@ -4,7 +4,7 @@
 import {randomBytes} from 'node:crypto';
 import {deflateRawSync,inflateRawSync} from 'node:zlib';
 import {bangkokDate,normalizeDate} from './extraction.mjs';
-import {dateRange,addDays,resolveCamera,bookingRef,resolveBooking,checkAvailability,quote,calendarBookings,revenueSummary,derivePaymentState,returnDueDateFor} from './rental-domain.mjs';
+import {activeCameras,dateRange,addDays,resolveCamera,bookingRef,resolveBooking,checkAvailability,quote,calendarBookings,revenueSummary,derivePaymentState,returnDueDateFor} from './rental-domain.mjs';
 import {
   textMessage,withQuick,quickAction,dateAction,postbackAction,uriAction,
   stockCard,availabilityCard,calendarCard,quoteCard,revenueCard,operationResultCard,noticeCard,filterCard,
@@ -539,7 +539,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      const candidates=bookings.filter(b=>active(b)&&dateOK(handoverDate(b,b.status==='Pending'?'pickup':'return'))).sort((a,b)=>priority(a)-priority(b)||handoverDate(a,a.status==='Pending'?'pickup':'return').localeCompare(handoverDate(b,b.status==='Pending'?'pickup':'return'))||String(a.status==='Pending'?a.pickupScheduledAt:a.returnScheduledAt).localeCompare(String(b.status==='Pending'?b.pickupScheduledAt:b.returnScheduledAt)));
      const b=candidates[0],kind=b?.status==='Pending'?'pickup':'return';
      const nextTarget=b?(uniqueDirectTarget(b,bookings,false)??b.id??ref(b)):null;
-     return mainMenuCard({resumeDraft,resumeWorkflow,today:day,metrics:{pickups:pickups.length,returns:returns.length,overdue:latePickup.length+overdueReturn.length,latePickup:latePickup.length,overdueReturn:overdueReturn.length},inventoryCount:inventory.length,
+     return mainMenuCard({resumeDraft,resumeWorkflow,today:day,metrics:{pickups:pickups.length,returns:returns.length,overdue:latePickup.length+overdueReturn.length,latePickup:latePickup.length,overdueReturn:overdueReturn.length},inventoryCount:activeCameras(inventory).length,
        nextTask:b?{booking:b,kind,date:handoverDate(b,kind),cameraNames:cameraNames(b,inventory),action:action('รายละเอียด','bookingdetails',nextTarget)}:null,
        metricActions:{pickup:action('ส่งมอบวันนี้','today',JSON.stringify({day,task:'pickup-today'})),return:action('รับคืนวันนี้','today',JSON.stringify({day,task:'return-today'})),overdue:action('เกินกำหนด','today',JSON.stringify({day,task:'overdue'}))}});
    }catch{return mainMenuCard({resumeDraft,resumeWorkflow,metrics:null,inventoryCount:null,nextTask:null,dataUnavailable:true});}
@@ -583,7 +583,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        if(natural.issues?.length||!['available','available-ranges'].includes(natural.action))return msg('ยังอ่านวันหรือชื่อกล้องไม่ได้ กรุณาระบุช่วงวันที่ที่ต้องการ หรือเลือกวัน',[pickerFor('เลือกวัน','pick-available-start',defaultAvailability([],day),src),action('ลองใหม่','available-context')]);
        return handleRead({...natural,fromModel:true,snapshot:[inventory,bookings]},event);
      }
-     let cameras=selectedNames.length?findCameras(selectedNames,inventory):inventory;
+     let cameras=selectedNames.length?findCameras(selectedNames,activeCameras(inventory)):activeCameras(inventory);
      if(typed.category){
        cameras=typed.categoryNames?.length?cameras.filter(c=>typed.categoryNames.includes(c.name)):categoryCameras(typed.category,cameras);
        if(!cameras.length)return msg('ยังไม่พบประเภทกล้องนี้จากข้อมูลคลัง กรุณาเลือกชื่อกล้องที่ต้องการ',[action('คลังกล้อง','stock')]);
@@ -592,7 +592,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      f=validateFilter({kind:'available',cameraIds:selectedNames.length?cameras.map(c=>c.id):[],start:range.start,end:range.end,rangeMode:'custom',status:'all',sort:'asc',page},'available');
    }
    if(!f.start){f={...f,start:day,end:day,rangeMode:'today'};}
-   const range=dateRange(f.start,f.end),cameras=f.cameraIds.length?stableCameraSet(f.cameraIds,inventory):inventory;
+   const range=dateRange(f.start,f.end),cameras=f.cameraIds.length?stableCameraSet(f.cameraIds,activeCameras(inventory)):activeCameras(inventory);
    const allResults=cameras.map(camera=>({camera,...checkAvailability({camera,startDate:range.start,endDate:range.end,bookings,referenceDate:day})})).sort((a,b)=>Number(b.available)-Number(a.available)||String(a.camera.name).localeCompare(String(b.camera.name)));
    const results=allResults.filter(r=>f.status==='all'||(f.status==='available')===r.available);
    f.page=Math.max(1,Math.min(f.page,Math.ceil(results.length/AVAIL_PAGE)||1));
@@ -682,7 +682,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
  async function stockFlow(input,event,typed={}){
    const src=event.source,[inventory,bookings]=typed.snapshot??await activeReads(),day=today(),f=stockState(input,typed,inventory,src);
    stableCameraSet(f.cameraIds,inventory);
-   let list=inventory.filter(c=>(!f.cameraIds.length||f.cameraIds.includes(c.id))&&(!f.query||fold([c.name,c.condition,c.status,c.owner].join(' ')).includes(fold(f.query)))&&(f.status==='all'||c.status===f.status)&&(f.condition==='all'||c.condition===f.condition));
+   let list=activeCameras(inventory).filter(c=>(!f.cameraIds.length||f.cameraIds.includes(c.id))&&(!f.query||fold([c.name,c.condition,c.status,c.owner].join(' ')).includes(fold(f.query)))&&(f.status==='all'||c.status===f.status)&&(f.condition==='all'||c.condition===f.condition));
    list.sort((a,b)=>(f.sort==='desc'?-1:1)*(String(a.name).localeCompare(String(b.name))||String(a.id).localeCompare(String(b.id))));
    f.page=Math.max(1,Math.min(f.page,Math.ceil(list.length/STOCK_PAGE)||1));
    const availabilityTotals={available:0,unavailable:0};

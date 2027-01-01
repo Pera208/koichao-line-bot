@@ -80,7 +80,7 @@ test("queries every inventory page with filters and Notion headers", async () =>
   for (const request of requests) {
     assert.equal(request.url.origin, "https://api.notion.com");
     assert.equal(request.url.pathname, "/v1/data_sources/inventory-id/query");
-    assert.deepEqual(request.url.searchParams.getAll("filter_properties"), ["Camera", "Price / Day", "Status", "Condition", "Price 3+ Days", "Price 5+ Days", "Price 7+ Days", "Battery type", "Owner"]);
+    assert.deepEqual(request.url.searchParams.getAll("filter_properties"), ["Camera", "Price / Day", "Status", "Condition", "Price 3+ Days", "Price 5+ Days", "Price 7+ Days", "Legacy", "Battery type", "Owner"]);
     assert.equal(request.method, "POST");
     assert.equal(request.headers["Notion-Version"], "2026-03-11");
     assert.equal(request.headers.Authorization, "Bearer fake-secret");

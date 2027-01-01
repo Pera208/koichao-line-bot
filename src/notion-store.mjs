@@ -1,5 +1,5 @@
 const INVENTORY_PROPERTIES = ["Camera", "Price / Day", "Status", "Condition"];
-const ALL_INVENTORY_PROPERTIES=[...INVENTORY_PROPERTIES,"Price 3+ Days","Price 5+ Days","Price 7+ Days","Battery type","Owner"];
+const ALL_INVENTORY_PROPERTIES=[...INVENTORY_PROPERTIES,"Price 3+ Days","Price 5+ Days","Price 7+ Days","Legacy","Battery type","Owner"];
 const BOOKING_PROPERTIES = [
   "Cameras", "Rental Dates", "Status", "Pickup Method", "Return Method",
   "Booking Ref", "Quoted Amount", "Amount Paid", "Payment Status",
@@ -122,6 +122,7 @@ function normalizeInventory(page) {
     ...(has(p,"Price 3+ Days")?{pricePerDay3Plus:numeric(p["Price 3+ Days"])}:{}),
     ...(has(p,"Price 5+ Days")?{pricePerDay5Plus:numeric(p["Price 5+ Days"])}:{}),
     ...(has(p,"Price 7+ Days")?{pricePerDay7Plus:numeric(p["Price 7+ Days"])}:{}),
+    ...(has(p,"Legacy")&&typeof p.Legacy?.checkbox==="boolean"?{legacy:p.Legacy.checkbox}:{}),
     status: selection(p.Status),
     condition: selection(p.Condition) ?? propertyText(p.Condition),
     ...(has(p,"Battery type")?{batteryType:selection(p["Battery type"])}:{}),
