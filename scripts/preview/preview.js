@@ -28,8 +28,8 @@ function render(n){
  if(n.type==='box'){
   s.display='flex';s.flexDirection=layout==='horizontal'?'row':'column';s.gap=px(n.spacing)+'px';
   if(n.justifyContent)s.justifyContent=n.justifyContent;if(n.alignItems)s.alignItems=n.alignItems;
-  for(const dir of ['Top','Right','Bottom','Left']){
-   const v=n['padding'+dir]??n.paddingAll;if(v!==undefined)s['padding'+dir]=px(v)+'px';
+  for(const [dir,flexKey] of [['Top','paddingTop'],['Right','paddingEnd'],['Bottom','paddingBottom'],['Left','paddingStart']]){
+   const v=n[flexKey]??n.paddingAll;if(v!==undefined)s['padding'+dir]=px(v)+'px';
   }
   for(const c of n.contents??[])el.append(render(c));
  }else if(n.type==='text'){

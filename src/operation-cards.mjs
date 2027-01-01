@@ -197,7 +197,7 @@ function pill(value,{tone='neutral',compact=false,wrap=true,flex=1}={}){
     backgroundColor:bg,borderColor:PILL_BORDERS[tone]??BORDER,borderWidth:'1px',
     cornerRadius:'8px',justifyContent:'center',alignItems:'center',
     paddingTop:compact?'5px':'7px',paddingBottom:compact?'5px':'7px',
-    paddingLeft:'10px',paddingRight:'10px',
+    paddingStart:'10px',paddingEnd:'10px',
     contents:[labelText(act.label,{align:'center',weight:'bold',color:textColor,size:compact?'xs':'sm',wrap,maxChars:40,flex:0})],
   };
 }

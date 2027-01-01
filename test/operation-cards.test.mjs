@@ -15,10 +15,40 @@ const booking = {
 };
 const dates = { startDate: '2027-01-01', endDate: '2027-01-02' };
 
+const VALID_FLEX_PROPS = {
+  bubble: new Set(['type','size','direction','header','hero','body','footer','styles','action']),
+  box: new Set(['type','layout','contents','backgroundColor','borderColor','borderWidth','cornerRadius','width','maxWidth','height','maxHeight','flex','spacing','margin','paddingAll','paddingTop','paddingBottom','paddingStart','paddingEnd','position','offsetTop','offsetBottom','offsetStart','offsetEnd','action','justifyContent','alignItems','background']),
+  text: new Set(['type','text','contents','adjustMode','flex','margin','size','align','gravity','wrap','lineSpacing','maxLines','weight','color','action','style','decoration','position','offsetTop','offsetBottom','offsetStart','offsetEnd','scaling']),
+  span: new Set(['type','text','color','size','weight','style','decoration']),
+  button: new Set(['type','action','flex','margin','position','offsetTop','offsetBottom','offsetStart','offsetEnd','height','style','color','gravity','adjustMode','scaling']),
+  image: new Set(['type','url','flex','margin','position','offsetTop','offsetBottom','offsetStart','offsetEnd','align','gravity','size','aspectRatio','aspectMode','backgroundColor','action','animated']),
+  separator: new Set(['type','margin','color']),
+};
+function assertFlexTree(node, path = 'contents') {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) { node.forEach((child, i) => assertFlexTree(child, `${path}[${i}]`)); return; }
+  const allowed = VALID_FLEX_PROPS[node.type];
+  if (allowed) {
+    for (const key of Object.keys(node)) {
+      assert(allowed.has(key), `Invalid LINE Flex property ${path}.${key} on ${node.type}`);
+    }
+    if (node.type === 'text') {
+      assert(!(node.text !== undefined && node.contents !== undefined), `${path} cannot have both text and contents`);
+      if (node.text !== undefined) assert(node.text.length > 0, `${path} text cannot be empty`);
+    }
+  }
+  if (node.action) {
+    assert(['message','postback','datetimepicker','uri'].includes(node.action.type), `Invalid action type at ${path}`);
+    if (node.action.type === 'postback') assert(typeof node.action.data === 'string' && node.action.data.length > 0 && node.action.data.length <= 300, `Invalid postback data length at ${path}`);
+    if (node.action.type === 'message') assert(typeof node.action.text === 'string' && node.action.text.length > 0 && node.action.text.length <= 300, `Invalid message text length at ${path}`);
+  }
+  for (const [k, v] of Object.entries(node)) if (v && typeof v === 'object') assertFlexTree(v, `${path}.${k}`);
+}
 function assertFlex(message) {
   assert.equal(message.type, 'flex');
   assert(message.altText.length > 0 && message.altText.length < 400);
   assert.equal(message.contents.type, 'bubble');
+  assertFlexTree(message.contents);
   for (const section of [message.contents.header, message.contents.body, message.contents.footer].filter(Boolean)) {
     assert.equal(section.type, 'box');
     assert(section.contents.length);

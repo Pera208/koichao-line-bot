@@ -106,7 +106,7 @@ def render_msg(msg,width,theme):
             return h
         if typ in ('filler','spacer'):return unit(n.get('size'),0)
         if typ=='box':
-            p={k:unit(n.get('padding'+k,n.get('paddingAll')),0) for k in ['Top','Bottom','Left','Right']}
+            p={k:unit(n.get(f,n.get('paddingAll')),0) for k,f in [('Top','paddingTop'),('Bottom','paddingBottom'),('Left','paddingStart'),('Right','paddingEnd')]}
             cs=n.get('contents',[]);gap=unit(n.get('spacing'));ww=max(2,w-p['Left']-p['Right']);xx=x+p['Left'];yy=y+p['Top']
             layouts=[]
             if n.get('layout')=='horizontal':

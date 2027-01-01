@@ -237,9 +237,10 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
  // Compact self-contained read state keeps old cards useful even after another
  // workflow. Only unusually long states use a short-lived scoped token.
  const longStates=new Map();
- function encode(f,src){
+ function encode(f,src,verb=''){
    const compact=compactFilter(f);
-   if(compact.length<=237)return compact;
+   const maxLen=verb?298-('action='+verb+'&input=').length:237;
+   if(compact.length<=maxLen)return compact;
    const at=now().getTime();
    for(const [k,v] of longStates)if(v.expires<=at)longStates.delete(k);
    while(longStates.size>=1000)longStates.delete(longStates.keys().next().value);
@@ -257,7 +258,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    return raw;
  }
  function decode(input,src,kind){const raw=decodeRaw(input,src);return raw?validateFilter(raw,kind):null;}
- function filterAction(label,verb,f,src){return action(label,verb,encode(f,src));}
+ function filterAction(label,verb,f,src){return action(label,verb,encode(f,src,verb));}
  function filterPages(verb,f,total,limit,src){
    return [...(f.page>1?[filterAction('หน้าก่อน',verb,{...f,page:f.page-1},src)]:[]),...(f.page*limit<total?[filterAction('หน้าถัดไป',verb,{...f,page:f.page+1},src)]:[])];
  }
@@ -265,7 +266,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
  function contextAction(label,verb,payload,src){
    const direct=action(label,verb,typeof payload==='string'?payload:JSON.stringify(payload));
    if(direct)return direct;
-   return action(label,'read-jump',encode({kind:'jump',verb,payload},src));
+   return action(label,'read-jump',encode({kind:'jump',verb,payload},src,'read-jump'));
  }
  function navigationBack(origin,src){
    if(!origin)return null;
