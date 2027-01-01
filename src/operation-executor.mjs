@@ -87,7 +87,7 @@ export function preflightPickup({current, inventory, bookings, now = () => new D
   return timestamp;
 }
 
-export function createMutationExecutor({store, now = () => new Date()}) {
+export function createMutationExecutor({store, now = () => new Date(), onSnapshot} = {}) {
   let tail = Promise.resolve();
   async function create(operation) {
     const {draft, expectedRates} = operation;
@@ -112,6 +112,7 @@ export function createMutationExecutor({store, now = () => new Date()}) {
     try {
       const row = await store.createBooking(draft);
       if (!safeId(row?.id) || !matches(row, {...identity,ref:draft.ref,status:'Pending',paymentStatus:null,amountPaid:null})) throw failure('ผลบันทึกไม่ตรงกับข้อมูลที่ยืนยัน', true);
+      if (typeof onSnapshot === 'function') { try { onSnapshot({inventory, bookings}); } catch {} }
       return result(row);
     } catch (error) {
       const definite = error?.uncertain === false || !uncertain(error);
@@ -198,6 +199,7 @@ export function createMutationExecutor({store, now = () => new Date()}) {
     try {
       const row = await store.updateBooking(bookingId, patch);
       if (row?.id !== bookingId || !matches(row,patch)) throw failure('ผลบันทึกไม่ตรงกับข้อมูลที่ยืนยัน',true);
+      if (needsSnapshot && typeof onSnapshot === 'function') { try { onSnapshot({inventory, bookings}); } catch {} }
       return result(row,warning);
     } catch (error) {
       if (error?.uncertain === false || !uncertain(error)) throw failure('Notion ปฏิเสธการแก้ไขรายการ',false);

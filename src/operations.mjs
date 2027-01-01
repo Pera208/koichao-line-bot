@@ -79,6 +79,8 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
  const workflowControls=new Set(['cancel-workflow','resume-workflow','booking-resume']);
  function bindControls(response,src){
   if(!response||typeof response!=='object')return response;
+  const serialized=JSON.stringify(response);
+  if(!serialized.includes('#ยกเลิก')&&!serialized.includes('cancel-workflow')&&!serialized.includes('resume-workflow')&&!serialized.includes('booking-resume')&&!serialized.includes('cancelinput'))return response;
   const active=activeWorkflow(src),nav=state.getSession(navScope(src));
   const wkey=workflowKey(active),nkey=nav?.nonce;
   const output=structuredClone(response);
@@ -272,7 +274,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
     if(!input.trim())return active?booking.resume(src):booking.start(src);
     // An identical paste reopens the same confirmation. A complete new form
     // cannot silently replace an existing confirmed-ready draft.
-    if(active?.token&&input.split(/\r?\n/).filter(line=>formCue.test(line)).length>=3&&createHash('sha256').update(input.normalize('NFC').trim()).digest('hex')!==active.lastInputDigest)return interrupted(src,active);
+    if(active?.token&&!(active.purpose==='booking-draft'&&active.explicitEdit)&&input.split(/\r?\n/).filter(line=>formCue.test(line)).length>=3&&createHash('sha256').update(input.normalize('NFC').trim()).digest('hex')!==active.lastInputDigest)return interrupted(src,active);
     return (await booking.submit(src,input,{session:active??undefined}))??(active?await booking.resume(src):null);
    }
    if(mutationActions.has(action)){

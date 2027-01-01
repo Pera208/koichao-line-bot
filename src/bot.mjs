@@ -77,7 +77,7 @@ export function createHandler(config, {reply, log = console.log, operations} = {
     if(!promptKey)return;
     if(inputWindows.size>=1000)inputWindows.delete(inputWindows.keys().next().value);
     inputWindows.set(key,{promptKey,expires:now+15*60*1000});
-    if(response.type!=='text')return;
+    if(response.type!=='text'&&response.type!=='flex')return;
     for(const m of (result?.sentMessages??[])){
       if(typeof m.id!=='string')continue;
       if(ownReplies.size>=1000)ownReplies.delete(ownReplies.keys().next().value);

@@ -134,3 +134,17 @@ test('plain input only during a current scoped prompt; other quotes and unknown 
  await h({...event('กล้องว่างพรุ่งนี้'),message:{type:'text',text:'กล้องว่างพรุ่งนี้',mention:{mentionees:[{type:'user',isSelf:false,index:0,length:4}]}}});
  assert.equal(events.length,3);
 });
+test('flex prompt message IDs are recorded in ownReplies when active prompt window is open',async()=>{
+ const events=[],replies=[];
+ const h=createHandler({...config,allowGroupMembers:true},{reply:async(_,messages)=>{replies.push(messages[0]);return {sentMessages:[{id:'flex-prompt-'+replies.length}]};},operations:{
+  isRecognizedAction:a=>['book'].includes(a),
+  inputPromptKey:()=>'prompt-key-1',
+  handle:async()=>({type:'flex',altText:'กรอกข้อมูล',contents:{type:'bubble',body:{type:'box',layout:'vertical',contents:[]}}}),
+  handleIncoming:async e=>{events.push(e);return {type:'text',text:'รับข้อมูลแล้ว'};}
+ }});
+ await h(event('#จองกล้อง'));
+ await h({...event('คำตอบผ่านการตอบกลับ'),message:{type:'text',text:'คำตอบผ่านการตอบกลับ',quotedMessageId:'flex-prompt-1'}});
+ assert.equal(events.length,1);
+ assert.equal(events[0].invocation,'quote');
+});
+

@@ -1,0 +1,83 @@
+// Shared deterministic field normalization helpers for booking intake/edit flows.
+// Pure functions with zero I/O or external dependencies.
+
+export const FIELD_ALIASES = new Map(Object.entries({
+  'ลูกค้า':'customer','ชื่อลูกค้า':'customer','ชื่อ':'customer','customer':'customer','ผู้เช่า':'customer',
+  'กล้อง':'camera','camera':'camera','รุ่นกล้อง':'camera',
+  'วันเริ่มเช่า':'startDate','วันรับ':'startDate','เริ่มเช่า':'startDate','start_date':'startDate',
+  'วันคืน':'endDate','คืนกล้อง':'endDate','end_date':'endDate',
+  'วิธีรับ':'pickupMethod','รับ':'pickupMethod','pickup_method':'pickupMethod',
+  'วิธีคืน':'returnMethod','คืน':'returnMethod','return_method':'returnMethod',
+  'ราคา':'quotedAmount','ยอดตกลง':'quotedAmount','quoted_amount':'quotedAmount',
+  'ติดต่อ':'customerContact','เบอร์โทร':'customerContact','contact':'customerContact','customer_contact':'customerContact',
+  'ที่อยู่':'address','address':'address','ที่อยู่/จุดรับ':'address',
+  'สถานที่คืน':'returnLocation','สถานที่นัดคืน':'returnLocation','return_location':'returnLocation',
+  'เวลานัดรับ':'pickupScheduledAt','scheduled_pickup':'pickupScheduledAt',
+  'เวลานัดคืน':'returnScheduledAt','scheduled_return':'returnScheduledAt'
+}));
+
+export const METHOD_MAP = new Map(Object.entries({
+  'in person pickup':'In person pickup','in person':'In person pickup',
+  'นัดรับ':'In person pickup','นัดคืน':'In person pickup',
+  'รับเอง':'In person pickup','คืนเอง':'In person pickup',
+  'นัดรับ/คืน':'In person pickup','รับที่ร้าน':'In person pickup','คืนที่ร้าน':'In person pickup',
+  'รับเองที่ร้าน':'In person pickup','คืนเองที่ร้าน':'In person pickup','ที่ร้าน':'In person pickup',
+  'grab':'Line Man / Grab','line man':'Line Man / Grab','lineman':'Line Man / Grab',
+  'line man / grab':'Line Man / Grab','grab/line man':'Line Man / Grab',
+  'แกร็บ':'Line Man / Grab','ไลน์แมน':'Line Man / Grab',
+  'ems':'EMS','ไปรษณีย์':'EMS','ส่งไปรษณีย์':'EMS'
+}));
+
+export const toArabicDigits = value =>
+  String(value).replace(/[๐-๙]/g, ch => String(ch.charCodeAt(0) - 0x0e50));
+
+export function normalizeMethod(value) {
+  if (typeof value !== 'string') return null;
+  return METHOD_MAP.get(value.trim().toLowerCase()) ?? null;
+}
+
+export function parseThaiMoney(value, {max = 1000000} = {}) {
+  if (typeof value === 'number') {
+    if (Number.isFinite(value) && value >= 0 && value <= max && Math.abs(value * 100 - Math.round(value * 100)) < 1e-6) {
+      return Math.round(value * 100) / 100;
+    }
+    throw new Error('ยอดเงินต้องเป็นตัวเลข 0–1,000,000 บาท (ทศนิยมไม่เกิน 2 ตำแหน่ง)');
+  }
+  if (typeof value !== 'string') {
+    throw new Error('ยอดเงินต้องเป็นตัวเลข 0–1,000,000 บาท (ทศนิยมไม่เกิน 2 ตำแหน่ง)');
+  }
+  const normalized = toArabicDigits(value).trim().replace(/^(?:฿|thb)\s*/i, '').replace(/\s*(?:บาท|thb)$/i, '').trim();
+  if (!/^(?:\d{1,7}|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(normalized)) {
+    throw new Error('ยอดเงินต้องเป็นตัวเลข 0–1,000,000 บาท (ทศนิยมไม่เกิน 2 ตำแหน่ง)');
+  }
+  const num = Number(normalized.replaceAll(',', ''));
+  if (!Number.isFinite(num) || num > max) {
+    throw new Error('ยอดเงินต้องเป็นตัวเลข 0–1,000,000 บาท (ทศนิยมไม่เกิน 2 ตำแหน่ง)');
+  }
+  return num;
+}
+
+function isRealIsoDate(day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const ms = Date.parse(day + 'T00:00:00Z');
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === day;
+}
+
+export function normalizeScheduledTime(value, day, {allowClear = false} = {}) {
+  if (allowClear && (value === null || ['ล้าง', 'ไม่ระบุ', '-'].includes(value))) return null;
+  if (typeof value !== 'string') throw new Error('ระบุวันและเวลานัดให้ชัดเจน');
+  const raw = toArabicDigits(value).trim();
+  const timeMatch = /^([01]?\d|2[0-3]):([0-5]\d)(?:\s*น\.?)?$/.exec(raw);
+  const iso = timeMatch && day
+    ? `${day}T${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}:00+07:00`
+    : raw;
+  if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:00\+07:00$/.test(iso) ||
+      !Number.isFinite(Date.parse(iso)) ||
+      !isRealIsoDate(iso.slice(0, 10))) {
+    throw new Error('วันหรือเวลานัดไม่ถูกต้อง');
+  }
+  if (day && iso.slice(0, 10) !== day) {
+    throw new Error('วันที่นัดไม่ตรงกับวันเริ่ม/สิ้นสุดเช่า');
+  }
+  return iso;
+}

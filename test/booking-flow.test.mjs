@@ -309,3 +309,23 @@ test('reopened review verifies availability and replaces stale rate token with f
  assert.equal(h.inspect(staff).draft.quotedAmount,300);assert.equal(h.writes.length,0);
  await h.confirm(staff);assert.equal(h.writes.length,1);
 });
+test('partial bookform shows already filled and optional fields alongside missing fields',async()=>{
+ const h=setup();
+ h.flow.start(staff,{seed:{camera:'DemoCam',startDate:'2027-01-08'}});
+ const form=h.flow.start(staff,{structured:true});
+ assert.equal(form.type,'text');
+ assert.match(form.text,/ข้อมูลที่มีแล้ว:.*DemoCam/);
+ assert.match(form.text,/ช่องเพิ่มเติม/);
+ assert.match(form.text,/ลูกค้า:/);
+});
+test('resumed draft conflict renders structured noticeCard instead of plain text',async()=>{
+ const h=setup();
+ const initial=await h.flow.submit(staff,full);
+ assert.equal(initial.type,'flex');
+ h.books.push({id:'conflict-1',ref:'KC-CNF',cameraIds:['cam1'],customer:'Other',startDate:'2027-01-08',endDate:'2027-01-09',status:'Pending'});
+ const resumed=await h.flow.resume(staff);
+ assert.equal(resumed.type,'flex');
+ assert.match(visible(resumed),/ต้องตรวจร่างเดิมก่อนยืนยัน/);
+ assert.match(visible(resumed),/แก้ไขข้อมูล/);
+});
+

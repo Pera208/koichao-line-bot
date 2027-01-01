@@ -20,6 +20,7 @@ const reply=(res,code,data,type='application/json')=>{res.writeHead(code,{'conte
 const server=createServer(async(req,res)=>{
  try{
  const path=new URL(req.url,'http://localhost').pathname;
+ if(req.method==='GET'&&path==='/healthz')return reply(res,200,{ok:true});
  if(req.method==='GET'&&path in files){const name=files[path];return reply(res,200,await readFile(resolve(root,name)),name.endsWith('.js')?'text/javascript; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8')}
  if(req.method==='GET'&&/^\/icons\/[a-z-]+\.png$/.test(path))return reply(res,200,await readFile(resolve(root,'../../assets',path.slice(1))),'image/png');
  if(req.method==='GET'&&path==='/scenarios')return reply(res,200,Object.keys(commands));
@@ -33,4 +34,6 @@ const server=createServer(async(req,res)=>{
  return reply(res,404,{error:'not found'});
  }catch(error){return reply(res,400,{error:String(error.message).slice(0,300)});}
 });
-server.listen(Number(process.env.PREVIEW_PORT??4174),'127.0.0.1',()=>console.log('Development-only LINE approximation: http://127.0.0.1:'+server.address().port));
+const port=Number(process.env.PREVIEW_PORT??process.env.PORT??3000);
+const host=process.env.PREVIEW_HOST??'0.0.0.0';
+server.listen(port,host,()=>console.log('Development-only LINE approximation: http://'+host+':'+server.address().port));

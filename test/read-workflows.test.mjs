@@ -251,3 +251,36 @@ test('availability metrics open scoped status filters with unchanged date and to
  assert.equal(metricValue(filtered,'ว่างให้เช่า'),metricValue(m,'ว่างให้เช่า'));
  assert.equal(metricValue(filtered,'ไม่ว่าง'),metricValue(m,'ไม่ว่าง'));
 });
+test('default schedule surfaces overdue active bookings from prior months first',async()=>{
+ const priorOverdue={id:'old-ovd',ref:'KC-OLD-OVD',cameraIds:['c0'],customer:'Prior month overdue',startDate:'2026-12-01',endDate:'2026-12-03',status:'Renting',quotedAmount:300,amountPaid:0};
+ const current={id:'cur',ref:'KC-CUR',cameraIds:['c1'],customer:'Current booking',startDate:'2027-01-10',endDate:'2027-01-11',status:'Pending',quotedAmount:350,amountPaid:0};
+ const h=harness(undefined,{bookings:[current,priorOverdue]});
+ const schedule=await h.handle('calendar');
+ const rendered=json(schedule);
+ assert(rendered.includes('Prior month overdue'));
+ assert(rendered.includes('Current booking'));
+ assert(rendered.indexOf('Prior month overdue')<rendered.indexOf('Current booking'));
+});
+test('calendarFilter preserves page, honors handover basis count, and uses info tone',async()=>{
+ const rows=Array.from({length:8},(_,i)=>({id:'pg'+i,ref:'PG-'+i,cameraIds:['c1'],customer:'Page '+i,startDate:'2027-01-'+String(10+i).padStart(2,'0'),endDate:'2027-01-'+String(10+i).padStart(2,'0'),status:'Pending',quotedAmount:175,amountPaid:0}));
+ const h=harness(undefined,{bookings:rows});
+ const page1=await h.handle('calendar');
+ const next=findActions(page1,'calendar').find(a=>a.label==='หน้าถัดไป');assert(next);
+ const page2=await h.flow.handle(next,{source:src});assert(json(page2).includes('Page 6'));
+ const panel=await h.flow.handle(findActions(page2,'calendar-filter').find(a=>a.label==='ตัวกรอง'),{source:src});
+ assert.doesNotMatch(json(panel),/#16794D/);
+ assert.match(json(panel),/#245B9E/);
+ const back=findActions(panel,'calendar').find(a=>a.label==='กลับตารางเช่า');assert(back);
+ const restored=await h.flow.handle(back,{source:src});
+ assert(json(restored).includes('Page 6'));
+});
+test('filtered pickup-today dashboard shows real overdue reminder instead of fake zero',async()=>{
+ const h=harness();
+ const home=await h.flow.home({source:src});
+ const pickupBtn=findActions(home,'today').find(a=>a.label==='ส่งมอบวันนี้');assert(pickupBtn);
+ const card=await h.flow.handle(pickupBtn,{source:src});
+ assert.equal(metricValue(card,'ส่งมอบวันนี้'),1);
+ assert.equal(metricValue(card,'เกินกำหนด'),undefined);
+ assert.match(json(card),/มีงานเกินกำหนด 1 รายการ/);
+});
+

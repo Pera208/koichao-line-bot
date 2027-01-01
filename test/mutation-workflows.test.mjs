@@ -219,3 +219,27 @@ test('cancel create draft returns actual scoped availability origin unchanged, n
  assert.match(body(restored),/ม\.ค\./);assert.equal(h.creates.length,0);assert.equal(h.updates.length,0);
  await h.handle('confirm',t);assert.equal(h.creates.length,0);
 });
+test('edit mode accepts Thai Grab and LINE MAN aliases and preserves returnOrigin on follow-ups',async()=>{
+ const h=harness();
+ const origin={verb:'calendar',filter:{page:2,cameraIds:['cam1']}};
+ const prompt=await h.handle('edit',initial.ref,staff,origin);
+ assert.equal(prompt.type,'flex');
+ const review=await h.incoming('วิธีรับ: แกร็บ\nวิธีคืน: ไลน์แมน');
+ assert.equal(review.type,'flex');
+ const t=token(review);
+ assert.deepEqual(h.state.inspect(h.scope(staff),t).returnOrigin,origin);
+ const payPrompt=await h.handle('payment',initial.ref,staff,origin);
+ assert.equal(payPrompt.type,'flex');
+ const payReview=await h.incoming('ยอดชำระสะสม 150 บาท');
+ assert.deepEqual(h.state.inspect(h.scope(staff),token(payReview)).returnOrigin,origin);
+});
+test('create confirm reuses fresh executor inventory snapshot without redundant listInventory call',async()=>{
+ const h=harness({bookings:[]});
+ const {token:t}=h.state.stage(h.scope(staff),{kind:'create',draft:{ref:'KC-OPT',customer:'ทดสอบ',cameraIds:['cam1'],startDate:'2027-01-08',endDate:'2027-01-09',quotedAmount:200,pickupMethod:'EMS',returnMethod:'EMS'}});
+ const beforeInv=h.calls.inventory,beforeBook=h.calls.bookings;
+ const res=await h.handle('confirm',t);
+ assert.match(body(res),/บันทึกการจองแล้ว/);
+ assert.equal(h.calls.inventory-beforeInv,1);
+ assert.equal(h.calls.bookings-beforeBook,1);
+});
+

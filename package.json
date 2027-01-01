@@ -1,12 +1,14 @@
 {
   "name": "koichao-line-bot",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
+    "dev": "node scripts/preview/server.mjs",
+    "build": "node --check src/server.mjs && node --check scripts/preview/server.mjs",
     "start": "node --env-file=.env src/server.mjs",
     "test": "node --test",
     "smoke:read": "node --env-file=.env scripts/smoke-read.mjs",

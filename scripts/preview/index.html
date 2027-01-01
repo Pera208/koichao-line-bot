@@ -3,6 +3,6 @@
 <section class="controls">
 <label>Fixture <select id="scenario"></select></label><label>Width <select id="width"><option>320</option><option>360</option><option selected>390</option><option>430</option><option>640</option></select></label><label>Theme <select id="theme"><option>dark</option><option>light</option></select></label><label>Staff <select id="staff"><option value="qa-a">A</option><option value="qa-b">B</option></select></label><label>Chat <select id="chat"><option>group</option><option>dm</option></select></label><button id="reset">Reset fixture</button></section>
 <div class="status" id="status"></div>
-<main class="phone dark" id="phone"><div id="messages"></div><div id="quick"></div><form id="composer"><textarea id="input" rows="2" placeholder="#ส่งข้อความ ..."></textarea><button type="submit">ส่ง</button></form></main>
+<main class="phone dark" id="phone"><div id="messages"></div><div id="quick" class="quickstrip"></div><form id="composer"><textarea id="input" rows="2" placeholder="#ส่งข้อความ ..."></textarea><button type="submit">ส่ง</button></form></main>
 <dialog id="picker"><form method="dialog"><label>วันที่ <input type="date" id="date" required></label><button value="ok">เลือกรายการ</button><button value="cancel">ยกเลิก</button></form></dialog><aside id="diagnostics"></aside>
 <script type="module" src="/preview.js"></script></body></html>

@@ -320,4 +320,34 @@ test('create confirmation shows verified availability only if explicitly passed'
  const opts={kind:'create',booking,inventory:[camera],estimate:{total:200},includeCustomerFields:true,token:'test'};
  assert.equal((json(confirmCard({...opts,verifiedAvailable:true})).match(/ว่างตลอดช่วงเช่า/g)||[]).length,1);
  assert.doesNotMatch(json(confirmCard(opts)),/ว่างตลอดช่วงเช่า/);
+ assert.match(json(confirmCard(opts)),/ยกเลิกร่าง/);
 });
+test('cameraDetailCard renders selected date-range availability and conflicts',()=>{
+ const card=cameraDetailCard({
+  camera:{...camera,availabilityToday:{available:true}},
+  availabilityToday:{available:true},
+  selectedAvailability:{available:false,reasons:['ทับซ้อน'],conflicts:[{startDate:'2027-02-10',endDate:'2027-02-12'}]},
+  selectedRange:'10–12 ก.พ. 2570',
+  asOfDate:'2027-01-05',
+  notionUrl:'https://www.notion.so/00000000000000000000000000000001'
+ });
+ const rendered=json(card);
+ assert.match(rendered,/ช่วง 10–12 ก\.พ\. 2570/);
+ assert.match(rendered,/ไม่ว่าง/);
+ assert.match(rendered,/ติดจอง: 10–12 ก\.พ\. 2570/);
+ assert.match(rendered,/ดูใน Notion/);
+});
+test('filtered dashboardCard hides unrelated zero KPIs and reminds when overdue tasks exist',()=>{
+ const pickupToday=dailyCard({
+  today:'2027-01-05',task:'pickup',todayOnly:true,inventory:[camera],
+  summary:{pickups:1,returns:0,overdue:0,actualOverdue:2},
+  sections:[{title:'ส่งมอบกล้อง',kind:'pickup',bookings:[booking]}],
+  quick:[postbackAction('เกินกำหนด','today',JSON.stringify({day:'2027-01-05',task:'overdue'}))]
+ });
+ const text=bodyText(pickupToday);
+ assert.match(text,/ส่งมอบวันนี้/);
+ assert.doesNotMatch(text,/รับคืน/);
+ assert.match(text,/มีงานเกินกำหนด 2 รายการ/);
+ assert.match(json(pickupToday),/เฉพาะส่งมอบวันนี้/);
+});
+
