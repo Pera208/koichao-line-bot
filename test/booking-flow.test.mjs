@@ -270,7 +270,8 @@ test('both group and DM clarification explain explicit input routing',async()=>{
  const direct=await h.flow.submit(dm,incomplete);assert.equal(direct.type,'flex');
  assert.match(visible(direct),/ส่ง: วิธีคืน: EMS/);
  const initial=h.flow.start({type:'group',groupId:'new-group',userId:'A'});
- assert.equal(initial.type,'text');assert.match(initial.text,/วางข้อความการจอง/);assert.doesNotMatch(initial.text,/#ส่งข้อความ/);
+ assert.equal(initial.type,'flex');assert.match(visible(initial),/วางข้อความการจอง/);assert.doesNotMatch(visible(initial),/#ส่งข้อความ/);
+ assert.match(visible(initial),/แบบฟอร์มจอง/);assert.match(visible(initial),/ยกเลิกร่าง/);
 });
 
 test('explicit structured intake and correction need no model; optional appointment time is deterministic',async()=>{
@@ -327,5 +328,22 @@ test('resumed draft conflict renders structured noticeCard instead of plain text
  assert.equal(resumed.type,'flex');
  assert.match(visible(resumed),/ต้องตรวจร่างเดิมก่อนยืนยัน/);
  assert.match(visible(resumed),/แก้ไขข้อมูล/);
+});
+test('filled booking form with greeting header and divider lines parses locally with zero model calls',async()=>{
+ let calls=0;
+ const h=setup({model:async()=>{calls++;throw new Error('should not call model');}});
+ const pasted=`สวัสดีค่ะ\n--- แบบฟอร์มจอง ---\n${full}`;
+ const card=await h.flow.submit(staff,pasted);
+ assert.equal(card.type,'flex');
+ assert.equal(calls,0);
+ assert.equal(h.inspect(staff).draft.customer,'Fictional Test');
+});
+test('returnMethod clarification puts matching same-as-pickup option first',async()=>{
+ const h=setup();
+ const partial=await h.flow.submit(staff,incomplete);
+ assert.equal(partial.quickReply.items[0].action.label,'เหมือนรับ (รับเอง)');
+ const card=await h.flow.choose(staff,chooseButton(partial,'เหมือนรับ (รับเอง)'));
+ assert.equal(card.type,'flex');
+ assert.equal(h.inspect(staff).draft.returnMethod,'In person pickup');
 });
 

@@ -257,4 +257,30 @@ test('immediate create confirm preserves ดูใน Notion button for 32-hex i
  assert.match(body(r1),/Canon FTb/);
  assert.match(body(r2),/Instax Revised/);
 });
+test('paymentPrompt puts one-tap full payment first when agreed amount is known and unpaid or partial',async()=>{
+ const h=harness();
+ const prompt=await h.handle('payment',initial.ref);
+ assert.equal(prompt.type,'flex');
+ const footer=JSON.stringify(prompt.contents.footer);
+ const labels=[];
+ const walk=n=>{if(!n||typeof n!=='object')return;if(n.type==='button'&&n.action?.label)labels.push(n.action.label);if(Array.isArray(n.contents))n.contents.forEach(walk);};
+ walk(prompt.contents.footer);
+ assert.match(labels[0],/^ชำระครบ/,footer);
+ assert.ok(labels.indexOf('รับเงินเพิ่ม')>0,footer);
+});
+test('handover and return show direction-specific method labels and exact outstanding payment alerts',async()=>{
+ const mixed={...initial,ref:'KC-MIX',pickupMethod:'In person pickup',returnMethod:'Line Man / Grab',quotedAmount:500,amountPaid:150,paymentStatus:'Partial'};
+ const h=harness({booking:mixed,clock:'2027-01-08T04:00:00Z'});
+ const pickupCard=await h.handle('pickup','KC-MIX');
+ const pickupText=body(pickupCard);
+ assert.match(pickupText,/รับเอง/);
+ assert.doesNotMatch(pickupText,/รับเอง \/ คืนเอง/);
+ assert.match(pickupText,/ชำระบางส่วน · ค้าง ฿350/);
+ assert.match(pickupText,/เก็บยอดค้าง ฿350/);
+ await h.handle('confirm',token(pickupCard));
+ const returnCard=await h.handle('return','KC-MIX');
+ const returnText=body(returnCard);
+ assert.match(returnText,/LINE MAN \/ Grab/);
+ assert.match(returnText,/ชำระบางส่วน · ค้าง ฿350/);
+});
 

@@ -13,7 +13,7 @@ import {notionPageUrl} from './notion-store.mjs';
 const {textMessage,quickAction,withQuick,operationResultCard}=cards;
 const mutationActions=new Set(['pickup','return','edit','editform','amendment','payment','paymentmode','editprice','cancelbooking','confirm','canceldraft']);
 const statuses={Pending:'รอรับกล้อง',Renting:'กำลังเช่า',Completed:'เสร็จสิ้น',Cancelled:'ยกเลิก',Unpaid:'ยังไม่ชำระ',Partial:'ชำระบางส่วน',Paid:'ชำระครบ'};
-const methodDisplay=v=>({'In person pickup':'รับเอง / คืนเอง','Line Man / Grab':'Grab / LINE MAN',EMS:'EMS'})[v]??'ไม่ระบุ';
+const methodDisplay=(v,kind='pickup')=>cards.formatMethod(v,kind);
 const fieldNames={customer:'ลูกค้า',cameraIds:'กล้อง',startDate:'วันรับ',endDate:'วันคืน',pickupMethod:'วิธีรับ',returnMethod:'วิธีคืน',quotedAmount:'ยอดตกลง',customerContact:'ติดต่อ',address:'ที่อยู่',returnLocation:'สถานที่คืน',pickupScheduledAt:'เวลานัดรับ',returnScheduledAt:'เวลานัดคืน'};
 const active=b=>['Pending','Renting'].includes(b.status);
 const own=(o,key)=>Object.hasOwn(o,key);
@@ -100,7 +100,7 @@ function displayField(key,v,inventory){
   if(key==='cameraIds')return nameList(v,inventory);
   if(['startDate','endDate'].includes(key))return fmtDate(v);
   if(['pickupScheduledAt','returnScheduledAt'].includes(key))return cards.formatDateTime(v);
-  if(['pickupMethod','returnMethod'].includes(key))return methodDisplay(v);
+  if(['pickupMethod','returnMethod'].includes(key))return methodDisplay(v,key==='returnMethod'?'return':'pickup');
   if(key==='quotedAmount')return fmtMoney(v);
   return String(v);
 }
@@ -228,10 +228,11 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
       :mode==='additional'?'ส่งยอดเงินที่รับเพิ่ม เช่น 100 บาท'
       :mode==='cumulative'?'ส่งยอดชำระสะสมทั้งหมด เช่น 100 บาท'
       :canAdd?'ระบุยอดรับเพิ่ม หรือยอดชำระสะสมที่ตรวจสอบแล้ว':'ระบุยอดชำระสะสมที่ตรวจสอบแล้วเพื่อแก้ไข';
+    const fullLabel=payment.outstanding>0&&('ชำระครบ ('+fmtMoney(payment.outstanding)+')').length<=20?'ชำระครบ ('+fmtMoney(payment.outstanding)+')':'ชำระครบแล้ว';
     const actions=[
+      ...(payment.agreed!==null&&payment.status!=='Paid'?[action(fullLabel,'paymentmode',bookingRef(b)+'|full')]:[]),
       ...(canAdd?[action('รับเงินเพิ่ม','paymentmode',bookingRef(b)+'|additional')]:[]),
       ...(payment.agreed!==null?[action('ยอดชำระสะสม','paymentmode',bookingRef(b)+'|cumulative')]:[]),
-      ...(payment.agreed!==null&&payment.status!=='Paid'?[action('ชำระครบแล้ว','paymentmode',bookingRef(b)+'|full')]:[]),
       detailAction('ดูการจอง',src,b,returnContext(src,b,origin)),action('ยกเลิกร่าง','cancel-workflow')];
     return cards.draftCard({title:'บันทึกการชำระเงิน',rows:[...bookingHeader(b,inventory),row('ยอดตกลง',fmtMoney(payment.agreed)),row('ชำระก่อนหน้า',fmtMoney(payment.paid)),row('ค้างชำระ',fmtMoney(payment.outstanding)),row('สถานะการชำระ',payment.label)],prompt:prompt+'\nส่งข้อมูลได้เลย',warnings:issue?[issue]:[],actions});
   }
@@ -285,8 +286,17 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
     if(kind==='cancel'&&b.status!=='Pending')return deny('ยกเลิกการจองไม่ได้','ยกเลิกได้เฉพาะรายการรอรับกล้อง');
     const next=kind==='pickup'?'Renting':kind==='return'?'Completed':'Cancelled';
     const title=kind==='pickup'?'ยืนยันส่งมอบกล้อง':kind==='return'?'ยืนยันรับคืนกล้อง':'ยืนยันยกเลิกการจอง';
-    const warning=kind==='pickup'?'ตรวจอุปกรณ์ สภาพกล้อง และยอดชำระก่อนส่งมอบ':kind==='return'?'ตรวจสภาพและอุปกรณ์ก่อนรับคืน':'การยกเลิกนี้ไม่คืนเงินอัตโนมัติ';
-    return stage(src,{kind,bookingId:b.id,...(returnOrigin?{returnOrigin}:{}),expectedFingerprint:bookingFingerprint(b),patch:{}},title,[...bookingHeader(b,inventory),row('สถานะ',statuses[b.status]+' → '+statuses[next]),...(kind==='pickup'||kind==='return'?[row('เวลานัด',cards.formatDateTime(kind==='pickup'?b.pickupScheduledAt:b.returnScheduledAt)),row('วิธี'+(kind==='pickup'?'ส่งมอบ':'รับคืน'),methodDisplay(kind==='pickup'?b.pickupMethod:b.returnMethod)),row('สถานะการชำระ',derivePaymentState(b).label)]:[])],[warning],null,{confirmLabel:kind==='pickup'?'ยืนยันส่งมอบ':kind==='return'?'ยืนยันรับคืน':'ยืนยันยกเลิก',cancelLabel:'ยกเลิกร่าง',includeCustomerFields:true,usePostback:true,kind});
+    const payment=derivePaymentState(b);
+    const paymentText=payment.outstanding>0?payment.label+' · ค้าง '+fmtMoney(payment.outstanding)
+      :(payment.status==='Overpaid'||payment.status==='Exceptional')&&payment.overpayment!==null?payment.label+' '+fmtMoney(payment.overpayment)
+      :payment.label;
+    const paymentColor=payment.status==='Paid'?'#16794D':payment.status==='Overpaid'||payment.status==='Exceptional'?'#B32635':'#A35C08';
+    const warning=kind==='pickup'
+      ?(payment.outstanding>0?'เก็บยอดค้าง '+fmtMoney(payment.outstanding)+' และตรวจสภาพ/อุปกรณ์ก่อนส่งมอบ':payment.status==='Unknown'?'ยังไม่ทราบยอดชำระ · ตรวจยอดและอุปกรณ์ก่อนส่งมอบ':'ตรวจอุปกรณ์ สภาพกล้อง และยอดชำระก่อนส่งมอบ')
+      :kind==='return'
+      ?(payment.outstanding>0?'เก็บยอดค้าง '+fmtMoney(payment.outstanding)+' และตรวจสภาพ/อุปกรณ์ก่อนรับคืน':payment.status==='Unknown'?'ยังไม่ทราบยอดชำระ · ตรวจสภาพและยอดชำระก่อนรับคืน':'ตรวจสภาพและอุปกรณ์ก่อนรับคืน')
+      :'การยกเลิกนี้ไม่คืนเงินอัตโนมัติ';
+    return stage(src,{kind,bookingId:b.id,...(returnOrigin?{returnOrigin}:{}),expectedFingerprint:bookingFingerprint(b),patch:{}},title,[...bookingHeader(b,inventory),row('สถานะ',statuses[b.status]+' → '+statuses[next]),...(kind==='pickup'||kind==='return'?[row('เวลานัด',cards.formatDateTime(kind==='pickup'?b.pickupScheduledAt:b.returnScheduledAt)),row('วิธี'+(kind==='pickup'?'ส่งมอบ':'รับคืน'),methodDisplay(kind==='pickup'?b.pickupMethod:b.returnMethod,kind)),{label:'สถานะการชำระ',value:paymentText,color:paymentColor}]:[])],[warning],null,{confirmLabel:kind==='pickup'?'ยืนยันส่งมอบ':kind==='return'?'ยืนยันรับคืน':'ยืนยันยกเลิก',cancelLabel:'ยกเลิกร่าง',includeCustomerFields:true,usePostback:true,kind});
   }
   async function confirm(src,input,event){
     const token=input.trim();if(!/^[A-Za-z0-9_-]{1,256}$/.test(token))return msg('กรุณากดยืนยันจากร่างที่ต้องการ');
@@ -319,7 +329,10 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
       try{const [list,current]=await Promise.all([store.listInventory(),store.getBooking(b.id)]);inventory=list;detail=current??b;}catch{}
     }
     const title=({create:'บันทึกการจองแล้ว',edit:'แก้ไขการจองแล้ว',payment:'บันทึกการชำระแล้ว',pickup:'ส่งมอบกล้องแล้ว',return:'รับคืนกล้องแล้ว',cancel:'ยกเลิกการจองแล้ว'})[entry.operation.kind]??'บันทึกใน Notion แล้ว';
-    const rows=[...(inventory.length?bookingHeader({...detail,customer:detail.customer??entry.operation.draft?.customer},inventory):[row('ช่วงเช่า',fmtRange(detail.startDate,detail.endDate))]),row('สถานะ',statuses[detail.status]??'ไม่ระบุ'),row('ยอดตกลง',fmtMoney(detail.quotedAmount)),row('ชำระสะสม',fmtMoney(detail.amountPaid)),row('สถานะการชำระ',derivePaymentState(detail).label),row('รหัสการจอง',ref)];
+    const payState=derivePaymentState(detail);
+    const payValue=payState.outstanding>0?payState.label+' · ค้าง '+fmtMoney(payState.outstanding):payState.label;
+    const payColor=payState.status==='Paid'?'#16794D':payState.status==='Overpaid'||payState.status==='Exceptional'?'#B32635':'#A35C08';
+    const rows=[...(inventory.length?bookingHeader({...detail,customer:detail.customer??entry.operation.draft?.customer},inventory):[row('ช่วงเช่า',fmtRange(detail.startDate,detail.endDate))]),row('สถานะ',statuses[detail.status]??'ไม่ระบุ'),row('ยอดตกลง',fmtMoney(detail.quotedAmount)),row('ชำระสะสม',fmtMoney(detail.amountPaid)),{label:'สถานะการชำระ',value:payValue,color:payColor},row('รหัสการจอง',ref)];
     const next=recoveryActions(src,b,entry.operation.returnOrigin);
     if(detail.status!=='Cancelled'&&derivePaymentState(detail).status!=='Paid')next.push(action('บันทึกชำระ','payment',ref));
     const today=bangkokDate(now());

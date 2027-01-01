@@ -132,9 +132,10 @@ function vertical(items, opts={}) {
   return {type:'box',layout:'vertical',spacing:'xs',contents:items.filter(Boolean),...opts};
 }
 function pair(label,value,{color=DARK,bold=false}={}) {
+  const short=String(value??'').trim().length<=16;
   return {type:'box',layout:'horizontal',spacing:'sm',contents:[
-    labelText(label,{size:'xs',color:MUTED,flex:3}),
-    labelText(value,{size:'sm',color,weight:bold?'bold':'regular',flex:5,align:'end'}),
+    labelText(label,{size:'xs',color:MUTED,flex:short?3:2}),
+    labelText(value,{size:'sm',color,weight:bold?'bold':'regular',flex:short?2:3,align:'end'}),
   ]};
 }
 function longField(label,value) {
@@ -177,11 +178,13 @@ function actionArray(values) {
 function intentOf(act) {
   return act?.type==='postback'?new URLSearchParams(act.data).get('action'):null;
 }
-const destructive=act=>['cancelbooking','canceldraft'].includes(intentOf(act));
+const destructive=act=>['cancelbooking','canceldraft','cancel-workflow'].includes(intentOf(act));
 export function flexButton(value,{primary=false,tone,link=false}={}) {
   const act=actionArray(value)[0];if(!act)return null;
-  const color=tone?PALETTE[tone]:destructive(act)?PALETTE.red:primary?PALETTE.primary:link?PALETTE.blue:null;
   const style=primary?'primary':link||destructive(act)?'link':'secondary';
+  const color=style==='primary'?(PALETTE[tone]??PALETTE.primary)
+    :style==='link'?(PALETTE[tone]??(destructive(act)?PALETTE.red:PALETTE.blue))
+    :(tone?SURFACES[tone]??null:null);
   return {type:'button',height:'sm',style,...(color?{color}:{}),action:act};
 }
 function footerButtons(actions,{primary=false,max=5}={}) {
@@ -202,7 +205,7 @@ function listFooter(actions,quick){
 function contextualFooter(actions,{primary=true,max=6}={}) {
   const rows=actionArray(actions).slice(0,max),result=[];
   if(primary&&rows.length)result.push(flexButton(rows.shift(),{primary:true}));
-  for(let i=0;i<rows.length;i+=2)result.push(buttonRow(rows.slice(i,i+2)));
+  for(let i=0;i<rows.length;i+=2)result.push(buttonRow(rows.slice(i,i+2),{links:false}));
   return result;
 }
 function horizontal(items,opts={}){return {type:'box',layout:'horizontal',spacing:'sm',contents:items.filter(Boolean),...opts};}
@@ -243,10 +246,14 @@ export function dateAction(label, intent, initial, input='') {
 const menu = () => quickAction('กลับเมนู', '#เมนู');
 export function withQuick(message, actions = []) {
   const compact = asArray(actions).filter(Boolean).map(item=>item.type==='action'?item:{type:'action',action:item});
-  const attached=collectActions(message.contents),seen=new Set(); 
+  const attached=collectActions(message.contents),seen=new Set(),seenLabels=new Set(['กลับเมนู']);
   const unique=compact.filter(item=>{
-    const a=item.action;if(!a||a.text==='#เมนู'||attached.has(actionKey(a)))return false;
-    const key=actionKey(a);if(seen.has(key))return false;seen.add(key);return true;
+    const a=item.action;
+    if(!a||a.text==='#เมนู'||intentOf(a)==='menu'||attached.has(actionKey(a)))return false;
+    const label=(a.label??'').trim();
+    if(label==='เมนู'&&(!a.text||a.text==='#เมนู'||intentOf(a)==='menu'))return false;
+    const key=actionKey(a);if(seen.has(key)||(label&&seenLabels.has(label)))return false;
+    seen.add(key);if(label)seenLabels.add(label);return true;
   });
   // Filter panels are an intentional selector and may have more choices; regular
   // read cards prioritize navigation, then use 3–5 immediate context actions.
@@ -293,9 +300,22 @@ export function mainMenuCard({today,metrics,summary,metricActions={},nextTask,re
   const header=[horizontal([vertical([icon('brand-camera',28)],{flex:0,width:'44px',height:'44px',backgroundColor:'#EEE5D5',cornerRadius:'8px',paddingAll:'8px',justifyContent:'center',alignItems:'center'}),vertical([labelText('ค่อยเช่า',{weight:'bold',size:'xxl'}),small('ระบบจัดการร้าน')],{flex:1})],{alignItems:'center'})];
   return card('ค่อยเช่า 📷',null,body,quick??[],[],{showMenu:false,customHeader:header,altText:'ค่อยเช่า 📷 · เมนูจัดการร้าน'});
 }
-export function financeMenuCard({actions,quick=[]}={}){
+export function financeMenuCard({actions,summary,quick=[]}={}){
   const nav=actions??[postbackAction('รายการค้างชำระ','select-payment'),postbackAction('บันทึกการชำระ','payment'),postbackAction('สรุปรายได้','revenue')];
-  return card('การเงิน','ตรวจยอดและบันทึกการชำระ',[...contextualFooter(nav)],quick);
+  const contents=[];
+  if(summary){
+    const outstanding=summary.outstandingCount,unknown=summary.unknownCount,exceptional=summary.exceptionalCount;
+    contents.push(horizontal([
+      metric('ค้างชำระ',outstanding,outstanding>0?'amber':'gray',nav[0],{surface:true}),
+      metric('ไม่ทราบยอด',unknown,'gray',nav[1],{surface:true}),
+    ],{spacing:'xs'}));
+    if(Number.isSafeInteger(exceptional)&&exceptional>0){
+      contents.push(small(`ยอดชำระผิดปกติ/เกินยอด ${count(exceptional)} รายการ`,PALETTE.red));
+    }
+    contents.push(divider());
+  }
+  contents.push(...contextualFooter(nav,{primary:false}));
+  return card('การเงิน','ตรวจยอดและบันทึกการชำระ',contents,quick);
 }
 const noteworthyCondition=condition=>['flawed','maintenance','broken','testing'].includes(statusKey(condition))?formatStatus(condition):null;
 
@@ -357,9 +377,10 @@ export function availabilityCard({ startDate, endDate, results, totals, filterSu
     const exception=!available&&reasons.some(r=>!/ติดจอง/.test(r));
     const row=tappable([vertical([labelText(safe(entry.camera?.name??entry.camera,140),{weight:'bold'}),small(reason),...(conflicts.length>2?[small(`อีก ${conflicts.length-2} รายการ`)]:[]),...(exception&&dateList.length?[small(reasons.filter(r=>r!=='ติดจอง').join(' · '),PALETTE.red)]:[])],{flex:1}),badge(available?'ว่าง':'ไม่ว่าง',available?'green':exception?'red':'amber')],main);
     const remaining=links.filter(a=>a!==main).filter(a=>available||a!==detail);
-    const actions=available?remaining.filter(a=>a!==detail).slice(0,2).map(a=>relabel(a,/จอง/.test(a.label)?'จอง':'ราคา')):conflict?[]:remaining.slice(0,1);
+    const actions=available?remaining.filter(a=>a!==detail).slice(0,2).map(a=>relabel(a,/จอง/.test(a.label)?'จอง':'ราคา')):remaining.slice(0,1);
     const critical=asArray(entry.warnings).filter(w=>!/custody\/delivery buffer|ช่วงวันที่รวมวันแรก|เผื่อเวลารับส่ง/.test(String(w))).slice(0,1);
-    return vertical([row,...critical.map(w=>small(w,PALETTE.amber)),actions.length?buttonRow(actions,{links:!available,primary:available}):null]);
+    const rowBtns=available&&actions.length?horizontal(actions.map((act,i)=>({...flexButton(act,{tone:i===0?'green':undefined,link:false}),flex:1})),{spacing:'xs'}):actions.length?buttonRow(actions,{links:false,primary:false}):null;
+    return vertical([row,...critical.map(w=>small(w,PALETTE.amber)),rowBtns]);
   },offset));
   if(!entries.length)contents.push(labelText(emptyText??'ไม่พบกล้องที่ตรงกับตัวกรอง ลองเปลี่ยนตัวกรอง'));
   else contents.push(small('ผลเช็กวันว่าง · ยังไม่ใช่การจอง'));
@@ -385,45 +406,56 @@ function paymentSummary(p) {
   if(p.outstanding>0)return p.label+' · ค้าง '+formatMoney(p.outstanding);
   return p.label;
 }
-function bookingLine(booking,byId,{bookingRef,includeCustomerFields=false,actionFor,kind='schedule',groupLabel,compact=false,showRef}={}) {
+function overdueDaysLabel(eventDate,today,kind) {
+  const e=dayParts(eventDate),t=dayParts(today);
+  if(!e||!t||e.ms>=t.ms)return null;
+  const days=Math.round((t.ms-e.ms)/86_400_000);
+  if(days<=0)return null;
+  return (kind==='pickup-overdue'?'เลยวันรับ ':'เกินคืน ')+count(days)+' วัน';
+}
+function bookingLine(booking,byId,{bookingRef,includeCustomerFields=false,actionFor,kind='schedule',groupLabel,compact=false,showRef,today}={}) {
   const name=cameraNames(booking,byId),customer=includeCustomerFields?customerName(booking):null;
   const ref=refOf(booking,bookingRef);
   const useReturn=kind==='return'||kind==='overdue'||kind==='return-overdue'||(kind==='next'||kind==='schedule')&&statusKey(booking.status)==='renting';
   const eventKind=useReturn?'return':'pickup';
-  const eventKindLabel=useReturn?'รับคืนกล้อง':'ส่งมอบกล้อง';
   const times=kind==='payment'?'':formatTime(useReturn?booking.returnScheduledAt:booking.pickupScheduledAt);
   const overdue=['pickup-overdue','return-overdue','overdue'].includes(kind);
-  const badge=overdue?(kind==='pickup-overdue'?'เลยกำหนดส่งมอบ':'เกินกำหนดคืน'):formatStatus(booking.status);
-  const color=overdue?PALETTE.red:statusTone(booking.status);
   const p=paymentInfo(booking),pay=paymentSummary(p),eventDate=useReturn?booking.endDate:booking.startDate;
+  const lateLabel=overdue?overdueDaysLabel(eventDate,today,kind):null;
+  const statusText=overdue?(lateLabel??(kind==='pickup-overdue'?'เลยกำหนดส่งมอบ':'เกินกำหนดคืน')):formatStatus(booking.status);
+  const statusToneKey=overdue?'red':statusColors[statusKey(booking.status)]??'gray';
   const links=actionFor?.(booking);
   const allLinks=actionArray(links),detail=findAction(allLinks,/รายละเอียด|เปิดรายการ/)??null;
-  const primary=compact||kind==='schedule'?detail??allLinks[0]:allLinks.find(a=>a!==detail)??detail;
-  const mainDate=eventDate;
-  const parts=dayParts(mainDate);
-  const dateBox=parts?vertical([small(MONTHS_SHORT[parts.month-1]),labelText(String(parts.day),{size:'xl',weight:'bold',align:'center'})],{flex:0,width:'38px',backgroundColor:SURFACES[overdue?'red':statusKey(booking.status)==='pending'?'amber':'gray'],cornerRadius:'6px',paddingAll:'4px',alignItems:'center',justifyContent:'center'}):null;
-  const statusColor=overdue?PALETTE.red:color;
+  // Tapping any row consistently opens booking details (or the sole action if no detail link exists).
+  const primary=detail??allLinks[0]??null;
+  const directAction=allLinks.find(a=>a!==detail)??null;
+  const parts=dayParts(eventDate);
+  const dateBox=parts?vertical([small(MONTHS_SHORT[parts.month-1]),labelText(String(parts.day),{size:'xl',weight:'bold',align:'center'})],{flex:0,width:'40px',backgroundColor:SURFACES[overdue?'red':statusKey(booking.status)==='pending'?'amber':'gray'],...(overdue?{borderColor:'#F1C6CA',borderWidth:'1px'}:{}),cornerRadius:'7px',paddingAll:'4px',alignItems:'center',justifyContent:'center'}):null;
   if(compact){
     const method=formatMethod(useReturn?booking.returnMethod:booking.pickupMethod,eventKind);
     const meta=kind==='payment'?paymentSummary(p):kind==='logistics'?booking.logisticsNote??booking.logisticsLabel??'ข้อมูลนัดรับส่งไม่ครบ':detailLine(times?times+' น.':'เวลาไม่ระบุ',method);
-    return tappable([dateBox,vertical([labelText(name,{weight:'bold'}),small(detailLine(customer,meta),kind==='payment'?statusTone(p.status):MUTED),...(kind!=='payment'&&p.status!=='Paid'?[small(pay,statusTone(p.status))]:[])],{flex:1,spacing:'xs'})],primary,{paddingTop:'3px',paddingBottom:'3px'});
+    const topLine=lateLabel?horizontal([labelText(name,{weight:'bold',flex:1}),badge(lateLabel,'red')],{alignItems:'center'}):labelText(name,{weight:'bold'});
+    return tappable([dateBox,vertical([topLine,small(detailLine(customer,meta),kind==='payment'?statusTone(p.status):MUTED),...(kind!=='payment'&&p.status!=='Paid'?[small(pay,statusTone(p.status))]:[])],{flex:1,spacing:'xs'})],primary,{paddingTop:'3px',paddingBottom:'3px'});
   }
-  const details=vertical([small(badge,statusColor),labelText(name,{weight:'bold'}),small(detailLine(customer,formatDateRange(booking.startDate,booking.endDate))), 
+  const details=vertical([
+    horizontal([labelText(name,{weight:'bold',flex:1}),badge(statusText,statusToneKey)],{alignItems:'flex-start'}),
+    small(detailLine(customer,formatDateRange(booking.startDate,booking.endDate))),
     ...(kind!=='payment'?[small(detailLine(kind==='schedule'&&useReturn?'คืนกล้อง':'',times?times+' น.':'เวลาไม่ระบุ',formatMethod(useReturn?booking.returnMethod:booking.pickupMethod,eventKind)))]:[]),
     small(pay,statusTone(p.status)),
     ...(kind==='logistics'?[small(booking.logisticsNote??booking.logisticsLabel??'ข้อมูลนัดรับส่งไม่ครบ',PALETTE.amber)]:[]),
     ...(groupLabel?[small(groupLabel)]:[]),...(ref&&(showRef??!allLinks.length)?[small('รหัส '+safe(ref,32))]:[])
-  ],{flex:1});
-  return vertical([tappable([dateBox,details],primary),
-     ...(!compact&&kind!=='schedule'&&primary&&detail&&primary!==detail?[rowActions([relabel(detail,'รายละเอียด')],{max:1})]:[]),
-     ...(kind==='schedule'&&!detail&&allLinks.length>1?[rowActions(allLinks.filter(a=>a!==primary),{max:2})]:[])]);
+  ],{flex:1,spacing:'none'});
+  return vertical([
+    tappable([dateBox,details],primary,{paddingTop:'3px',paddingBottom:'3px'}),
+    ...(directAction?[flexButton(directAction,{primary:false,tone:destructive(directAction)?'red':kind!=='schedule'?'green':undefined})]:[]),
+  ],{spacing:'xs'});
 }
 
-export function calendarCard({ startDate, endDate, bookings, inventory, bookingRef, offset=0, invalidCount=0, all=false,title,limit=MAX_LIST_ROWS,filterSummary,emptyText,showRef,includeCustomerFields=false,actionFor,actions=[],quick } = {}) {
+export function calendarCard({ startDate, endDate, bookings, inventory, bookingRef, offset=0, invalidCount=0, all=false,title,limit=MAX_LIST_ROWS,filterSummary,emptyText,showRef,includeCustomerFields=false,actionFor,actions=[],quick,today } = {}) {
   const active = asArray(bookings);
   const byId = namesById(inventory);
-  const contents=[...filterLines(filterSummary),...listRows(active,sizeLimit(limit),(b,i)=>vertical([
-    bookingLine(b,byId,{bookingRef,includeCustomerFields,actionFor,showRef})
+  const contents=[...filterLines(filterSummary),...listRows(active,sizeLimit(limit),(b)=>vertical([
+    bookingLine(b,byId,{bookingRef,includeCustomerFields,actionFor,showRef,today})
   ]),offset)];
   if (!active.length) contents.push(labelText(emptyText??'ไม่พบรายการจองที่ตรงกับตัวกรอง ลองปรับช่วงเวลาหรือสถานะ'));
   if(invalidCount)contents.push(small(`มี ${invalidCount} รายการที่ข้อมูลวันที่หรือกล้องไม่ครบ กรุณาตรวจใน Notion`,PALETTE.amber));
@@ -431,9 +463,9 @@ export function calendarCard({ startDate, endDate, bookings, inventory, bookingR
     quickAction(all?'ช่วงถัดไป':'ดูรายการทั้งหมด', all?'#ตารางเช่า':'#ตารางเช่า ทั้งหมด'), quickAction('เช็กกล้องว่าง', '#เช็กกล้องว่าง'), quickAction('สต็อกกล้อง', '#สต็อกกล้อง'),
   ],listFooter(actions,quick));
 }
-export function bookingSelectorCard({title='เลือกรายการจอง',subtitle,bookings,inventory,bookingRef,offset=0,limit=8,actionFor,includeCustomerFields=true,quick=[],actions=[],kind='schedule',filterSummary,emptyText,showRef}={}) {
+export function bookingSelectorCard({title='เลือกรายการจอง',subtitle,bookings,inventory,bookingRef,offset=0,limit=8,actionFor,includeCustomerFields=true,quick=[],actions=[],kind='schedule',filterSummary,emptyText,showRef,today}={}) {
   const rows=asArray(bookings),byId=namesById(inventory);
-  const contents=[...filterLines(filterSummary),...listRows(rows,sizeLimit(limit),b=>bookingLine(b,byId,{bookingRef,includeCustomerFields,actionFor,kind,showRef}),offset)];
+  const contents=[...filterLines(filterSummary),...listRows(rows,sizeLimit(limit),b=>bookingLine(b,byId,{bookingRef,includeCustomerFields,actionFor,kind,showRef,today}),offset)];
   if(!rows.length)contents.push(labelText(emptyText??'ไม่มีรายการที่ตรงกัน ลองเปลี่ยนตัวกรองหรือค้นหาใหม่'));
   return card(title,detailLine(subtitle,`พบ ${rows.length} รายการ`),contents,quick,listFooter(actions,quick));
 }
@@ -469,7 +501,8 @@ export function dashboardCard({today,date,task,todayOnly=false,sections,inventor
     const heading=safe(section.title,90);
     const max=Math.min(3,Math.max(0,6-totalShown));
     if(max===0&&section.viewAllAction){contents.push(divider(),tappable([labelText(heading+' · '+count(rows.length)+' รายการ',{weight:'bold',flex:1})],section.viewAllAction));continue;}
-    contents.push(divider(),labelText(heading+' ('+count(rows.length)+')',{weight:'bold',color:urgent?PALETTE.red:section.kind==='payment'||section.kind==='logistics'?PALETTE.amber:DARK}));
+    const headingLabel=labelText(heading+' ('+count(rows.length)+')',{weight:'bold',color:urgent?PALETTE.red:section.kind==='payment'||section.kind==='logistics'?PALETTE.amber:DARK,flex:1});
+    contents.push(divider(),section.viewAllAction?tappable([headingLabel],section.viewAllAction,{paddingTop:'2px',paddingBottom:'2px'}):headingLabel);
     for(const b of rows.slice(0,max)){
       const key=b.id??b.ref??b;
       const next=section.actionFor??(row=>actionFor?.(row,section));
@@ -477,14 +510,13 @@ export function dashboardCard({today,date,task,todayOnly=false,sections,inventor
         const p=paymentInfo(b);
         const links=actionArray(next?.(b));contents.push(tappable([labelText(detailLine(customerName(b),section.kind==='payment'?paymentSummary(p):section.kind==='logistics'?'ตรวจข้อมูลนัดรับส่ง':cameraNames(b,byId)),{size:'xs',flex:1,color:section.kind==='payment'?statusTone(p.status):MUTED})],findAction(links,/รายละเอียด/)??links[0]));
       }else{
-        contents.push(bookingLine(b,byId,{bookingRef,includeCustomerFields:true,actionFor:next,kind:section.kind,compact:true}));
+        contents.push(bookingLine(b,byId,{bookingRef,includeCustomerFields:true,actionFor:next,kind:section.kind,compact:true,today:today??date}));
         seen.add(key);
       }
       totalShown++;
     }
     if(rows.length>max){
       contents.push(small('อีก '+count(rows.length-max)+' รายการ'));
-      if(section.viewAllAction)contents.push(rowActions(section.viewAllAction,{max:1}));
     }
   }
   const subtitle=[formatFullDate(today??date),task==='overdue'?'เฉพาะงานเกินกำหนด':task==='pickup'?(todayOnly?'เฉพาะส่งมอบวันนี้':'เฉพาะงานส่งมอบ'):task==='return'?(todayOnly?'เฉพาะรับคืนวันนี้':'เฉพาะงานรับคืน'):null].filter(Boolean).join(' · ');
@@ -581,19 +613,24 @@ export function revenueCard(summary = {}) {
   const unknownBalance=unknownBalanceCount??unknownOutstandingCount;
   return card('สรุปรายได้', month==='all'?'ทุกเดือนตามวันเริ่มเช่า':formatMonth(month), [
     ...filterLines(filterSummary),
-    small('มูลค่าการจอง (ประมาณการ/ตกลง)'),labelText(formatMoney(bookedEstimate),{size:'xl',weight:'bold'}),
-    pair('มูลค่ารายการเสร็จสิ้น',formatMoney(completedEstimate)),divider(),
-    pair('ยอดชำระที่บันทึกไว้',formatMoney(recordedPayments),{bold:true,color:recordedPayments===0&&unknownPaymentCount>0?MUTED:PALETTE.green}),
+    vertical([
+      small('มูลค่าการจอง (ประมาณการ/ตกลง)'),
+      labelText(formatMoney(bookedEstimate),{size:'xxl',weight:'bold'}),
+      pair('มูลค่ารายการเสร็จสิ้น',formatMoney(completedEstimate)),
+      divider(),
+      pair('ยอดชำระที่บันทึกไว้',formatMoney(recordedPayments),{bold:true,color:recordedPayments===0&&unknownPaymentCount>0?MUTED:PALETTE.green}),
+      ...(outstanding!==undefined?[pair('ค้างชำระที่ทราบ',formatMoney(outstanding),{bold:true,color:outstanding>0?PALETTE.amber:PALETTE.green})]:[]),
+    ],{backgroundColor:LIGHT,cornerRadius:'8px',paddingAll:'10px',spacing:'xs'}),
     ...(recordedPayments===0&&unknownPaymentCount>0?[small('รวมเฉพาะยอดที่บันทึก ไม่ได้หมายความว่าไม่ได้รับเงิน',PALETTE.amber)]:[]),
-    ...(outstanding!==undefined?[pair('ค้างชำระที่ทราบ',formatMoney(outstanding),{bold:true,color:PALETTE.amber})]:[]),
     ...(Number.isSafeInteger(unknownBalance)&&unknownBalance>0?[small(`ไม่ทราบยอดค้างชำระ ${count(unknownBalance)} รายการ`)]:[]),
     ...(Number.isSafeInteger(unknownPaymentCount)&&unknownPaymentCount>0?[small(`ไม่ทราบยอดชำระ ${count(unknownPaymentCount)} รายการ`)]:[]),
     ...(Number.isSafeInteger(unknownEstimateCount)&&unknownEstimateCount>0?[small(`ไม่ทราบมูลค่าการจอง ${count(unknownEstimateCount)} รายการ`)]:[]),
     ...(exceptionalPaymentCount>0?[small('ยอดชำระผิดปกติ/เกินยอด '+count(exceptionalPaymentCount)+' รายการ',PALETTE.red)]:[]),
     divider(),
+    // unslop-anything-ignore template-punctuation
     small(`รอรับ ${count(counts.pending)} · กำลังเช่า ${count(counts.renting)} · เสร็จสิ้น ${count(counts.completed)}`),
     small('จัดกลุ่มตามเดือนเริ่มเช่า ไม่ใช่เดือนรับเงินจริง'),
-  ],quick,footerButtons(actions));
+  ],quick,contextualFooter(actions,{primary:false}));
 }
 
 // Generic cards only show explicit scalar operation fields. Allow the approved
@@ -669,6 +706,7 @@ export function confirmCard({ title, rows, token, warnings, expiresAt, includeCu
   const contents = [
     ...(subject?[labelText(asArray(subject).length?subject.join(' · '):subject,{weight:'bold'})]:[]),
     ...(customCreate??(kind==='edit'&&differences.length?[...genericRows(identityRows,includeCustomerFields),labelText('รายการเปลี่ยนแปลง',{weight:'bold',color:PALETTE.blue}),...differences,divider(),...genericRows(reviewRows,includeCustomerFields)]:genericRows(rows,includeCustomerFields))),
+    ...(kind!=='edit'&&differences.length&&asArray(rows).length?[divider()]:[]),
     ...(kind==='edit'&&differences.length?[]:differences),
     ...warningList.slice(0,3).map(warning => small(`ควรตรวจ: ${safe(warning,170)}`,PALETTE.amber)),
     ...(warningList.length > 3 ? [small(`มีอีก ${warningList.length - 3} ข้อ`)] : []),
@@ -694,18 +732,37 @@ export function noticeCard({title='ดำเนินการไม่สำเ
   const body=[message?labelText(message,{weight:'bold',color:PALETTE[tone],maxChars:500}):null,...asArray(details).filter(x=>typeof x==='string'&&x.trim()).slice(0,6).map(x=>labelText(x,{size:'sm',maxChars:400})),...genericRows(asArray(details).filter(x=>typeof x?.label==='string'),true)].filter(Boolean);
   return card(title,subtitle,body,quick,contextualFooter(actions,{primary}),{tone});
 }
+function filterChoice(item){
+  const isEntry=item&&typeof item==='object'&&item.action&&typeof item.active==='boolean';
+  const act=actionArray(isEntry?item.action:item)[0];
+  if(!act)return null;
+  if(isEntry&&item.active){
+    const label=safe('✓ '+act.label,20);
+    return vertical([labelText(label,{align:'center',weight:'bold',color:PALETTE.blue,size:'sm'})],{
+      action:{...act,label},flex:1,paddingAll:'8px',backgroundColor:SURFACES.blue,borderColor:'#C2D6EE',borderWidth:'1px',cornerRadius:'7px',justifyContent:'center',alignItems:'center'
+    });
+  }
+  return {...flexButton(act),flex:1};
+}
 export function filterCard({title='ตัวกรอง',subtitle='ปรับเงื่อนไขการแสดงรายการ',details=[],choices=[],footer=[],quick=[]}={}){
-  const primary=actionArray(choices);
+  const raw=(Array.isArray(choices)?choices:[choices]).filter(Boolean);
+  const seen=new Set();
+  const entries=raw.filter(item=>{
+    const act=lineAction(item?.action&&typeof item.active==='boolean'?item.action:item);
+    if(!act||!['message','postback','uri','datetimepicker'].includes(act.type)||typeof act.label!=='string')return false;
+    const key=actionKey(act);if(seen.has(key))return false;seen.add(key);return true;
+  });
   const grid=[];
-  for(let i=0;i<Math.min(primary.length,12);i+=2){
-    const pair=primary.slice(i,i+2);
-    grid.push(pair.length===2?buttonRow(pair,{links:false}):flexButton(pair[0]));
+  for(let i=0;i<Math.min(entries.length,12);i+=2){
+    const pair=entries.slice(i,i+2).map(filterChoice).filter(Boolean);
+    grid.push(pair.length===2?horizontal(pair,{spacing:'xs'}):pair[0]);
   }
   const body=[...genericRows(asArray(details).filter(x=>typeof x?.label==='string'),true),...(grid.length?[...(asArray(details).length?[divider()]:[]),...grid]:[])];
-  const overflow=primary.slice(12);
+  const overflow=entries.slice(12).map(item=>item?.action&&typeof item.active==='boolean'?item.action:item);
   const footerRows=actionArray(footer).slice(0,2);
   return card(title,subtitle,body,[...overflow,...asArray(quick)],footerRows.length?[buttonRow(footerRows,{links:true})]:[],{tone:'blue',altText:`${title} · ${subtitle}`});
 }
+// unslop-anything-ignore em-dash
 export function draftCard({title='สร้างการจอง — ฉบับร่าง',summary,rows, prompt,warnings,issueDetails,actions=[],quick=[],subtitle,optionalText,primary=true}={}){
   const fields=typeof summary==='string'?[summary]:asArray(summary);
   const body=[...fields.filter(Boolean).slice(0,6).map(x=>labelText(x,{size:'sm',maxChars:300})),...genericRows(rows,true),

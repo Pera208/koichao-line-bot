@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   textMessage, quickAction, withQuick, stockCard, availabilityCard, calendarCard,
   quoteCard, revenueCard, confirmCard, operationResultCard,
-  postbackAction, uriAction, formatDate, formatDateRange, formatTime, formatDateTime, formatMoney, bookingDetailCard, bookingSelectorCard, dailyCard, cameraDetailCard, mainMenuCard, financeMenuCard, draftCard, noticeCard, formatFullDate,
+  postbackAction, uriAction, formatDate, formatDateRange, formatTime, formatDateTime, formatMoney, bookingDetailCard, bookingSelectorCard, dailyCard, cameraDetailCard, mainMenuCard, financeMenuCard, draftCard, noticeCard, filterCard, formatFullDate,
 } from '../src/operation-cards.mjs';
 
 const json = value => JSON.stringify(value);
@@ -41,9 +41,9 @@ test('plain text and quick replies enforce safe length caps and include menu', (
   const action = quickAction('😀'.repeat(20), '#ทดสอบ');
   assert(action.action.label.length <= 20);
   assert(!/\p{Surrogate}/u.test(action.action.label));
-  const full = withQuick(msg, Array.from({ length: 20 }, (_, i) => quickAction('ตัวเลือก', '#' + i)));
+  const full = withQuick(msg, Array.from({ length: 20 }, (_, i) => quickAction('ตัวเลือก ' + i, '#' + i)));
   assert.equal(full.quickReply.items.length, 5);
-  const selector=withQuick(textMessage('เลือกตัวกรอง'),Array.from({length:20},(_,i)=>quickAction('ตัวเลือก','#'+i)));
+  const selector=withQuick(textMessage('เลือกตัวกรอง'),Array.from({length:20},(_,i)=>quickAction('ตัวเลือก '+i,'#'+i)));
   assert.equal(selector.quickReply.items.length,13);
   assert.equal(full.quickReply.items.at(-1).action.text, '#เมนู');
 });
@@ -349,5 +349,79 @@ test('filtered dashboardCard hides unrelated zero KPIs and reminds when overdue 
  assert.doesNotMatch(text,/รับคืน/);
  assert.match(text,/มีงานเกินกำหนด 2 รายการ/);
  assert.match(json(pickupToday),/เฉพาะส่งมอบวันนี้/);
+});
+test('v0.9.4 cards show overdue days, single compact selector button, tappable dashboard headers, live finance counts, and revenue footer buttons',()=>{
+ const detail=postbackAction('รายละเอียด','bookingdetails','KC-OVD');
+ const takeBack=postbackAction('รับคืนกล้อง','return','KC-OVD');
+ const late={...booking,ref:'KC-OVD',customer:'แพรว',status:'Renting',startDate:'2027-01-01',endDate:'2027-01-03'};
+ const sel=bookingSelectorCard({bookings:[late],inventory:[camera],today:'2027-01-06',kind:'overdue',actionFor:()=>[detail,takeBack]});
+ const selBody=bodyText(sel);
+ assert.match(selBody,/เกินคืน 3 วัน/);
+ assert.equal(nestedActions(sel.contents.body).filter(a=>a.data===detail.data).length,1);
+ assert.equal(nestedActions(sel.contents.body).filter(a=>a.data===takeBack.data).length,1);
+ assert.equal(nestedActions(sel.contents.body).filter(a=>a.label==='รายละเอียด').length,1);
+ assert.doesNotMatch(selBody,/"type":"button"[^}]*"label":"รายละเอียด"/);
+ const many=Array.from({length:5},(_,i)=>({...late,id:'o-'+i,ref:'KC-O'+i}));
+ const viewAll=postbackAction('ดูทั้งหมด','calendar','overdue');
+ const dash=dailyCard({today:'2027-01-06',sections:[{title:'เกินกำหนดคืน',kind:'return-overdue',bookings:many,viewAllAction:viewAll}],inventory:[camera],summary:{pickups:0,returns:0,overdue:5}});
+ const dashBody=bodyText(dash);
+ assert.match(dashBody,/เกินคืน 3 วัน/);
+ assert.equal(nestedActions(dash.contents.body).filter(a=>a.data===viewAll.data).length,1);
+ const fin=financeMenuCard({summary:{outstandingCount:2,unknownCount:1,exceptionalCount:1}});
+ assertFlex(fin);
+ assert.match(bodyText(fin),/ค้างชำระ/);
+ assert.match(bodyText(fin),/ไม่ทราบยอด/);
+ assert.match(bodyText(fin),/ยอดชำระผิดปกติ\/เกินยอด 1 รายการ/);
+ const rev=revenueCard({month:'2027-01',recordedPayments:500,actions:[postbackAction('ค้างชำระ','select-payment','out'),postbackAction('ไม่ทราบยอด','select-payment','unk')]});
+ assertFlex(rev);
+ assert.equal(rev.contents.footer.contents[0].layout,'horizontal');
+ assert.match(json(rev.contents.footer),/ค้างชำระ/);
+ assert.match(json(rev.contents.footer),/ไม่ทราบยอด/);
+});
+test('withQuick prevents duplicate กลับเมนู/เมนู chips and duplicate labels; filterCard highlights active choice',()=>{
+ const m=withQuick(textMessage('ยกเลิกร่างแล้ว · ไม่ได้บันทึก'),[
+  postbackAction('กลับเมนู','menu'),
+  postbackAction('เมนู','menu'),
+  postbackAction('ดูรายการ','calendar'),
+  postbackAction('ดูรายการ','today'),
+ ]);
+ const labels=m.quickReply.items.map(x=>x.action.label);
+ assert.deepEqual(labels,['ดูรายการ','กลับเมนู']);
+ assert.equal(m.quickReply.items.at(-1).action.text,'#เมนู');
+ assert.ok(m.quickReply.items.at(-1).imageUrl);
+ const f=filterCard({title:'ตัวกรอง',choices:[
+  {action:postbackAction('กำลังดำเนินการ','calendar','active'),active:true},
+  {action:postbackAction('รอรับกล้อง','calendar','pending'),active:false},
+ ]});
+ assertFlex(f);
+ const fBody=bodyText(f);
+ assert.match(fBody,/✓ กำลังดำเนินการ/);
+ assert.match(fBody,/#EAF0F8/);
+ assert.doesNotMatch(fBody,/…/);
+});
+test('secondary actions render as bordered buttons instead of bare links and never send dark primary color on secondary',()=>{
+ const fin=financeMenuCard({summary:{outstandingCount:1,unknownCount:1,exceptionalCount:0}});
+ const finButtons=fin.contents.body.contents.at(-1).contents;
+ assert.equal(finButtons[0].style,'secondary');
+ assert.equal(finButtons[0].color,undefined);
+ const avail=availabilityCard({
+  ...dates,
+  results:[
+   {camera,available:true},
+   {camera:{...camera,id:'c2',name:'BlockedCam'},available:false,conflicts:[booking],reasons:['ทับซ้อน']}
+  ],
+  actionFor:e=>e.available
+   ?[postbackAction('จอง','book-context','x'),postbackAction('ราคา','quote-available','x'),postbackAction('รายละเอียด','inventorydetail','x')]
+   :[postbackAction('ดูคิว','conflicts','x'),postbackAction('วันว่างถัดไป','available-ranges','x'),postbackAction('รายละเอียด','inventorydetail','x')]
+ });
+ const availJson=json(avail.contents.body);
+ assert.doesNotMatch(availJson,/"style":"link"/);
+ assert.doesNotMatch(availJson,/"style":"secondary"[^}]*"color":"#225E48"/);
+ assert.match(availJson,/วันว่างถัดไป/);
+ const draft=draftCard({prompt:'วางข้อความ',actions:[postbackAction('แบบฟอร์มจอง','bookform','x'),postbackAction('ยกเลิกร่าง','cancel-workflow','')],primary:false});
+ const [formBtn,cancelBtn]=draft.contents.footer.contents[0].contents;
+ assert.equal(formBtn.style,'secondary');
+ assert.equal(cancelBtn.style,'link');
+ assert.equal(cancelBtn.color,'#B32635');
 });
 

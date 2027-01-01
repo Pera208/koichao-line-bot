@@ -317,4 +317,30 @@ test('active read views use listActiveBookings when available while revenue keep
  await flow.handle({action:'revenue',input:'2027-01'},{source:src});
  assert.equal(fullCalls,1);
 });
+test('finance shows live non-cancelled counts and revenue places payment jumps in footer',async()=>{
+ const bookings=[
+  {id:'b1',ref:'KC-1',cameraIds:['c1'],customer:'A',startDate:'2027-01-10',endDate:'2027-01-11',status:'Pending',quotedAmount:300,amountPaid:100},
+  {id:'b2',ref:'KC-2',cameraIds:['c1'],customer:'B',startDate:'2027-01-12',endDate:'2027-01-13',status:'Renting',quotedAmount:300,amountPaid:null},
+  {id:'b3',ref:'KC-3',cameraIds:['c1'],customer:'C',startDate:'2027-01-14',endDate:'2027-01-15',status:'Completed',quotedAmount:200,amountPaid:250},
+  {id:'b4',ref:'KC-4',cameraIds:['c1'],customer:'Cancelled',startDate:'2027-01-15',endDate:'2027-01-16',status:'Cancelled',quotedAmount:500,amountPaid:null},
+ ];
+ const h=harness(undefined,{bookings});
+ const fin=await h.handle('finance');
+ const finBody=json(fin.contents.body);
+ assert.match(finBody,/ค้างชำระ/);assert.match(finBody,/ไม่ทราบยอด/);
+ assert.match(finBody,/"text":"1"/);
+ assert.match(finBody,/ยอดชำระผิดปกติ\/เกินยอด 1 รายการ/);
+ const rev=await h.handle('revenue','2027-01');
+ assert.ok(rev.contents.footer?.contents?.length>0);
+ assert.match(json(rev.contents.footer),/ค้างชำระ/);
+ assert.match(json(rev.contents.footer),/ไม่ทราบยอด/);
+ assert.doesNotMatch(json(rev.quickReply),/ค้างชำระ/);
+});
+test('conflicted camera availability row includes direct วันว่างถัดไป jump alongside ดูคิว',async()=>{
+ const h=harness(),card=await h.handle('available','2027-01-05 | 2027-01-06 | Instax Mini 12');
+ const jumps=findActions(card,'available-ranges').concat(findActions(card,'read-jump').filter(a=>a.label==='วันว่างถัดไป'));
+ assert(jumps.length>=1);
+ const conflicts=findActions(card,'conflicts').concat(findActions(card,'read-jump').filter(a=>a.label==='ดูคิว'));
+ assert(conflicts.length>=1);
+});
 

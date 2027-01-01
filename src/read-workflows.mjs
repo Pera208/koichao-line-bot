@@ -145,8 +145,8 @@ function parseCalendarParts(input){
  return {p:plain,page,args};
 }
 const STATE_PREFIX='f1:';
-const PAYMENT_LABELS={all:'ทุกสถานะชำระ',attention:'ยอดชำระที่ต้องตรวจสอบ',outstanding:'ยอดค้างที่ทราบ',unknown:'ยังไม่ทราบยอดชำระ',unpaid:'ยังไม่ชำระ',partial:'ชำระบางส่วน',paid:'ชำระครบแล้ว',exceptional:'ข้อมูลผิดปกติ'};
-const BOOKING_STATUS_LABELS={all:'การจองทั้งหมด',active:'รายการที่ยังดำเนินการ',pending:'รอรับกล้อง',renting:'กำลังเช่า',completed:'เสร็จสิ้น',cancelled:'ยกเลิก',overdue:'เกินกำหนดคืน',latepickup:'เลยวันรับ'};
+const PAYMENT_LABELS={all:'ทุกสถานะชำระ',attention:'ต้องตรวจยอดชำระ',outstanding:'ยอดค้างที่ทราบ',unknown:'ยังไม่ทราบยอดชำระ',unpaid:'ยังไม่ชำระ',partial:'ชำระบางส่วน',paid:'ชำระครบแล้ว',exceptional:'ข้อมูลผิดปกติ'};
+const BOOKING_STATUS_LABELS={all:'การจองทั้งหมด',active:'กำลังดำเนินการ',pending:'รอรับกล้อง',renting:'กำลังเช่า',completed:'เสร็จสิ้น',cancelled:'ยกเลิก',overdue:'เกินกำหนดคืน',latepickup:'เลยวันรับ'};
 const STOCK_STATUS_LABELS={all:'ทุกสถานะคลัง',Available:'พร้อมในคลัง','In Use':'กำลังใช้งาน',Maintenance:'ซ่อมบำรุง'};
 const rangeLabels={all:'ทุกช่วงเวลา',today:'วันนี้',tomorrow:'พรุ่งนี้',week:'7 วันข้างหน้า',month:'30 วันข้างหน้า',custom:'ช่วงที่เลือก'};
 const boundedString=(v,max=120)=>typeof v==='string'&&v.length<=max?v.trim():undefined;
@@ -381,7 +381,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    f.page=Math.max(1,Math.min(f.page,Math.ceil(rows.length/BOOKING_PAGE)||1));
    delete f.panel;
    const title='ตารางเช่า';
-   return calendarCard({startDate:f.start,endDate:f.end,bookings:rows,inventory,bookingRef:ref,
+   return calendarCard({startDate:f.start,endDate:f.end,bookings:rows,inventory,bookingRef:ref,today:day,
      offset:(f.page-1)*BOOKING_PAGE,limit:BOOKING_PAGE,invalidCount,all:!f.start,title,includeCustomerFields:true,
      filterSummary:calendarSummary(f,inventory,rows.length),emptyText:'ไม่พบการจองตามตัวกรองนี้',
      actionFor:b=>listActions(b,b.status==='Pending'?'select-pickup':b.status==='Renting'?'select-return':null,{verb:'calendar',filter:f},src),
@@ -394,10 +394,10 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const panel=f.panel??'menu',edit=patch=>({...f,...patch,page:1,panel:undefined}),hub=()=>filterAction('ตัวกรอง','calendar-filter',{...f,panel:'menu'},src);
    const back=filterAction('กลับตารางเช่า','calendar',{...f,panel:undefined},src);
    let choices=[];
-   if(panel==='status')choices=Object.entries(BOOKING_STATUS_LABELS).map(([v,label])=>filterAction(label,'calendar',edit({status:v}),src));
-   else if(panel==='payment')choices=Object.entries(PAYMENT_LABELS).map(([v,label])=>filterAction(label,'calendar',edit({payment:v}),src));
-   else if(panel==='dates')choices=['today','tomorrow','week','month','all'].map(mode=>filterAction(rangeLabels[mode],'calendar',filterDate(edit({}),today(),mode),src)).concat(pickerFor('เลือกช่วงวัน','pick-calendar-start',edit({}),src));
-   else if(panel==='sort')choices=[filterAction('วันเริ่มเช่าก่อน','calendar',edit({sort:'asc'}),src),filterAction('ล่าสุดก่อน','calendar',edit({sort:'desc'}),src)];
+   if(panel==='status')choices=Object.entries(BOOKING_STATUS_LABELS).map(([v,label])=>({action:filterAction(label,'calendar',edit({status:v}),src),active:f.status===v}));
+   else if(panel==='payment')choices=Object.entries(PAYMENT_LABELS).map(([v,label])=>({action:filterAction(label,'calendar',edit({payment:v}),src),active:f.payment===v}));
+   else if(panel==='dates')choices=['today','tomorrow','week','month','all'].map(mode=>({action:filterAction(rangeLabels[mode],'calendar',filterDate(edit({}),today(),mode),src),active:f.rangeMode===mode})).concat(pickerFor('เลือกช่วงวัน','pick-calendar-start',edit({}),src));
+   else if(panel==='sort')choices=[{action:filterAction('วันเริ่มเช่าก่อน','calendar',edit({sort:'asc'}),src),active:f.sort==='asc'},{action:filterAction('ล่าสุดก่อน','calendar',edit({sort:'desc'}),src),active:f.sort==='desc'}];
    else if(panel==='camera'){
       const offset=(f.page-1)*STOCK_PAGE;
       // Explicitly choose one model or add/remove another; no broadening
@@ -459,7 +459,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const quick=[...filterPages(verb,f,rows.length,BOOKING_PAGE,src),
      filterAction('ค้นหา','selector-search',{...f,panel:verb},src),
      filterAction('ตัวกรอง','selector-filter',{...f,panel:verb},src)];
-   return bookingSelectorCard({title:titles[verb]??'เลือกการจอง',subtitle:'ค้นหาจากชื่อลูกค้าหรือชื่อกล้อง',bookings:rows,inventory,kind:verb==='select-pickup'?'pickup':verb==='select-return'?'return':verb==='select-payment'?'payment':'schedule',
+   return bookingSelectorCard({title:titles[verb]??'เลือกการจอง',subtitle:'ค้นหาจากชื่อลูกค้าหรือชื่อกล้อง',bookings:rows,inventory,today:day,kind:verb==='select-pickup'?'pickup':verb==='select-return'?'return':verb==='select-payment'?'payment':'schedule',
      filterSummary:[...(f.start?[rangeSummary(f)]:[]),...calendarSummary(f,inventory,rows.length)],emptyText:'ไม่พบการจองตามตัวกรองนี้',
      bookingRef:ref,offset:(f.page-1)*BOOKING_PAGE,limit:BOOKING_PAGE,includeCustomerFields:true,actionFor:b=>listActions(b,verb,{verb,filter:f},src),quick});
  }
@@ -533,13 +533,13 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const f=decode(input,src,'available');if(!f)fail('กรุณาเปิดผลเช็กวันว่างก่อน');
    const day=today(),edit=patch=>({...f,...patch,page:1}),week=weekend(day);
    return filterCard({title:'ตัวกรองวันว่าง',subtitle:'เลือกช่วงวันและสถานะที่ต้องการ',choices:[
-     filterAction('วันนี้','available',filterDate(f,day,'today'),src),
-     filterAction('พรุ่งนี้','available',filterDate(f,day,'tomorrow'),src),
-     filterAction('สุดสัปดาห์นี้','available',edit({start:week.start,end:week.end,rangeMode:'custom'}),src),
+     {action:filterAction('วันนี้','available',filterDate(f,day,'today'),src),active:f.rangeMode==='today'},
+     {action:filterAction('พรุ่งนี้','available',filterDate(f,day,'tomorrow'),src),active:f.rangeMode==='tomorrow'},
+     {action:filterAction('สุดสัปดาห์นี้','available',edit({start:week.start,end:week.end,rangeMode:'custom'}),src),active:f.start===week.start&&f.end===week.end},
      ...(f.cameraIds.length?[filterAction('ทุกกล้อง','available',edit({cameraIds:[]}),src)]:[]),
-     filterAction('กล้องที่ว่าง','available',edit({status:'available'}),src),
-     filterAction('กล้องไม่ว่าง','available',edit({status:'unavailable'}),src),
-     filterAction('ทุกสถานะ','available',edit({status:'all'}),src),
+     {action:filterAction('กล้องที่ว่าง','available',edit({status:'available'}),src),active:f.status==='available'},
+     {action:filterAction('กล้องไม่ว่าง','available',edit({status:'unavailable'}),src),active:f.status==='unavailable'},
+     {action:filterAction('ทุกสถานะ','available',edit({status:'all'}),src),active:f.status==='all'},
      pickerFor('เลือกช่วงวัน','pick-available-start',f,src),
      filterAction('เปลี่ยนกล้อง','available-context',f,src),
    ],footer:[filterAction('กลับผลเช็กวันว่าง','available',f,src)]});
@@ -585,7 +585,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        contextAction('รายละเอียด','inventorydetail',{cameraId:entry.camera.id,availability:f},src)
      ]:[
        ...(entry.conflicts.length?[contextAction('ดูคิว','conflicts',{cameraId:entry.camera.id,filter:f},src)]:[]),
-       ...(!entry.conflicts.length?[contextAction('วันว่างถัดไป','available-ranges',{cameraId:entry.camera.id,filter:f},src)]:[]),
+       contextAction('วันว่างถัดไป','available-ranges',{cameraId:entry.camera.id,filter:f},src),
        contextAction('รายละเอียด','inventorydetail',{cameraId:entry.camera.id,availability:f},src)
      ],quick:availabilityNav(f,src,results.length)});
  }
@@ -679,9 +679,11 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const f=decode(input,src,'stock');if(!f)fail('กรุณาเปิดคลังกล้องก่อน');
    const edit=patch=>({...f,...patch,page:1});
    return filterCard({title:'ตัวกรองคลังกล้อง',subtitle:'เปลี่ยนทีละตัวกรองโดยไม่ล้างตัวอื่น',choices:[
-     ...Object.entries(STOCK_STATUS_LABELS).map(([v,label])=>filterAction(label,'stock',edit({status:v}),src)),
-     filterAction('ทุกสภาพ','stock',edit({condition:'all'}),src),filterAction('มีตำหนิ','stock',edit({condition:'Flawed'}),src),
-     filterAction('เรียงชื่อ ก–ฮ','stock',edit({sort:'asc'}),src),filterAction('เรียงชื่อย้อนกลับ','stock',edit({sort:'desc'}),src),
+     ...Object.entries(STOCK_STATUS_LABELS).map(([v,label])=>({action:filterAction(label,'stock',edit({status:v}),src),active:f.status===v})),
+     {action:filterAction('ทุกสภาพ','stock',edit({condition:'all'}),src),active:f.condition==='all'},
+     {action:filterAction('มีตำหนิ','stock',edit({condition:'Flawed'}),src),active:f.condition==='Flawed'},
+     {action:filterAction('เรียงชื่อ ก–ฮ','stock',edit({sort:'asc'}),src),active:f.sort==='asc'},
+     {action:filterAction('เรียงชื่อย้อนกลับ','stock',edit({sort:'desc'}),src),active:f.sort==='desc'},
      filterAction('ล้างทั้งหมด','stock',{kind:'stock',cameraIds:[],status:'all',condition:'all',sort:'asc',page:1},src),
    ],footer:[filterAction('กลับคลังกล้อง','stock',f,src)]});
  }
@@ -891,7 +893,23 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        if(p.length>1)return await quoteFlow(quoteCommand(cams,p[1],p[2]),event);
        return await quoteFlow('',event,{context:{cameraNames:cams.map(c=>c.name)}});
      }
-     if(verb==='finance'){clear(src);const p={kind:'calendar',cameraIds:[],status:'all',payment:'all',start:null,end:null,rangeMode:'all',sort:'asc',page:1};return financeMenuCard({actions:[filterAction('ค้างชำระ','select-payment',{...p,payment:'outstanding'},src),filterAction('ไม่ทราบยอด','select-payment',{...p,payment:'unknown'},src),filterAction('บันทึกชำระ','select-payment',p,src),action('สรุปรายได้','revenue')]});}
+     if(verb==='finance'){
+       clear(src);
+       const bookings=command.snapshot?.[1]??await store.listBookings();
+       let outstandingCount=0,unknownCount=0,exceptionalCount=0;
+       for(const b of bookings){
+         if(!usable(b))continue;
+         const ps=derivePaymentState(b);
+         if(typeof ps.outstanding==='number'&&ps.outstanding>0)outstandingCount++;
+         if(ps.status==='Unknown')unknownCount++;
+         if(['Overpaid','Exceptional'].includes(ps.status))exceptionalCount++;
+       }
+       const p={kind:'calendar',cameraIds:[],status:'all',payment:'all',start:null,end:null,rangeMode:'all',sort:'asc',page:1};
+       return financeMenuCard({
+         summary:{outstandingCount,unknownCount,exceptionalCount},
+         actions:[filterAction('ค้างชำระ','select-payment',{...p,payment:'outstanding'},src),filterAction('ไม่ทราบยอด','select-payment',{...p,payment:'unknown'},src),filterAction('บันทึกชำระ','select-payment',p,src),action('สรุปรายได้','revenue')],
+       });
+     }
      if(verb==='revenue-context'){wait(src,'revenue-query');return msg('ส่งเดือนที่ต้องการ เช่น มกราคม 2570 หรือ 2027-01',[action('เดือนนี้','revenue'),action('ทั้งหมด','revenue','all'),simple('ยกเลิกการค้นหา','#ยกเลิก')]);}
      if(verb==='revenue'){
        clear(src);const current=today().slice(0,7),requested=dataText(input)||current,month=['ทั้งหมด','all'].includes(requested)?'all':requested;
@@ -903,8 +921,8 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        const unknown={...pay,payment:'unknown'};
        return revenueCard({...summary,knownOutstanding:summary.knownOutstanding,unknownOutstandingCount:summary.unknownBalanceCount,
          filterSummary:['ช่วงวันเริ่มเช่า · '+(start?formatDateRange(start,actualEnd):'ทุกช่วงเวลา')],
-         quick:[action('เดือนนี้','revenue',current),action('เดือนก่อน','revenue',addDays((month==='all'?current:month)+'-01',-1).slice(0,7)),action('ทั้งหมด','revenue','all'),action('เลือกเดือน','revenue-context'),
-           filterAction('ค้างชำระ','select-payment',pay,src),filterAction('ไม่ทราบยอด','select-payment',unknown,src),action('การเงิน','finance')]});
+         actions:[filterAction('ค้างชำระ','select-payment',pay,src),filterAction('ไม่ทราบยอด','select-payment',unknown,src)],
+         quick:[action('เดือนนี้','revenue',current),action('เดือนก่อน','revenue',addDays((month==='all'?current:month)+'-01',-1).slice(0,7)),action('ทั้งหมด','revenue','all'),action('เลือกเดือน','revenue-context'),action('การเงิน','finance')]});
      }
      if(verb==='bookingdetails')return await bookingDetails(input,event,command);
      if(verb.startsWith('select-')){
@@ -923,7 +941,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const src=event.source,input=dataText(event.message?.text),session=get(src);
    if(!input||input.startsWith('#')||session?.passive||!READ_SESSION_PURPOSES.has(session?.purpose))return null;
    // Explicit commands/mentions bypass operations.mjs bare-cancel interception; keep behavior consistent.
-   if(['ยกเลิก','cancel'].includes(input.toLowerCase())){return msg('ใช้ #ยกเลิกร่าง หรือกดปุ่มยกเลิกการค้นหา',[simple('ยกเลิกการค้นหา','#ยกเลิก'),action('กลับเมนู','menu')]);}
+   if(['ยกเลิก','cancel'].includes(input.toLowerCase())){return msg('ใช้ #ยกเลิกร่าง หรือกดปุ่มยกเลิกการค้นหา',[simple('ยกเลิกการค้นหา','#ยกเลิก')]);}
    if(session.purpose==='availability-query'){
      const [inventory,bookings]=await reads();
 

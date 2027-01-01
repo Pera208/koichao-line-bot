@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import {mainMenuCard} from './operation-cards.mjs';
+import {mainMenuCard,quickAction} from './operation-cards.mjs';
 export { extractBooking, validateExtraction } from './extraction.mjs';
 
 export const WAKE = 'ค่อยเช่า';
@@ -52,7 +52,7 @@ export function matchCommand(input) {
 }
 export function menu(options={}) { return mainMenuCard(options); }
 function help() {
-  return {...text('ใช้เมนู ค่อยเช่า หรือคำสั่ง #จองกล้อง #คำนวณราคา #ถามร้าน\nเปิดเมนูที่ต้องการแล้วส่งคำตอบได้เลย หรือกดตัวเลือก\nนอกขั้นตอนรับข้อมูล บอทจะไม่ตอบข้อความทั่วไป'),quickReply:{items:[button('กลับเมนู','menu')]}};
+  return {...text('ใช้เมนู ค่อยเช่า หรือคำสั่ง #จองกล้อง #คำนวณราคา #ถามร้าน\nเปิดเมนูที่ต้องการแล้วส่งคำตอบได้เลย หรือกดตัวเลือก\nนอกขั้นตอนรับข้อมูล บอทจะไม่ตอบข้อความทั่วไป'),quickReply:{items:[quickAction('กลับเมนู','#เมนู')]}};
 }
 export function parsePostback(postback){
   if(typeof postback?.data!=='string'||postback.data.length>300)return null;
@@ -146,7 +146,7 @@ export function createHandler(config, {reply, log = console.log, operations} = {
     if(command.action==='menu')response=menu();
     else if(command.action==='help')response=help();
     else if(event.type==='postback'&&!operations?.isRecognizedAction)return false;
-    else response={...text('ระบบร้านยังไม่พร้อม กรุณาลองใหม่ภายหลัง'),quickReply:{items:[button('กลับเมนู','menu')]}};
+    else response={...text('ระบบร้านยังไม่พร้อม กรุณาลองใหม่ภายหลัง'),quickReply:{items:[quickAction('กลับเมนู','#เมนู')]}};
     await send(accepted,response);return true;
   }
   // LINE can deliver separate webhook requests concurrently. Serialize only

@@ -1,0 +1,249 @@
+{
+  "version": 1,
+  "targets": [
+    "src",
+    "scripts/preview"
+  ],
+  "items": [
+    {
+      "kind": "file",
+      "value": "src/amendment-intent.mjs",
+      "file": "src/amendment-intent.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/booking-dates.mjs",
+      "file": "src/booking-dates.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/booking-fields.mjs",
+      "file": "src/booking-fields.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/booking-flow.mjs",
+      "file": "src/booking-flow.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/booking-intake.mjs",
+      "file": "src/booking-intake.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/bot.mjs",
+      "file": "src/bot.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/business-query.mjs",
+      "file": "src/business-query.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/extraction.mjs",
+      "file": "src/extraction.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/mutation-workflows.mjs",
+      "file": "src/mutation-workflows.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/notion-store.mjs",
+      "file": "src/notion-store.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/operation-cards.mjs",
+      "file": "src/operation-cards.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/operation-executor.mjs",
+      "file": "src/operation-executor.mjs",
+      "line": 1
+    },
+    {
+      "kind": "handler",
+      "value": "onSnapshot defaultOnSnapshot",
+      "line": 223,
+      "file": "src/operation-executor.mjs"
+    },
+    {
+      "kind": "file",
+      "value": "src/operations.mjs",
+      "file": "src/operations.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/read-workflows.mjs",
+      "file": "src/read-workflows.mjs",
+      "line": 1
+    },
+    {
+      "kind": "link",
+      "value": "+verb+",
+      "line": 264,
+      "file": "src/read-workflows.mjs"
+    },
+    {
+      "kind": "file",
+      "value": "src/rental-domain.mjs",
+      "file": "src/rental-domain.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/server.mjs",
+      "file": "src/server.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "src/staff-state.mjs",
+      "file": "src/staff-state.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "scripts/preview/fixtures.mjs",
+      "file": "scripts/preview/fixtures.mjs",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "scripts/preview/index.html",
+      "file": "scripts/preview/index.html",
+      "line": 1
+    },
+    {
+      "kind": "link",
+      "value": "/preview.css",
+      "line": 1,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "scenario",
+      "line": 4,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "width",
+      "line": 4,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "theme",
+      "line": 4,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "staff",
+      "line": 4,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "chat",
+      "line": 4,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "reset",
+      "line": 4,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "status",
+      "line": 5,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "phone",
+      "line": 6,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "messages",
+      "line": 6,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "quick",
+      "line": 6,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "composer",
+      "line": 6,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "input",
+      "line": 6,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "picker",
+      "line": 7,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "date",
+      "line": 7,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "diagnostics",
+      "line": 7,
+      "file": "scripts/preview/index.html"
+    },
+    {
+      "kind": "file",
+      "value": "scripts/preview/preview.css",
+      "file": "scripts/preview/preview.css",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "scripts/preview/preview.js",
+      "file": "scripts/preview/preview.js",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "scripts/preview/server.mjs",
+      "file": "scripts/preview/server.mjs",
+      "line": 1
+    }
+  ]
+}

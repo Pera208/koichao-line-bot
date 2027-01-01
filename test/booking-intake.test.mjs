@@ -142,3 +142,14 @@ test('exact paired dates and common selected-field correction avoid provider; in
  }
  assert.equal(calls,0);
 });
+test('single-field follow-up answers with Thai polite suffixes stay local without calling model',async()=>{
+ let calls=0;
+ const model=async()=>{calls++;throw new Error('must stay local');};
+ const pickup=await parseBookingIntake('รับเองครับ',{inventory,now,requestedFields:['pickupMethod'],model});
+ assert.equal(pickup.handledLocally,true);assert.equal(pickup.fields.pickupMethod,'In person pickup');
+ const price=await parseBookingIntake('500 บาทค่ะ',{inventory,now,requestedFields:['quotedAmount'],model});
+ assert.equal(price.handledLocally,true);assert.equal(price.fields.quotedAmount,'500');
+ const ret=await parseBookingIntake('EMS นะคะ',{inventory,now,requestedFields:['returnMethod'],model});
+ assert.equal(ret.handledLocally,true);assert.equal(ret.fields.returnMethod,'EMS');
+ assert.equal(calls,0);
+});

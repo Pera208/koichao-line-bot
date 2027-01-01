@@ -130,7 +130,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    const label={done:'รายการนี้บันทึกไปแล้ว',uncertain:'ผลการบันทึกยังไม่แน่นอน กรุณาตรวจ Notion ก่อนทำซ้ำ',in_progress:'กำลังบันทึก ไม่สามารถยกเลิกได้',expired:'ร่างหมดอายุแล้ว',missing:'ไม่พบร่าง กรุณาตรวจข้อมูลล่าสุดก่อนทำซ้ำ'}[result?.status];
    if(!label)return null;
    const ref=result?.result?.code??active?.bookingId??active?.ref;
-   return msg(label,[...(ref?[postbackAction('ตรวจการจองล่าสุด','bookingdetails',ref)]:[]),postbackAction('กลับเมนู','menu')]);
+   return msg(label,ref?[postbackAction('ตรวจการจองล่าสุด','bookingdetails',ref)]:[]);
  }
  function cancelSession(src){
   const active=activeWorkflow(src);
@@ -142,14 +142,14 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
   return outcome;
  }
  function resumeButton(active){return postbackAction('ทำรายการต่อ',isBookingSession(active)?'booking-resume':'resume-workflow');}
- function interrupted(src,active){return msg('มีรายการที่ยังดำเนินการไม่เสร็จ เลือกทำรายการเดิมต่อ หรือยกเลิกรายการเดิมก่อนเริ่มใหม่',[resumeButton(active),postbackAction('ยกเลิกรายการเดิม','cancel-workflow'),postbackAction('เมนู','menu')]);}
+ function interrupted(src,active){return msg('มีรายการที่ยังดำเนินการไม่เสร็จ เลือกทำรายการเดิมต่อ หรือยกเลิกรายการเดิมก่อนเริ่มใหม่',[resumeButton(active),postbackAction('ยกเลิกรายการเดิม','cancel-workflow')]);}
  async function resume(src,event){
   const active=activeWorkflow(src);
   if(!active)return config.notionReadEnabled?readFlows.home(event):mainMenuCard();
   if(active.token&&!state.inspect(scope(src),active.token)){
    const outcome=state.cancel(scope(src),active.token);
    if(outcome.status!=='in_progress')state.clearSession(scope(src));
-   return terminalNotice(outcome,active)??msg('ร่างนี้ถูกยกเลิกแล้ว',[postbackAction('กลับเมนู','menu')]);
+   return terminalNotice(outcome,active)??msg('ร่างนี้ถูกยกเลิกแล้ว');
   }
   navState.clearSession(readScope(src));foreground(src,'workflow');
   if(isBookingSession(active))return booking.resume(src);
@@ -239,20 +239,19 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    const active=activeWorkflow(src),nav=navState.getSession(navScope(src)),mode=nav?.foreground;
    if((workflowControls.has(action)||action==='cancelinput')&&event.invocation==='postback'){
     const expected=action==='cancelinput'?nav?.nonce:workflowKey(active);
-    if(!expected||input!==expected)return msg('ปุ่มนี้หมดอายุหรือไม่ตรงกับรายการปัจจุบัน',active?[resumeButton(active),postbackAction('กลับเมนู','menu')]:[postbackAction('กลับเมนู','menu')]);
+    if(!expected||input!==expected)return msg('ปุ่มนี้หมดอายุหรือไม่ตรงกับรายการปัจจุบัน',active?[resumeButton(active)]:[]);
    }
    if(action==='cancel-workflow'){
     const outcome=cancelSession(src);
-    if(outcome.status!=='cancelled')return terminalNotice(outcome,active)??msg('ยังยกเลิกร่างไม่ได้',[postbackAction('กลับเมนู','menu')]);
+    if(outcome.status!=='cancelled')return terminalNotice(outcome,active)??msg('ยังยกเลิกร่างไม่ได้');
     const ref=active?.bookingId??active?.ref;
     if(ref&&!isBookingSession(active)){try{foreground(src,'read');const card=await readFlows.handle({action:'bookingdetails',input:ref,returnTo:safeOrigin(active.returnOrigin),notice:'ยกเลิกร่างแล้ว · ไม่ได้บันทึก'},event);if(card)return card;}catch{}}
     if(active?.returnOrigin&&isBookingSession(active)){try{foreground(src,'read');const restored=await readFlows.restoreOrigin(safeOrigin(active.returnOrigin),event,'ยกเลิกร่างแล้ว · ไม่ได้บันทึก');if(restored)return restored;}catch{}}
     return msg('ยกเลิกร่างแล้ว · ไม่ได้บันทึก',[
       ...(ref&&!isBookingSession(active)?[postbackAction('ดูการจองเดิม','bookingdetails',ref)]:[]),
-      ...(active?.returnOrigin&&readFlows.navigationBack?[readFlows.navigationBack(active.returnOrigin,src)].filter(Boolean):[]),
-      postbackAction('กลับเมนู','menu')]);
+      ...(active?.returnOrigin&&readFlows.navigationBack?[readFlows.navigationBack(active.returnOrigin,src)].filter(Boolean):[])]);
    }
-   if(action==='cancelinput'){const waiting=navState.getSession(readScope(src));navState.clearSession(readScope(src));if(mode==='read')foreground(src,'menu');return msg(waiting?'ยกเลิกการค้นหาแล้ว':'ไม่มีการค้นหาที่ค้างอยู่',active?[resumeButton(active),postbackAction('ยกเลิกร่าง','cancel-workflow')]:[postbackAction('กลับเมนู','menu')]);}
+   if(action==='cancelinput'){const waiting=navState.getSession(readScope(src));navState.clearSession(readScope(src));if(mode==='read')foreground(src,'menu');return msg(waiting?'ยกเลิกการค้นหาแล้ว':'ไม่มีการค้นหาที่ค้างอยู่',active?[resumeButton(active),postbackAction('ยกเลิกร่าง','cancel-workflow')]:[]);}
    if(action==='menu'||action==='help'){
     navState.clearSession(readScope(src));foreground(src,'menu');
     if(action==='help')return null;
@@ -262,8 +261,8 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    if(action==='resume-workflow'||action==='booking-resume')return resume(src,event);
    if(action==='resume-input'){
     const readSession=navState.getSession(readScope(src));
-    if(!input.trim())return mode==='read'&&readSession?msg('ส่งข้อมูลที่ต้องการ',[postbackAction('กลับเมนู','menu')]):active?resume(src,event):msg('เลือกเมนูที่ต้องการก่อน',[postbackAction('กลับเมนู','menu')]);
-    if(!active&&!readSession)return msg('ยังไม่มีรายการที่รอข้อมูล เลือกเมนูหรือใช้ #ถามร้าน ตามด้วยคำถาม',[postbackAction('กลับเมนู','menu')]);
+    if(!input.trim())return mode==='read'&&readSession?msg('ส่งข้อมูลที่ต้องการ'):active?resume(src,event):msg('เลือกเมนูที่ต้องการก่อน');
+    if(!active&&!readSession)return msg('ยังไม่มีรายการที่รอข้อมูล เลือกเมนูหรือใช้ #ถามร้าน ตามด้วยคำถาม');
     return handleIncoming({...event,activated:true,invocation:'explicit-input',message:{type:'text',text:input}});
    }
    if(!config.notionReadEnabled)return msg('ยังไม่ได้เชื่อมต่อข้อมูลร้าน');
@@ -320,7 +319,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    }
    return await readRoute(command,event);
   }catch{
-   return msg('ยังดำเนินการไม่ได้ ลองใหม่อีกครั้ง หรือตรวจข้อมูลใน Notion',[postbackAction('ทำรายการต่อ','resume-workflow'),postbackAction('เมนู','menu')]);
+   return msg('ยังดำเนินการไม่ได้ ลองใหม่อีกครั้ง หรือตรวจข้อมูลใน Notion',[postbackAction('ทำรายการต่อ','resume-workflow')]);
   }
  }
  // Internal text processing is gated independently of the LINE handler.
@@ -332,7 +331,7 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
    const active=activeWorkflow(src),readSession=navState.getSession(readScope(src)),mode=navState.getSession(navScope(src))?.foreground;
    if(['ยกเลิก','cancel'].includes(text.trim().toLowerCase())){
     // Bare cancellation is never implicit, even inside deliberate input.
-    return msg('ใช้ #ยกเลิกร่าง หรือกดปุ่มยกเลิกร่างเพื่อยกเลิกรายการ',[...(active?[postbackAction('ยกเลิกร่าง','cancel-workflow')]:[]),postbackAction('กลับเมนู','menu')]);
+    return msg('ใช้ #ยกเลิกร่าง หรือกดปุ่มยกเลิกร่างเพื่อยกเลิกรายการ',active?[postbackAction('ยกเลิกร่าง','cancel-workflow')]:[]);
    }
    if(mode==='read'&&readSession)return await readFlows.handleIncoming(event);
    if(active&&mode==='workflow'){
@@ -343,8 +342,8 @@ export function createOperations(config,{store,state,intakeModel,now=()=>new Dat
     if(active.purpose?.startsWith('mutation-'))return await mutation.handleIncoming(event);
    }
    if(event.invocation==='mention')return await readRoute({action:'businessquery',input:text},event);
-   return msg('เลือกเมนูหรือกดทำรายการต่อก่อนส่งข้อมูล',[...(active?[resumeButton(active)]:[]),postbackAction('กลับเมนู','menu')]);
-  }catch{return msg('ยังดำเนินการไม่ได้ ลองใหม่อีกครั้ง หรือตรวจข้อมูลใน Notion',[postbackAction('ทำรายการต่อ','resume-workflow'),postbackAction('กลับเมนู','menu')]);}
+   return msg('เลือกเมนูหรือกดทำรายการต่อก่อนส่งข้อมูล',active?[resumeButton(active)]:[]);
+  }catch{return msg('ยังดำเนินการไม่ได้ ลองใหม่อีกครั้ง หรือตรวจข้อมูลใน Notion',[postbackAction('ทำรายการต่อ','resume-workflow')]);}
  }
  function inputPromptKey(src){
   if(!authorized(src,config))return null;

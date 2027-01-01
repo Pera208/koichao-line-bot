@@ -133,7 +133,8 @@ function exactContextAnswer(input,today,ctx,inventory){
  const datePair=ctx.requestedFields.includes('startDate')&&ctx.requestedFields.includes('endDate')&&!explicit;
  const key=(explicit&&labels.get(norm(explicit[1])))||(dateEdit?(/คืน/u.test(dateEdit[1])?'endDate':'startDate'):null)||(cameraEdit?'camera':null)||(methodEdit?(/คืน/u.test(methodEdit[1])?'returnMethod':'pickupMethod'):null)||(amountEdit?'quotedAmount':null)||(datePair?'range':null)||(ctx.requestedFields.length===1?ctx.requestedFields[0]:null);
  if(!key)return null;
- const value=explicit&&labels.has(norm(explicit[1]))?explicit[2].trim():dateEdit?dateEdit[2].trim():cameraEdit?cameraEdit[1].trim():methodEdit?methodEdit[2].trim():amountEdit?amountEdit[1].trim():text;
+ const rawValue=explicit&&labels.has(norm(explicit[1]))?explicit[2].trim():dateEdit?dateEdit[2].trim():cameraEdit?cameraEdit[1].trim():methodEdit?methodEdit[2].trim():amountEdit?amountEdit[1].trim():text;
+ const value=privateKeys.includes(key)?rawValue:rawValue.replace(/\s*(?:นะครับ|นะคะ|ครับ|ค่ะ|คะ|นะ)$/u,'').trim();
  if(!value)return null;
  const result={};
  if(key==='camera'){

@@ -64,14 +64,25 @@ function fieldMap(input){
   const lines=input.split(/\r?\n|;/).filter(s=>s.trim());
   return lines.map(line=>{const m=/^\s*([^:：]+)[:：]\s*(.*?)\s*$/.exec(line);return m?{key:aliases.get(m[1].trim().toLowerCase()),value:m[2]}:null;});
 }
+const harmlessLine=/^(?:[-=–—_*•·\s]+|[-=–—_*•·\s]*(?:รายละเอียดการจอง|สรุปการจอง|ข้อมูลการจอง|แบบฟอร์มจอง|จองกล้อง|ขอจอง(?:กล้อง)?|สวัสดี(?:ครับ|ค่ะ|คะ|นะคะ|นะครับ)?|ขอบคุณ(?:ครับ|ค่ะ|คะ|นะคะ|นะครับ)?|รบกวน(?:ด้วย)?(?:ครับ|ค่ะ|คะ)?)[-—–=_*•·\s]*)$/u;
 function structured(input){
   if(typeof input!=='string'||input.length>2000)return false;
-  const lines=fieldMap(input);return lines.length>0&&lines.every(x=>x?.key);
+  const lines=fieldMap(input),raw=input.split(/\r?\n|;/).filter(s=>s.trim());
+  if(!lines.length)return false;
+  if(lines.every(x=>x?.key))return true;
+  const labelledCount=lines.filter(x=>x?.key).length;
+  return labelledCount>=3&&lines.every((x,i)=>x?.key||harmlessLine.test(raw[i].trim()));
 }
 function parseStructured(input){
   const fields={},fieldIssues={},seen=new Set(),issues=[];
-  for(const line of fieldMap(input)){
-    if(!line?.key){issues.push('ใช้ชื่อช่องตามแบบฟอร์มต่อบรรทัด');continue;}
+  const raw=input.split(/\r?\n|;/).filter(s=>s.trim());
+  const mapped=fieldMap(input);
+  for(let i=0;i<mapped.length;i++){
+    const line=mapped[i];
+    if(!line?.key){
+      if(harmlessLine.test(raw[i].trim()))continue;
+      issues.push('ใช้ชื่อช่องตามแบบฟอร์มต่อบรรทัด');continue;
+    }
     if(seen.has(line.key)){delete fields[line.key];fieldIssues[line.key]=[labels[line.key]+': พบช่องซ้ำ กรุณาระบุเพียงครั้งเดียว'];continue;}
     seen.add(line.key);
     if(line.value.trim())fields[line.key]=line.value.trim();
@@ -185,7 +196,13 @@ function compactSummary(fields={},estimate=null,duration=null){
 function choiceItems(key,{inventory=[],fields={},estimate=null,today,notes=[]}={}){
   const choice=(label,value)=>({label,value});
   if(key==='pickupMethod'||key==='returnMethod'){
-    return [choice(key==='pickupMethod'?'รับเอง':'คืนเอง','In person pickup'),choice('LINE MAN / Grab','Line Man / Grab'),choice('EMS','EMS')];
+    const base=[choice(key==='pickupMethod'?'รับเอง':'คืนเอง','In person pickup'),choice('LINE MAN / Grab','Line Man / Grab'),choice('EMS','EMS')];
+    if(key==='returnMethod'&&fields.pickupMethod){
+      const match=base.find(c=>c.value===fields.pickupMethod);
+      const shortName=fields.pickupMethod==='In person pickup'?'รับเอง':fields.pickupMethod==='Line Man / Grab'?'Grab':'EMS';
+      if(match)return [choice('เหมือนรับ ('+shortName+')',match.value),...base.filter(c=>c!==match)];
+    }
+    return base;
   }
   if(key==='camera'){
     return inventory.filter(c=>c.id&&typeof c.name==='string').sort((a,b)=>Number(notes.some(note=>String(note).includes(b.name)))-Number(notes.some(note=>String(note).includes(a.name)))).slice(0,10).map(c=>choice(c.name,c.name));
@@ -275,7 +292,15 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
       set(src,session);
       return response;
     }
-    return msg('จองกล้อง\nวางข้อความการจองจากลูกค้า\nเช่น '+sendExample('เช่า Instax Mini 12 วันที่ 8–9 ม.ค. (ชื่อลูกค้า + วิธีรับ/คืน)'),suggestions());
+    return draftCard({
+      title:'จองกล้อง',
+      subtitle:'วางข้อความจากลูกค้า หรือกรอกแบบฟอร์ม',
+      summary:['เช่น เช่า Instax Mini 12 วันที่ 8–9 ม.ค. ลูกค้าแพรว รับเอง คืน Grab'],
+      prompt:'วางข้อความการจองจากลูกค้าได้เลย',
+      actions:[quickAction('แบบฟอร์มจอง','#แบบฟอร์มจอง').action,cancelButton()],
+      quick:[quickAction('เช็กกล้องว่าง','#เช็กกล้องว่าง'),cancelButton()],
+      primary:false
+    });
   }
   async function edit(src,token,input=''){
     const id=scope(src),existing=state.inspect(id,token);
