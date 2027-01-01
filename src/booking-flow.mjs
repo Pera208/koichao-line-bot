@@ -209,10 +209,10 @@ function compactSummary(fields={},estimate=null,duration=null){
 function choiceItems(key,{inventory=[],fields={},estimate=null,today,notes=[]}={}){
   const choice=(label,value)=>({label,value});
   if(key==='pickupMethod'||key==='returnMethod'){
-    const base=[choice(key==='pickupMethod'?'รับเอง':'คืนเอง','In person pickup'),choice('Grab/LINE MAN/Flash','Line Man / Grab'),choice('EMS','EMS')];
+    const base=[choice(key==='pickupMethod'?'รับเอง':'คืนเอง','In person pickup'),choice('LM / Grab / Flash','LM / Grab / Flash'),choice('EMS','EMS')];
     if(key==='returnMethod'&&fields.pickupMethod){
       const match=base.find(c=>c.value===fields.pickupMethod);
-      const shortName=fields.pickupMethod==='In person pickup'?'รับเอง':fields.pickupMethod==='Line Man / Grab'?'Grab':'EMS';
+      const shortName=fields.pickupMethod==='In person pickup'?'รับเอง':fields.pickupMethod==='LM / Grab / Flash'?'LM/Grab/Flash':'EMS';
       if(match)return [choice('เหมือนรับ ('+shortName+')',match.value),...base.filter(c=>c!==match)];
     }
     return base;

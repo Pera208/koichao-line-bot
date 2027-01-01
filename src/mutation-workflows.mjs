@@ -6,6 +6,7 @@ import {dateRange,addDays,resolveCamera,bookingRef,resolveBooking,checkAvailabil
 import * as cards from './operation-cards.mjs';
 import {bookingFingerprint,createMutationExecutor,preflightPickup} from './operation-executor.mjs';
 import {planNaturalAmendment} from './amendment-intent.mjs';
+import {parseBookingIntake} from './booking-intake.mjs';
 import {scanDateExpressions} from './booking-dates.mjs';
 import {FIELD_ALIASES as aliases,METHOD_MAP as methods,toArabicDigits as digits,parseThaiMoney,normalizeScheduledTime} from './booking-fields.mjs';
 import {notionPageUrl} from './notion-store.mjs';
@@ -255,8 +256,27 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
     return card;
   }
   async function naturalEdit(src,b,input,inventory,bookings,session,origin){
-    const result=await planNaturalAmendment(input,{inventory,booking:b,now:now(),model:intakeModel});
+    let result=await planNaturalAmendment(input,{inventory,booking:b,now:now(),model:intakeModel});
     requireActive(src,session);
+    if(result.issues?.length||!result.fields||!Object.keys(result.fields).length){
+      const existingFields={
+        camera:nameList(b.cameraIds,inventory),
+        ...(b.startDate?{startDate:b.startDate}:{}),
+        ...(b.endDate?{endDate:b.endDate}:{}),
+        ...(b.pickupMethod?{pickupMethod:b.pickupMethod}:{}),
+        ...(b.returnMethod?{returnMethod:b.returnMethod}:{}),
+        ...(knownAmount(b.quotedAmount)?{quotedAmount:String(b.quotedAmount)}:{}),
+        ...(b.pickupScheduledAt?{pickupScheduledAt:b.pickupScheduledAt}:{}),
+        ...(b.returnScheduledAt?{returnScheduledAt:b.returnScheduledAt}:{}),
+      };
+      const extracted=await parseBookingIntake(input,{inventory,now:now(),model:intakeModel,existingFields});
+      requireActive(src,session);
+      if(extracted.fields&&Object.keys(extracted.fields).length&&!Object.keys(extracted.fieldIssues??{}).length){
+        result={fields:extracted.fields,issues:[]};
+      }else if(Object.keys(extracted.fieldIssues??{}).length){
+        result={fields:{},issues:Object.values(extracted.fieldIssues)};
+      }
+    }
     if(result.issues?.length||!result.fields||!Object.keys(result.fields).length)return msg('⚠️ '+(result.issues?.join('\n')||'ยังไม่ทราบว่าต้องการแก้ไขอะไร')+'\nส่งข้อมูลแก้ไขได้เลย ยังไม่ได้บันทึก',[button('แก้แบบฟอร์ม','editform',b.id),...contextualButtons(b.id)]);
     // No model may approve a write: check the record and inventory again after interpretation.
     const fresh=await readBooking(b.id);requireActive(src,session);

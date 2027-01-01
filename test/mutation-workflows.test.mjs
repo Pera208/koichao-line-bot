@@ -269,7 +269,7 @@ test('paymentPrompt puts one-tap full payment first when agreed amount is known 
  assert.ok(labels.indexOf('รับเงินเพิ่ม')>0,footer);
 });
 test('handover and return show direction-specific method labels and exact outstanding payment alerts',async()=>{
- const mixed={...initial,ref:'KC-MIX',pickupMethod:'In person pickup',returnMethod:'Line Man / Grab',quotedAmount:500,amountPaid:150,paymentStatus:'Partial'};
+ const mixed={...initial,ref:'KC-MIX',pickupMethod:'In person pickup',returnMethod:'LM / Grab / Flash',quotedAmount:500,amountPaid:150,paymentStatus:'Partial'};
  const h=harness({booking:mixed,clock:'2027-01-08T04:00:00Z'});
  const pickupCard=await h.handle('pickup','KC-MIX');
  const pickupText=body(pickupCard);
@@ -280,7 +280,7 @@ test('handover and return show direction-specific method labels and exact outsta
  await h.handle('confirm',token(pickupCard));
  const returnCard=await h.handle('return','KC-MIX');
  const returnText=body(returnCard);
- assert.match(returnText,/Grab \/ LINE MAN \/ Flash/);
+ assert.match(returnText,/LM \/ Grab \/ Flash/);
  assert.match(returnText,/ชำระบางส่วน · ค้าง ฿350/);
 });
 test('pickup and date-changing edit confirmation cards display actual customer name without extra getBooking call',async()=>{
@@ -321,3 +321,20 @@ test('rescheduling startDate on a Pending booking within 5 days shows non-blocki
 
 
 
+
+test('natural booking edit falls back to LLM intake for freeform Thai edits (name, phone, แมส)',async()=>{
+ const h=harness({
+  clock:'2027-01-01T04:00:00Z',
+  model:async()=>({customer:'คุณมิ้นท์',customerContact:'0891234567',pickupMethod:'LM / Grab / Flash'})
+ });
+ const review=await h.handle('edit',initial.ref+'\nลูกค้าขอเปลี่ยนชื่อเป็น คุณมิ้นท์ เบอร์ 0891234567 แล้วรับเป็นแมสแทนนะ');
+ assert.equal(review.type,'flex');
+ assert.match(body(review),/คุณมิ้นท์/);
+ assert.match(body(review),/0891234567/);
+ assert.match(body(review),/LM \/ Grab \/ Flash/);
+ const confirmed=await h.handle('confirm',token(review));
+ assert.match(body(confirmed),/แก้ไขการจองแล้ว/);
+ assert.equal(h.rows[0].customer,'คุณมิ้นท์');
+ assert.equal(h.rows[0].customerContact,'0891234567');
+ assert.equal(h.rows[0].pickupMethod,'LM / Grab / Flash');
+});

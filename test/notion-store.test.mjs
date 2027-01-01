@@ -168,7 +168,7 @@ test("update maps explicit fields and range plus null clearing only", async () =
   const { store, requests } = fixture(response(booking()));
   const patch = {
     cameraIds: ["cam-2"], startDate: "2027-01-05", endDate: "2027-01-07",
-    pickupMethod: "Line Man / Grab", returnMethod: "EMS",
+    pickupMethod: "LM / Grab / Flash", returnMethod: "EMS",
     quotedAmount: 0, amountPaid: 100, paymentStatus: "Partial",
     pickedUpAt: "2027-01-05T12:00:00+07:00", returnedAt: null, status: "Renting",
   };
@@ -178,7 +178,7 @@ test("update maps explicit fields and range plus null clearing only", async () =
   assert.deepEqual(requests[0].body, { properties: {
     Cameras: { relation: [{ id: "cam-2" }] },
     "Rental Dates": { date: { start: "2027-01-05", end: "2027-01-07" } },
-    "Pickup Method": { select: { name: "Line Man / Grab" } },
+    "Pickup Method": { select: { name: "LM / Grab / Flash" } },
     "Return Method": { select: { name: "EMS" } },
     "Quoted Amount": { number: 0 },
     "Amount Paid": { number: 100 },

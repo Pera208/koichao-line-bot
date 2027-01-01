@@ -12,7 +12,7 @@ const booking=(i,camera,customer,start,end,extra={})=>({
  id:id('b',i),ref:'KC-QA'+i,cameraIds:[id('c',camera)],customer,customerContact:'qa'+i+'@example.invalid',
  address:'หน้าตึกสมมติ ซอยทดสอบ บริเวณประตูทางเข้าด้านซ้าย',returnLocation:'จุดนัดคืนสมมติ',
  startDate:date(start),endDate:date(end),pickupScheduledAt:appointment(start,'10:00'),returnScheduledAt:appointment(end,'17:00'),
- pickupMethod:'In person pickup',returnMethod:'Line Man / Grab',quotedAmount:500,amountPaid:150,paymentStatus:'Partial',
+ pickupMethod:'In person pickup',returnMethod:'LM / Grab / Flash',quotedAmount:500,amountPaid:150,paymentStatus:'Partial',
  status:'Pending',pickedUpAt:null,returnedAt:null,totalRevenueEstimate:500,...extra
 });
 export function createPreview({scene='normal'}={}){

@@ -13,7 +13,7 @@ async function check(test,fn,{requireModel=true}={}){const began=Date.now(),befo
 await check('pasted_customer_template',async()=>{
  const input='ฟอร์มรายละเอียดการเช่ากล้อง\nกรุณากรอกข้อมูล\nชื่อ : Fictional Person\nเบอร์โทร : 080-123-4567\nกล้อง : instax mini 12\nวันที่เช่า : 1 jan - 5 jan\nรูปแบบการรับกล้อง : grab\nวัน / เวลารับกล้อง : 1 jan 10 am\nที่อยู่จัดส่ง / สถานที่นัดรับ : Fictional pickup\nรูปแบบการคืนร้าน : grab\nวัน / เวลาส่งคืน : 5 jan 6 pm\nสถานที่นัดคืน : Fictional return';
  const r=await parseBookingIntake(input,{inventory,now,model}),f=r.fields;
- return {ok:r.usedModel===true&&!r.issues.length&&f.customer==='Fictional Person'&&f.customerContact==='080-123-4567'&&f.address==='Fictional pickup'&&f.returnLocation==='Fictional return'&&f.camera==='Instax Mini 12'&&f.startDate==='2027-01-01'&&f.endDate==='2027-01-05'&&f.pickupMethod==='Line Man / Grab'&&f.returnMethod==='Line Man / Grab'&&f.pickupScheduledAt==='2027-01-01T10:00:00+07:00'&&f.returnScheduledAt==='2027-01-05T18:00:00+07:00',usedModel:r.usedModel,issueCount:r.issues.length};
+ return {ok:r.usedModel===true&&!r.issues.length&&f.customer==='Fictional Person'&&f.customerContact==='080-123-4567'&&f.address==='Fictional pickup'&&f.returnLocation==='Fictional return'&&f.camera==='Instax Mini 12'&&f.startDate==='2027-01-01'&&f.endDate==='2027-01-05'&&f.pickupMethod==='LM / Grab / Flash'&&f.returnMethod==='LM / Grab / Flash'&&f.pickupScheduledAt==='2027-01-01T10:00:00+07:00'&&f.returnScheduledAt==='2027-01-05T18:00:00+07:00',usedModel:r.usedModel,issueCount:r.issues.length};
 });
 await check('natural_availability',async()=>{
  const r=await planNaturalBusinessQuery('กล้องว่างพรุ่งนี้',{inventory,bookings,now,model});
@@ -21,7 +21,7 @@ await check('natural_availability',async()=>{
 },{requireModel:false});
 await check('natural_amendment',async()=>{
  const r=await planNaturalAmendment('จริงๆ คืนวันที่ 8 มกราคม 2570 และเปลี่ยนเป็นคืนผ่าน Grab',{inventory,booking,now,model});
- return {ok:!r.localFallback&&!r.issues.length&&!Object.hasOwn(r.fields,'startDate')&&r.fields.endDate==='2027-01-08'&&r.fields.returnMethod==='Line Man / Grab',usedModel:!r.localFallback};
+ return {ok:!r.localFallback&&!r.issues.length&&!Object.hasOwn(r.fields,'startDate')&&r.fields.endDate==='2027-01-08'&&r.fields.returnMethod==='LM / Grab / Flash',usedModel:!r.localFallback};
 });
 await check('abbreviated_thai_booking',async()=>{
  const r=await parseBookingIntake('ลูกค้า TEST ขอเช่า Canon FTb วันที่ 8-9 ม.ค. 2570 รับเองคืนเองที่ร้าน',{inventory,now,model});
@@ -40,7 +40,7 @@ await check('compact_availability',async()=>{
  return {ok:r.action==='available'&&!r.issues.length&&r.startDate==='2027-01-08'&&r.endDate==='2027-01-10'&&r.cameraNames?.includes('Canon A2300'),usedModel:false};
 },{requireModel:false});
 await check('local_contextual_method',async()=>{
- const r=await parseBookingIntake('EMS',{inventory,now,model,existingFields:{pickupMethod:'Line Man / Grab'},requestedFields:['returnMethod']});
+ const r=await parseBookingIntake('EMS',{inventory,now,model,existingFields:{pickupMethod:'LM / Grab / Flash'},requestedFields:['returnMethod']});
  return {ok:r.handledLocally&&!r.issues.length&&r.fields.returnMethod==='EMS',usedModel:r.usedModel};
 },{requireModel:false});
 await check('local_private_question',async()=>{

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {parseBookingIntake} from '../src/booking-intake.mjs';
 const now=new Date('2026-12-31T14:00:00Z'),inventory=[{name:'Instax Mini 12',id:'fake-id'},{name:'Instax Mini 9',id:'fake-id-2'}];
 const msg='ฟอร์มรายละเอียดการเช่ากล้อง\nรบกวนลูกค้ากรอกข้อมูลให้ครบ\nชื่อ : Fictional Person\nเบอร์โทร : 080-123-4567\nกล้อง : instax mini 12\nวันที่เช่า : 1 jan - 5 jan\nรูปแบบการรับกล้อง : grab\nวัน / เวลารับกล้อง : 1 jan 10 am\nที่อยู่จัดส่ง / สถานที่นัดรับ : Fictional pickup\nรูปแบบการคืนร้าน : grab\nวัน / เวลาส่งคืน : 5 jan 6 pm\nสถานที่นัดคืน ( สำหรับลูกค้านัดรับ ) : Fictional return';
-const expected={customer:'Fictional Person',customerContact:'080-123-4567',address:'Fictional pickup',returnLocation:'Fictional return',cameras:['instax mini 12'],startDate:'2027-01-01',endDate:'2027-01-05',pickupMethod:'Line Man / Grab',returnMethod:'Line Man / Grab',quotedAmount:null,pickupScheduledAt:'2027-01-01T10:00:00+07:00',returnScheduledAt:'2027-01-05T18:00:00+07:00'};
+const expected={customer:'Fictional Person',customerContact:'080-123-4567',address:'Fictional pickup',returnLocation:'Fictional return',cameras:['instax mini 12'],startDate:'2027-01-01',endDate:'2027-01-05',pickupMethod:'LM / Grab / Flash',returnMethod:'LM / Grab / Flash',quotedAmount:null,pickupScheduledAt:'2027-01-01T10:00:00+07:00',returnScheduledAt:'2027-01-05T18:00:00+07:00'};
 test('actual-style pasted customer template reaches model as natural Thai without masking',async()=>{
  const r=await parseBookingIntake(msg,{inventory,now,model:async(input,prompt)=>{
    assert.equal(input,msg);assert(!input.includes('fake-id'));
@@ -34,11 +34,11 @@ test('compact Thai booking observed in LINE is accepted by matching a shared mon
 });
 test('partial booking and missing-field follow-up retain the original literal input and return only supplied changes',async()=>{
  const partialInput='ลูกค้าชื่อแพรว ขอเช่า Instax Mini 12 วันที่ 8-10 ม.ค. รับ Grab';
- const partial=await parseBookingIntake(partialInput,{inventory,now,model:async()=>({customer:'แพรว',cameras:['Instax Mini 12'],startDate:'2027-01-08',endDate:'2027-01-10',pickupMethod:'Line Man / Grab'})});
+ const partial=await parseBookingIntake(partialInput,{inventory,now,model:async()=>({customer:'แพรว',cameras:['Instax Mini 12'],startDate:'2027-01-08',endDate:'2027-01-10',pickupMethod:'LM / Grab / Flash'})});
  assert.deepEqual(partial.issues,[]);assert.equal(partial.fields.returnMethod,undefined);
  const answer=await parseBookingIntake('EMS',{inventory,now,existingFields:partial.fields,requestedFields:['returnMethod'],model:async(text,prompt)=>{
   assert.equal(text,'EMS');assert(prompt.includes('Requested fields: ["returnMethod"]'));assert(!prompt.includes('แพรว'));
-  return {returnMethod:'EMS',customer:'แพรว',cameras:['Instax Mini 12'],startDate:'2027-01-08',endDate:'2027-01-10',pickupMethod:'Line Man / Grab'};
+  return {returnMethod:'EMS',customer:'แพรว',cameras:['Instax Mini 12'],startDate:'2027-01-08',endDate:'2027-01-10',pickupMethod:'LM / Grab / Flash'};
  }});
  assert.deepEqual(answer.fields,{returnMethod:'EMS'});assert.deepEqual(answer.issues,[]);
 });
@@ -63,7 +63,7 @@ test('two natural handover times are independently recognized and time-only corr
  assert.deepEqual(amended.issues,[]);assert.deepEqual(amended.fields,{pickupScheduledAt:'2027-01-08T14:00:00+07:00'});
 });
 test('model swaps, missing date evidence, ambiguous dates and per-day prices do not become writes',async()=>{
- const swap=await parseBookingIntake('รับ Grab คืน EMS',{inventory,now,model:async()=>({pickupMethod:'EMS',returnMethod:'Line Man / Grab'})});
+ const swap=await parseBookingIntake('รับ Grab คืน EMS',{inventory,now,model:async()=>({pickupMethod:'EMS',returnMethod:'LM / Grab / Flash'})});
  assert.deepEqual(swap.fields,{});assert(swap.fieldIssues.pickupMethod);assert(swap.fieldIssues.returnMethod);
  const date=await parseBookingIntake('เช่า Instax Mini 12',{inventory,now,model:async()=>({cameras:['Instax Mini 12'],startDate:'2027-01-08',endDate:'2027-01-09'})});
  assert.equal(date.fields.camera,'Instax Mini 12');assert(!date.fields.startDate);assert(!date.fields.endDate);
@@ -73,7 +73,7 @@ test('model swaps, missing date evidence, ambiguous dates and per-day prices do 
  assert(!rate.fields.quotedAmount);
 });
 test('model overload on a single missing return method still accepts an explicit bare answer',async()=>{
- const r=await parseBookingIntake('EMS',{inventory,now,existingFields:{pickupMethod:'Line Man / Grab'},requestedFields:['returnMethod'],model:async()=>{throw new Error('503')}});
+ const r=await parseBookingIntake('EMS',{inventory,now,existingFields:{pickupMethod:'LM / Grab / Flash'},requestedFields:['returnMethod'],model:async()=>{throw new Error('503')}});
  assert.deepEqual(r.fields,{returnMethod:'EMS'});assert.equal(r.usedModel,false);assert.deepEqual(r.issues,[]);
 });
 
@@ -82,9 +82,9 @@ test('exact contextual replies avoid AI calls, including optional selected time 
  let calls=0;
  for(const [text,requestedFields,wanted] of [
   ['คืนเองที่ร้าน',['returnMethod'],{returnMethod:'In person pickup'}],
-  ['Grab',['pickupMethod'],{pickupMethod:'Line Man / Grab'}],
-  ['Flash Express',['returnMethod'],{returnMethod:'Line Man / Grab'}],
-  ['แฟลช',['pickupMethod'],{pickupMethod:'Line Man / Grab'}],
+  ['Grab',['pickupMethod'],{pickupMethod:'LM / Grab / Flash'}],
+  ['Flash Express',['returnMethod'],{returnMethod:'LM / Grab / Flash'}],
+  ['แฟลช',['pickupMethod'],{pickupMethod:'LM / Grab / Flash'}],
   ['วิธีคืน: EMS',['customer','returnMethod'],{returnMethod:'EMS'}],
   ['6',['endDate'],{endDate:'2027-02-06'}],
   ['500 บาท',['quotedAmount'],{quotedAmount:'500'}],
@@ -104,17 +104,17 @@ test('compound natural corrections still reach LLM raw and preserve other select
  let calls=0;
  const result=await parseBookingIntake(input,{inventory,now,existingFields,requestedFields:['endDate'],model:async(text,prompt)=>{
   calls++;assert.equal(text,input);assert(prompt.includes('selected endpoint'));
-  return {endDate:'2027-02-06',pickupMethod:'In person pickup',returnMethod:'Line Man / Grab'};
+  return {endDate:'2027-02-06',pickupMethod:'In person pickup',returnMethod:'LM / Grab / Flash'};
  }});
  assert.equal(calls,1);assert(result.usedModel);assert.deepEqual(result.issues,[]);
- assert.deepEqual(result.fields,{endDate:'2027-02-06',pickupMethod:'In person pickup',returnMethod:'Line Man / Grab'});
+ assert.deepEqual(result.fields,{endDate:'2027-02-06',pickupMethod:'In person pickup',returnMethod:'LM / Grab / Flash'});
 });
 test('valid pickup or return date is retained when the other endpoint is invalid or ambiguous',async()=>{
  const invalid=await parseBookingIntake('รับ 8 ม.ค. คืน 32 ม.ค.',{inventory,now,model:async()=>({startDate:'2027-01-08',endDate:'2027-02-01'})});
  assert.deepEqual(invalid.fields,{startDate:'2027-01-08'});assert(invalid.fieldIssues.endDate);assert(!invalid.fieldIssues.startDate);
  const ambiguous=await parseBookingIntake('รับ 8 หรือ 9 ม.ค. คืน 10 ม.ค.',{inventory,now,model:async()=>({startDate:'2027-01-09',endDate:'2027-01-10'})});
  assert.deepEqual(ambiguous.fields,{endDate:'2027-01-10'});assert(ambiguous.fieldIssues.startDate);assert(!ambiguous.fieldIssues.endDate);
- const unassigned=await parseBookingIntake('เช่า 8 หรือ 9 ม.ค. รับ Grab คืน EMS',{inventory,now,model:async()=>({startDate:'2027-01-09',endDate:'2027-01-09',pickupMethod:'Line Man / Grab',returnMethod:'EMS'})});
+ const unassigned=await parseBookingIntake('เช่า 8 หรือ 9 ม.ค. รับ Grab คืน EMS',{inventory,now,model:async()=>({startDate:'2027-01-09',endDate:'2027-01-09',pickupMethod:'LM / Grab / Flash',returnMethod:'EMS'})});
  assert(!unassigned.fields.startDate);assert(!unassigned.fields.endDate);assert.equal(unassigned.fields.returnMethod,'EMS');
 });
 test('Bangkok midnight date reference resolves Today and Tomorrow without UTC day drift',async()=>{
@@ -154,4 +154,41 @@ test('single-field follow-up answers with Thai polite suffixes stay local withou
  const ret=await parseBookingIntake('EMS นะคะ',{inventory,now,requestedFields:['returnMethod'],model});
  assert.equal(ret.handledLocally,true);assert.equal(ret.fields.returnMethod,'EMS');
  assert.equal(calls,0);
+});
+
+test('Koichao customer booking form with แมส, house number 39/7, single rental day and bare handover days parses cleanly',async()=>{
+ const inv=[{id:'c1',name:'Canon Powershot A2300'},{id:'c2',name:'Samsung DV 300F'}];
+ const form=`🔖 ฟอร์มรายละเอียดการเช่ากล้อง
+˖ ࣪  รบกวนลูกค้ากรอกข้อมูลให้ครบถ้วน และตรวจสอบข้อมูลให้ถูกต้องก่อนส่งนะคะ ( ˆ͈̑꒳ˆ͈̑ )੭♡
+
+ชื่อ : Phatchamon S.
+เบอร์โทร : 0631420111
+กล้อง : Canon Powershot A2300
+วันที่เช่า : 31 Dec 2026
+รูปแบบการรับกล้อง : แมส
+วัน / เวลารับกล้อง : 30 เวลา 17:00
+ที่อยู่จัดส่ง / สถานที่นัดรับ : 39/7 รามคำแหง99 แขวงหัวหมาก เขตบางกะปิ กรุงเทพ 10240
+รูปแบบการคืนร้าน : แมส
+วัน / เวลาส่งคืน : 1 เวลา 13:00`;
+ const r=await parseBookingIntake(form,{inventory:inv,now:new Date('2026-12-28T10:00:00+07:00'),model:async()=>({
+  customer:'Phatchamon S.',customerContact:'0631420111',cameras:['Canon Powershot A2300'],
+  startDate:'2026-12-31',endDate:'2026-12-31',pickupMethod:'LM / Grab / Flash',returnMethod:'LM / Grab / Flash',
+  address:'39/7 รามคำแหง99 แขวงหัวหมาก เขตบางกะปิ กรุงเทพ 10240',
+  pickupScheduledAt:'2026-12-30T17:00:00+07:00',returnScheduledAt:'2027-01-01T13:00:00+07:00'
+ })});
+ assert.deepEqual(r.fieldIssues,{});
+ assert.equal(r.fields.startDate,'2026-12-31');
+ assert.equal(r.fields.endDate,'2026-12-31');
+ assert.equal(r.fields.pickupMethod,'LM / Grab / Flash');
+ assert.equal(r.fields.returnMethod,'LM / Grab / Flash');
+ assert.equal(r.fields.pickupScheduledAt,'2026-12-30T17:00:00+07:00');
+ assert.equal(r.fields.returnScheduledAt,'2027-01-01T13:00:00+07:00');
+ const fb=await parseBookingIntake(form,{inventory:inv,now:new Date('2026-12-28T10:00:00+07:00')});
+ assert.deepEqual(fb.fieldIssues,{});
+ assert.equal(fb.fields.pickupScheduledAt,'2026-12-30T17:00:00+07:00');
+ assert.equal(fb.fields.returnScheduledAt,'2027-01-01T13:00:00+07:00');
+ const bare=await parseBookingIntake('ชื่อ บั้ม คืน 30',{inventory:inv,now:new Date('2027-01-01T22:35:00+07:00'),existingFields:{camera:'Samsung DV 300F',startDate:'2027-01-01'},requestedFields:['customer','endDate','pickupMethod','returnMethod'],model:async()=>({customer:'บั้ม',endDate:'2027-01-30'})});
+ assert.deepEqual(bare.fieldIssues,{});
+ assert.equal(bare.fields.customer,'บั้ม');
+ assert.equal(bare.fields.endDate,'2027-01-30');
 });

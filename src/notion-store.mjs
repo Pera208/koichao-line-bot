@@ -28,7 +28,8 @@ const PROPERTY_TYPES = {
 
 const BOOKING_STATUSES = ["Pending", "Renting", "Completed", "Cancelled"];
 const PAYMENT_STATUSES = ["Unpaid", "Partial", "Paid"];
-const METHODS = ["Line Man / Grab", "EMS", "In person pickup"];
+const METHODS = ["LM / Grab / Flash", "EMS", "In person pickup"];
+const normalizeMethod = (v) => (v === "Line Man / Grab" ? "LM / Grab / Flash" : v);
 const DEPOSIT_STATUSES = ["Pending", "With-Customer", "Returned"];
 const CUSTOMER_ID_STATUSES = ["Not Taken", "Taken", "Deleted"];
 

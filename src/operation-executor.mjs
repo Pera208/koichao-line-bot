@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { addDays, checkAvailability, quote, bookingRef, dateRange, derivePaymentState, returnDueDateFor } from './rental-domain.mjs';
 
-const methods = ['Line Man / Grab', 'EMS', 'In person pickup'];
+const methods = ['LM / Grab / Flash', 'EMS', 'In person pickup'];
 const statuses = ['Pending', 'Renting', 'Completed', 'Cancelled'];
 const has = (obj, key) => Object.hasOwn(obj, key);
 const safeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);

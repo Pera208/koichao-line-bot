@@ -30,7 +30,7 @@ const words = [
 export const AMENDMENT_TOKEN_WORDS=Object.freeze([...words.map(([symbol])=>symbol).filter(symbol=>symbol!=='POLITE'),'BOTH_METHODS']);
 const methodAliases=[
   ['In person pickup',['in person pickup','in-person pickup','in person return','in-person return','in person','meetup','นัดรับ/คืน','นัดรับคืน','นัดรับ','นัดคืน','รับเองที่ร้าน','คืนเองที่ร้าน','รับด้วยตัวเอง','คืนด้วยตัวเอง','รับที่ร้าน','คืนที่ร้าน','รับเอง','คืนเอง','ที่ร้าน']],
-  ['Line Man / Grab',['grab / line man / flash','grab/line man/flash','grab / lineman / flash','grab/lineman/flash','line man / grab / flash','line man / grab','grab/line man','grab / line man','flash express','flashexpress','flash','line man','lineman','grab','แฟลชเอ็กซ์เพรส','แฟลช เอ็กซ์เพรส','แฟลช','ไลน์แมน','แกร็บ']],
+  ['LM / Grab / Flash',['lm / grab / flash','lm/grab/flash','grab / line man / flash','grab/line man/flash','grab / lineman / flash','grab/lineman/flash','line man / grab / flash','line man / grab','grab/line man','grab / line man','flash express','flashexpress','flash','line man','lineman','lalamove','grab','messenger','lm','แมสเซนเจอร์','แมสเซ็นเจอร์','ส่งแมส','เรียกแมส','แมส','ลาล่ามูฟ','แฟลชเอ็กซ์เพรส','แฟลช เอ็กซ์เพรส','แฟลช','ไลน์แมน','แกร็บ']],
   ['EMS',['ems','ไปรษณีย์','ส่งไปรษณีย์']],
 ];
 const DAYS=[['sunday','วันอาทิตย์','อาทิตย์'],['monday','วันจันทร์','จันทร์'],['tuesday','วันอังคาร','อังคาร'],['wednesday','วันพุธ','พุธ'],['thursday','วันพฤหัสบดี','วันพฤหัส','พฤหัสบดี','พฤหัส'],['friday','วันศุกร์','ศุกร์'],['saturday','วันเสาร์','เสาร์']];

@@ -24,7 +24,7 @@ test('relative today/tomorrow and future weekday use Bangkok calendar, not UTC',
 });
 test('Thai and English clear changes to method, agreed quote and exact known cameras',async()=>{
   const result=await run('เปลี่ยนวิธีรับเป็น Grab แล้วคืนเอง และราคาเป็น 450 บาท');
-  assert.deepEqual(result,{fields:{pickupMethod:'Line Man / Grab',returnMethod:'In person pickup',quotedAmount:'450'},issues:[]});
+  assert.deepEqual(result,{fields:{pickupMethod:'LM / Grab / Flash',returnMethod:'In person pickup',quotedAmount:'450'},issues:[]});
   const camera=await run('change camera to Synthetic Camera Beta + Synthetic Camera Gamma');
   assert.deepEqual(camera.fields,{camera:'Synthetic Camera Beta + Synthetic Camera Gamma'});
   const {payload}=calls.at(-1);assert.doesNotMatch(JSON.stringify(payload),/Synthetic|cam-private|450|Grab|EMS/);
@@ -103,9 +103,9 @@ test('complete local grammar handles unambiguous multi-field amendment without p
  const {planNaturalAmendment}=await import('../src/amendment-intent.mjs');
  let calls=0;
  const result=await planNaturalAmendment('เปลี่ยนวิธีรับเป็น Grab และราคาเป็น 450 บาท',{inventory,booking,now,model:async()=>{calls++;throw Error('unnecessary provider');}});
- assert.equal(calls,0);assert(result.handledLocally);assert.deepEqual(result.fields,{pickupMethod:'Line Man / Grab',quotedAmount:'450'});
+ assert.equal(calls,0);assert(result.handledLocally);assert.deepEqual(result.fields,{pickupMethod:'LM / Grab / Flash',quotedAmount:'450'});
  const flash=await planNaturalAmendment('เปลี่ยนวิธีคืนเป็น Flash Express',{inventory,booking,now,model:async()=>{calls++;throw Error('unnecessary provider');}});
- assert.equal(calls,0);assert(flash.handledLocally);assert.deepEqual(flash.fields,{returnMethod:'Line Man / Grab'});
+ assert.equal(calls,0);assert(flash.handledLocally);assert.deepEqual(flash.fields,{returnMethod:'LM / Grab / Flash'});
 });
 
 test('contradictory explicit old camera or amount cannot fall through to model',async()=>{

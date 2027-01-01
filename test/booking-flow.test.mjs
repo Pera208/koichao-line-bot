@@ -140,7 +140,7 @@ test('a natural correction marks the exact old token processing until extraction
 test('natural-language compact range plus missing method uses only the next answer and previously collected context',async()=>{
  const first='ลูกค้า Fictional Test ขอเช่า DemoCam วันที่ 8-9 ม.ค. 2570 รับ Grab';
  const h=setup({model:async(input,prompt)=>{
-  if(input===first)return {customer:'Fictional Test',cameras:['DemoCam'],startDate:'2027-01-08',endDate:'2027-01-09',pickupMethod:'Line Man / Grab'};
+  if(input===first)return {customer:'Fictional Test',cameras:['DemoCam'],startDate:'2027-01-08',endDate:'2027-01-09',pickupMethod:'LM / Grab / Flash'};
   assert.equal(input,'คืน EMS');assert(prompt.includes('returnMethod'));assert(prompt.includes('2027-01-08'));assert(!prompt.includes('Fictional Test'));
   return {returnMethod:'EMS'};
  }});

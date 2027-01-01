@@ -11,7 +11,7 @@ import {
 const camera={id:'fixture-camera-1',name:'Canon FTb (Manual) — ชื่อกล้องยาวสำหรับทดสอบการแสดงผล',pricePerDay:175,status:'Available',condition:'Flawed'};
 const free={id:'fixture-camera-2',name:'Instax Mini 12',pricePerDay:150,status:'Available',condition:'Perfect'};
 const inventory=[camera,free];
-const booking={id:'fixture-booking',ref:'KC-FICTIONAL',cameraIds:[camera.id],customer:'ลูกค้าตัวอย่างที่ชื่อยาวเพื่อทดสอบการตัดบรรทัด',customerContact:'example@example.invalid',address:'ที่อยู่สมมติสำหรับตรวจสอบการแสดงผลข้อความยาว ไม่ใช่ข้อมูลลูกค้าจริง '.repeat(3),returnLocation:'ที่ร้าน (ข้อมูลสมมติ)',startDate:'2027-01-08',endDate:'2027-01-10',pickupScheduledAt:'2027-01-08T10:00:00+07:00',returnScheduledAt:'2027-01-10T18:00:00+07:00',pickupMethod:'In person pickup',returnMethod:'Line Man / Grab',quotedAmount:875,amountPaid:350,paymentStatus:'Partial',status:'Pending'};
+const booking={id:'fixture-booking',ref:'KC-FICTIONAL',cameraIds:[camera.id],customer:'ลูกค้าตัวอย่างที่ชื่อยาวเพื่อทดสอบการตัดบรรทัด',customerContact:'example@example.invalid',address:'ที่อยู่สมมติสำหรับตรวจสอบการแสดงผลข้อความยาว ไม่ใช่ข้อมูลลูกค้าจริง '.repeat(3),returnLocation:'ที่ร้าน (ข้อมูลสมมติ)',startDate:'2027-01-08',endDate:'2027-01-10',pickupScheduledAt:'2027-01-08T10:00:00+07:00',returnScheduledAt:'2027-01-10T18:00:00+07:00',pickupMethod:'In person pickup',returnMethod:'LM / Grab / Flash',quotedAmount:875,amountPaid:350,paymentStatus:'Partial',status:'Pending'};
 const another={...booking,id:'fixture-booking-2',ref:'KC-FICTIONAL-2',amountPaid:null,paymentStatus:null};
 const range={startDate:booking.startDate,endDate:booking.endDate};
 const link=uriAction('เปิดใน Notion','https://example.com/fictional-record');

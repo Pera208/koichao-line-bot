@@ -50,7 +50,7 @@ const statusTone = value => PALETTE[statusColors[statusKey(value)] ?? 'gray'];
 export function formatMethod(value,kind='pickup') {
   const key=statusKey(value);
   if (['inpersonpickup','inperson','meetup','รับเอง','นัดรับ','คืนเอง','นัดคืน'].includes(key)) return kind==='return'?'คืนเอง':'รับเอง';
-  if (['lineman/grab','grab','lineman','grab/lineman','flash','flashexpress','grab/lineman/flash','lineman/grab/flash','แฟลช','แฟลชเอ็กซ์เพรส'].includes(key))return 'Grab / LINE MAN / Flash';
+  if (['lm/grab/flash','lm','lineman/grab','grab','lineman','lalamove','grab/lineman','flash','flashexpress','grab/lineman/flash','lineman/grab/flash','messenger','แมส','แมสเซนเจอร์','แมสเซ็นเจอร์','ลาล่ามูฟ','แฟลช','แฟลชเอ็กซ์เพรส'].includes(key))return 'LM / Grab / Flash';
   if (key==='ems')return 'EMS';
   return value?safe(value,60):'ยังไม่ระบุ';
 }

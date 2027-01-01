@@ -198,7 +198,7 @@ test('availability sorts free items ahead and avoids repetitive boilerplate',()=
 });
 
 test('staff detail displays only explicit customer details plus contextual actions; unknown payment not fabricated',()=>{
- const b={...booking,ref:'KC-ACEF',customer:'แพรว',customerContact:'0800000000',pickupScheduledAt:'2027-01-01T10:00:00+07:00',pickupMethod:'In person pickup',returnMethod:'Line Man / Grab',quotedAmount:875,amountPaid:null,returnLocation:'ที่ร้าน',userId:'do-not-show-user'};
+ const b={...booking,ref:'KC-ACEF',customer:'แพรว',customerContact:'0800000000',pickupScheduledAt:'2027-01-01T10:00:00+07:00',pickupMethod:'In person pickup',returnMethod:'LM / Grab / Flash',quotedAmount:875,amountPaid:null,returnLocation:'ที่ร้าน',userId:'do-not-show-user'};
  const opts={booking:b,inventory:[camera],actions:[postbackAction('แก้ไข','edit','KC-ACEF')],notionUrl:'https://www.notion.so/test'};
  const card=bookingDetailCard(opts);assertFlex(card);const text=json(card);
  assert.match(text,/แพรว/);assert.match(text,/0800000000/);assert.match(text,/รับเอง/);assert.match(text,/10:00/);assert.match(text,/฿875/);assert.match(text,/ไม่ทราบ/);assert.doesNotMatch(text,/do-not-show-user|฿0/);
@@ -462,17 +462,17 @@ test('secondary actions render as bordered pills instead of bare links/grey slab
  assert.equal(cancelBtn.color,'#B32635');
 });
 
-test('Flash Express formats under Grab / LINE MAN / Flash; read-jump cancel stays red; cancel confirm avoids double-red; result cards avoid secondary slabs',async()=>{
+test('Flash Express formats under LM / Grab / Flash; read-jump cancel stays red; cancel confirm avoids double-red; result cards avoid secondary slabs',async()=>{
  const {formatMethod}=await import('../src/operation-cards.mjs');
- for(const raw of ['Line Man / Grab','Flash','Flash Express','แฟลช','แฟลชเอ็กซ์เพรส']){
-  assert.equal(formatMethod(raw),'Grab / LINE MAN / Flash');
+ for(const raw of ['LM / Grab / Flash','Flash','Flash Express','แฟลช','แฟลชเอ็กซ์เพรส']){
+  assert.equal(formatMethod(raw),'LM / Grab / Flash');
  }
  const wrappedCancel=postbackAction('ยกเลิกการจอง','read-jump',JSON.stringify({action:'cancelbooking',input:'id-1'}));
  const editAct=postbackAction('แก้ไขการจอง','read-jump',JSON.stringify({action:'edit',input:'id-1'}));
  const payAct=postbackAction('บันทึกชำระ','read-jump',JSON.stringify({action:'payment',input:'id-1'}));
- const detail=bookingDetailCard({booking:{...booking,status:'Pending',pickupMethod:'Line Man / Grab'},inventory:[camera],actions:[editAct,payAct,wrappedCancel],notionUrl:'https://www.notion.so/test'});
+ const detail=bookingDetailCard({booking:{...booking,status:'Pending',pickupMethod:'LM / Grab / Flash'},inventory:[camera],actions:[editAct,payAct,wrappedCancel],notionUrl:'https://www.notion.so/test'});
  assertFlex(detail);
- assert.match(bodyText(detail),/Grab \/ LINE MAN \/ Flash/);
+ assert.match(bodyText(detail),/LM \/ Grab \/ Flash/);
  const lastFooterRow=detail.contents.footer.contents.at(-1).contents;
  const cancelFooterBtn=lastFooterRow.find(x=>x.action?.label==='ยกเลิกการจอง');
  assert.ok(cancelFooterBtn,'wrapped ยกเลิกการจอง must be in the bottom secondary link row');

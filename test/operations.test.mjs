@@ -262,7 +262,7 @@ test('pasted Thai customer form uses real extraction path then scheduled fields 
  let calls=0;
  const h=harness({},undefined,async(input,prompt)=>{
   calls++;assert(input.includes('วันที่เช่า : 5 jan - 7 jan'));assert(input.includes('Fictional Person'));assert(input.includes('Fake pickup'));
-  return {cameras:['DemoCam'],startDate:'2027-01-05',endDate:'2027-01-07',pickupMethod:'Line Man / Grab',returnMethod:'Line Man / Grab',quotedAmount:null,pickupScheduledAt:'2027-01-05T10:00:00+07:00',returnScheduledAt:'2027-01-07T18:00:00+07:00'};
+  return {cameras:['DemoCam'],startDate:'2027-01-05',endDate:'2027-01-07',pickupMethod:'LM / Grab / Flash',returnMethod:'LM / Grab / Flash',quotedAmount:null,pickupScheduledAt:'2027-01-05T10:00:00+07:00',returnScheduledAt:'2027-01-07T18:00:00+07:00'};
  });
  const m=await h.send('#สร้างการจอง\nฟอร์มรายละเอียดการเช่า\nชื่อ : Fictional Person\nเบอร์โทร : 080-123-4567\nกล้อง : DemoCam\nวันที่เช่า : 5 jan - 7 jan\nรูปแบบการรับกล้อง : grab\nวัน / เวลารับกล้อง : 5 jan 10 am\nที่อยู่จัดส่ง / สถานที่นัดรับ : Fake pickup\nรูปแบบการคืนร้าน : grab\nวัน / เวลาส่งคืน : 7 jan 6 pm\nสถานที่นัดคืน : Fake return',group);
  assert.equal(calls,1);assert.equal(h.writes.length,0);assert(json(m).includes('10:00'));assert(json(m).includes('18:00'));assert(json(m).includes('Fictional Person'));
@@ -532,7 +532,7 @@ test('search list row tap, detail payment, editform, and draft-pick act on exact
  const h=harness();
  const idA='10000000-0000-0000-0000-000000000011',idB='10000000-0000-0000-0000-000000000022';
  h.bookings.push(
-  {id:idA,ref:'-',customer:'k3ndo0o0',cameraIds:[h.inventory[0].id],startDate:'2027-01-05',endDate:'2027-01-06',pickupMethod:'Line Man / Grab',returnMethod:'Line Man / Grab',status:'Pending',quotedAmount:350,amountPaid:0,paymentStatus:'Unpaid'},
+  {id:idA,ref:'-',customer:'k3ndo0o0',cameraIds:[h.inventory[0].id],startDate:'2027-01-05',endDate:'2027-01-06',pickupMethod:'LM / Grab / Flash',returnMethod:'LM / Grab / Flash',status:'Pending',quotedAmount:350,amountPaid:0,paymentStatus:'Unpaid'},
   {id:idB,ref:'-',customer:'lipda',cameraIds:[h.inventory[1].id],startDate:'2027-01-10',endDate:'2027-01-11',pickupMethod:'In person pickup',returnMethod:'In person pickup',status:'Pending',quotedAmount:200,amountPaid:0,paymentStatus:'Unpaid'}
  );
  const search=await h.send('#ดูการจอง',group);
