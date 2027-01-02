@@ -64,7 +64,7 @@ test('explicit negotiated quote remains when dates change, and can be corrected 
  const h=setup();await h.flow.submit(staff,full+'\nราคา: 150');
  const first=h.inspect(staff),m=await h.flow.handleIncoming(staff,'วันคืน: 10/1/2570');
  const next=h.inspect(staff);assert.equal(first.explicitQuote,true);assert.equal(next.draft.quotedAmount,150);
- assert.match(str(m),/ยอดตกลงเดิม/);
+ assert.match(str(m),/ราคาที่ตั้งไว้เองยังไม่เปลี่ยน/);
  await h.flow.handleIncoming(staff,'ราคา: 250');assert.equal(h.inspect(staff).draft.quotedAmount,250);
 });
 test('invalid correction makes old token unusable and preserves valid fields until corrected',async()=>{
@@ -204,7 +204,7 @@ test('missing logistics has contextual button without invoking extraction, stale
  let calls=0;
  const h=setup({model:async()=>{calls++;return {customer:'Fictional Test',cameras:['DemoCam'],startDate:'2027-01-08',endDate:'2027-01-09',pickupMethod:'In person pickup'};}});
  const partial=await h.flow.submit(staff,incomplete);
- assert.match(visible(partial),/สร้างการจอง — ฉบับร่าง/);assert.match(visible(partial),/Fictional Test/);assert.match(visible(partial),/฿200/);
+ assert.match(visible(partial),/สร้างการจอง/);assert.match(visible(partial),/Fictional Test/);assert.match(visible(partial),/฿200/);
  const input=chooseButton(partial,'EMS');assert.equal(calls,0);
  assert.match((await h.flow.choose(other,input)).text,/หมดอายุ/);assert.equal(h.writes.length,0);
  const card=await h.flow.choose(staff,input);assert.equal(card.type,'flex');

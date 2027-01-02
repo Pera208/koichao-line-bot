@@ -55,14 +55,14 @@ test('pickup custody conflict identified before confirmation',async()=>{
 test('group-scoped selected edit retains dates and price, shows changes, rejects wrong-staff confirmation',async()=>{
  let modelCalls=0;
  const h=harness({model:async(text,prompt)=>{modelCalls++;assert.match(text,/เลื่อนวันคืน/);assert(!text.includes(initial.customerContact));return {endDate:'2027-01-10'};}});
- const prompt=await h.handle('edit',initial.ref);assert.match(body(prompt),/ต้องการแก้ไขอะไร/);
+ const prompt=await h.handle('edit',initial.ref);assert.match(body(prompt),/พิมพ์สิ่งที่ต้องการแก้ได้เลย/);
  assert.equal(await h.incoming('เลื่อนวันคืนเป็น 10 ม.ค.',other),null);
  const card=await h.incoming('เลื่อนวันคืนเป็น 10 ม.ค.');
  const t=token(card),op=h.state.inspect(h.scope(staff),t);
- assert.equal(op.patch.endDate,'2027-01-10');assert.equal(op.patch.returnScheduledAt,null);assert.equal(op.patch.quotedAmount,undefined);assert.equal(op.patch.startDate,undefined);
- assert.match(body(card),/ยอดตกลงเดิมยังไม่เปลี่ยน/);assert.match(body(card),/฿300/);assert(modelCalls===0);assert.equal(h.updates.length,0);
+ assert.equal(op.patch.endDate,'2027-01-10');assert.equal(op.patch.returnScheduledAt,null);assert.equal(op.patch.quotedAmount,300);assert.equal(op.patch.startDate,undefined);
+ assert.match(body(card),/฿300/);assert(modelCalls===0);assert.equal(h.updates.length,0);
  await h.handle('confirm',t,other);assert.equal(h.updates.length,0);
- const success=await h.handle('confirm',t);assert.match(body(success),/แก้ไขการจองแล้ว/);assert.equal(h.rows[0].endDate,'2027-01-10');assert.equal(h.rows[0].startDate,'2027-01-08');assert.equal(h.rows[0].quotedAmount,200);
+ const success=await h.handle('confirm',t);assert.match(body(success),/แก้ไขการจองแล้ว/);assert.equal(h.rows[0].endDate,'2027-01-10');assert.equal(h.rows[0].startDate,'2027-01-08');assert.equal(h.rows[0].quotedAmount,300);
 });
 test('structured edit of one date and scheduled time with deliberate repricing replaces old token',async()=>{
  const h=harness();
@@ -77,7 +77,7 @@ test('structured edit of one date and scheduled time with deliberate repricing r
 });
 test('contextual payment ambiguity/additional/cumulative/full and cancellation/idempotence',async()=>{
  const h=harness();
- const prompt=await h.handle('payment',initial.ref);assert.match(body(prompt),/ชำระก่อนหน้า/);
+ const prompt=await h.handle('payment',initial.ref);assert.match(body(prompt),/ชำระแล้ว/);
  const ambiguous=await h.incoming('25');assert.equal(findAction(ambiguous,'confirm'),null);
  const draft=await h.incoming('รับเงินเพิ่ม 25 บาท');const t=token(draft);
  assert.match(body(draft),/฿75/);assert.match(body(draft),/฿125/);
@@ -314,7 +314,7 @@ test('rescheduling startDate on a Pending booking within 5 days shows non-blocki
  const h=harness({clock:'2027-01-05T04:00:00Z'}); // initial.startDate is 2027-01-08 (3 days away < 5)
  const review=await h.handle('edit',initial.ref+'\nวันรับ: 9/1/2570\nวันคืน: 10/1/2570');
  assert.equal(review.type,'flex');
- assert.match(body(review),/เลยกำหนดเลื่อนวันเช่าตามเงื่อนไขร้าน/);
+ assert.match(body(review),/เลยกำหนดเลื่อนวันเช่า/);
  const confirmed=await h.handle('confirm',token(review));
  assert.match(body(confirmed),/แก้ไขการจองแล้ว/);
 });
@@ -358,4 +358,27 @@ test('booking edit applies sequential promos via LLM and recalculates estimated 
   assert.match(body(confirmed), /แก้ไขการจองแล้ว/);
   assert.equal(h.rows[0].basePromo, 'Congrats 20%');
   assert.equal(h.rows[0].reviewPromo, 'Review Post 20%');
+});
+
+test('applying a promo on a standard-priced booking auto-updates quotedAmount while preserving custom overrides',async()=>{
+ const stdBooking={...initial,id:'b-std',ref:'KC-STD',cameraIds:['cam1'],startDate:'2027-02-01',endDate:'2027-02-05',quotedAmount:500,amountPaid:0};
+ const h1=harness({bookings:[stdBooking],model:async()=>({basePromo:'Student 10%'})});
+ await h1.handle('edit','KC-STD');
+ const c1=await h1.incoming('ใช้โปรโมชั่น นักเรียน ลด 10%');
+ const t1=token(c1),op1=h1.state.inspect(h1.scope(staff),t1);
+ assert.equal(op1.patch.basePromo,'Student 10%');
+ assert.equal(op1.patch.quotedAmount,450);
+ assert.match(body(c1),/ยอดสุทธิ/);
+ assert.match(body(c1),/฿450/);
+ assert.doesNotMatch(body(c1),/คงเดิม/);
+
+ const customBooking={...stdBooking,id:'b-cust',ref:'KC-CUST',quotedAmount:480};
+ const h2=harness({bookings:[customBooking],model:async()=>({basePromo:'Student 10%'})});
+ await h2.handle('edit','KC-CUST');
+ const c2=await h2.incoming('ใช้โปรโมชั่น นักเรียน ลด 10%');
+ const t2=token(c2),op2=h2.state.inspect(h2.scope(staff),t2);
+ assert.equal(op2.patch.basePromo,'Student 10%');
+ assert.equal(op2.patch.quotedAmount,undefined);
+ assert.match(body(c2),/ราคาเดิมตั้งไว้เอง/);
+ assert.match(body(c2),/฿480 \(คงเดิม\)/);
 });

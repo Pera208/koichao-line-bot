@@ -15,7 +15,7 @@ const {textMessage,quickAction,withQuick,operationResultCard}=cards;
 const mutationActions=new Set(['pickup','return','edit','editform','amendment','payment','paymentmode','editprice','cancelbooking','confirm','canceldraft']);
 const statuses={Pending:'รอรับกล้อง',Renting:'กำลังเช่า',Completed:'เสร็จสิ้น',Cancelled:'ยกเลิก',Unpaid:'ยังไม่ชำระ',Partial:'ชำระบางส่วน',Paid:'ชำระครบ'};
 const methodDisplay=(v,kind='pickup')=>cards.formatMethod(v,kind);
-const fieldNames={customer:'ลูกค้า',cameraIds:'กล้อง',startDate:'วันรับ',endDate:'วันคืน',pickupMethod:'วิธีรับ',returnMethod:'วิธีคืน',quotedAmount:'ยอดตกลง',customerContact:'ติดต่อ',address:'ที่อยู่',returnLocation:'สถานที่คืน',pickupScheduledAt:'เวลานัดรับ',returnScheduledAt:'เวลานัดคืน',basePromo:'โปรโมชัน',reviewPromo:'โปรรีวิว'};
+const fieldNames={customer:'ลูกค้า',cameraIds:'กล้อง',startDate:'วันรับ',endDate:'วันคืน',pickupMethod:'วิธีรับ',returnMethod:'วิธีคืน',quotedAmount:'ยอดสุทธิ',customerContact:'ติดต่อ',address:'ที่อยู่',returnLocation:'สถานที่คืน',pickupScheduledAt:'เวลานัดรับ',returnScheduledAt:'เวลานัดคืน',basePromo:'โปรโมชัน',reviewPromo:'โปรรีวิว'};
 const active=b=>['Pending','Renting'].includes(b.status);
 const own=(o,key)=>Object.hasOwn(o,key);
 const textValue=(v,max,label)=>{if(typeof v!=='string'||!v.trim()||v.length>max||/[\u0000-\u001f\u007f]/.test(v))fail(label+' ไม่ถูกต้องหรือยาวเกินไป');return v.trim();};
@@ -119,7 +119,7 @@ function prepareEditPatch(b,patch,inventory,bookings,now){
   patch=Object.fromEntries(Object.entries(patch).filter(([k,v])=>k==='cameraIds'?!sameIds(v,b.cameraIds):!same(v,b[k])));
   if(!Object.keys(patch).length)fail('ข้อมูลไม่เปลี่ยน กรุณาระบุการเปลี่ยนแปลง');
   if(b.status==='Renting'&&patch.cameraIds)fail('ไม่สามารถเปลี่ยนกล้องที่ส่งมอบไปแล้ว');
-  if(own(patch,'quotedAmount')&&knownAmount(b.amountPaid)&&b.amountPaid>patch.quotedAmount)fail('ยอดชำระเดิมสูงกว่ายอดตกลงใหม่ กรุณาตรวจสอบ');
+  if(own(patch,'quotedAmount')&&knownAmount(b.amountPaid)&&b.amountPaid>patch.quotedAmount)fail('ยอดที่ชำระแล้วสูงกว่ายอดสุทธิใหม่ กรุณาตรวจสอบ');
   const updated={...b,...patch};
   let expectedRates,estimate=null;
   const termsChanged=['cameraIds','startDate','endDate'].some(k=>own(patch,k));
@@ -137,19 +137,36 @@ function prepareEditPatch(b,patch,inventory,bookings,now){
     const q=checked(()=>quote({cameras,startDate:updated.startDate,endDate:updated.endDate,basePromo:updated.basePromo??null,reviewPromo:updated.reviewPromo??null}));
     estimate=q.total;promoNotes=q.promoNotes??[];
   }
+  const prevEstimate=(termsChanged||promoChanged)?estimated(b,inventory):null;
+  const warnings=[];
+  let customPriceKept=false;
+  if((termsChanged||promoChanged)&&!own(patch,'quotedAmount')&&estimate!==null){
+    const wasStandard=!knownAmount(b.quotedAmount)||(prevEstimate!==null&&Math.abs(b.quotedAmount-prevEstimate)<0.01);
+    if(wasStandard){
+      if(knownAmount(b.amountPaid)&&b.amountPaid>estimate){
+        warnings.push('ชำระแล้ว '+fmtMoney(b.amountPaid)+' สูงกว่าราคาใหม่ '+fmtMoney(estimate)+' · กดแก้ราคาหากต้องการปรับและคืนส่วนต่าง');
+        customPriceKept=true;
+      }else if(!same(estimate,b.quotedAmount)){
+        patch.quotedAmount=estimate;
+        updated.quotedAmount=estimate;
+      }
+    }else{
+      customPriceKept=true;
+      warnings.push('ราคาเดิมตั้งไว้เอง ('+fmtMoney(b.quotedAmount)+') ยังไม่ได้ปรับอัตโนมัติ กดแก้ราคาได้ก่อนยืนยัน');
+    }
+  }
   const rows=[row('ลูกค้า',b.customer??'ไม่ระบุ'),row('กล้อง',nameList(b.cameraIds,inventory))];
   const changes=Object.entries(patch).filter(([key])=>!['startDate','endDate'].includes(key)).map(([key,value])=>({label:fieldNames[key],before:displayField(key,b[key],inventory),after:displayField(key,value,inventory)}));
-  const warnings=[];
   if(termsChanged||promoChanged){
     if(own(patch,'startDate')||own(patch,'endDate'))changes.unshift({label:'ช่วงเช่า',before:fmtRange(b.startDate,b.endDate),after:fmtRange(updated.startDate,updated.endDate)});
     if(own(patch,'startDate')&&b.status==='Pending'){
       const resched=canReschedule(b,bangkokDate(now));
-      if(!resched.eligible&&resched.rescheduleDeadline)warnings.push('เลยกำหนดเลื่อนวันเช่าตามเงื่อนไขร้าน (ต้องแจ้งก่อนวันเช่า 5 วัน · ภายใน '+fmtDate(resched.rescheduleDeadline)+')');
+      if(!resched.eligible&&resched.rescheduleDeadline)warnings.push('เลยกำหนดเลื่อนวันเช่า (ต้องแจ้งล่วงหน้า 5 วัน · ภายใน '+fmtDate(resched.rescheduleDeadline)+')');
     }
-    const prevEstimate=estimated(b,inventory);
-    changes.push({label:'ราคาเช่าประมาณ',before:fmtMoney(prevEstimate),after:fmtMoney(estimate)});
-    if(!own(patch,'quotedAmount'))rows.push(row('ยอดตกลง',fmtMoney(b.quotedAmount)+' (คงเดิม)'));
-    if(!own(patch,'quotedAmount'))warnings.push('ยอดตกลงเดิมยังไม่เปลี่ยน สามารถแก้ราคาได้ก่อนยืนยัน');
+    if(customPriceKept){
+      changes.push({label:'ราคาตามเรทใหม่',before:fmtMoney(prevEstimate),after:fmtMoney(estimate)});
+      rows.push(row('ยอดสุทธิ',fmtMoney(b.quotedAmount)+' (คงเดิม)'));
+    }
     for(const note of promoNotes)warnings.push(note);
   }
   const oldPayment=derivePaymentState(b),newPayment=derivePaymentState(updated);
@@ -176,7 +193,7 @@ function parsePaymentInput(input,mode,b){
   const full=/^(?:ชำระครบ(?:แล้ว)?|จ่ายครบ(?:แล้ว)?|ครบ(?:แล้ว)?|paid in full|full)(?:\s*ครับ|\s*ค่ะ)?$/.test(v);
   if(full)return {mode:'full'};
   // Explicitly supplied negotiated quote and cumulative amount; no guessing.
-  const both=/^(?:ยอดตกลง|ราคา)\s*[:：]?\s*(฿?\s*[\d,.]+\s*(?:บาท)?)\s*(?:[;|,]\s*|\s+)(?:ยอด(?:ชำระ)?สะสม|ชำระแล้วทั้งหมด)\s*[:：]?\s*(฿?\s*[\d,.]+\s*(?:บาท)?)\s*$/.exec(v);
+  const both=/^(?:ยอดตกลง|ยอดสุทธิ|ราคา)\s*[:：]?\s*(฿?\s*[\d,.]+\s*(?:บาท)?)\s*(?:[;|,]\s*|\s+)(?:ยอด(?:ชำระ)?สะสม|ชำระสะสม|ชำระแล้วทั้งหมด|ชำระแล้ว)\s*[:：]?\s*(฿?\s*[\d,.]+\s*(?:บาท)?)\s*$/.exec(v);
   if(both)return {mode:'cumulative',amount:amount(both[2]),quote:amount(both[1])};
   const extra=/^(?:รับเงินเพิ่ม|รับเพิ่ม|ชำระเพิ่ม|จ่ายเพิ่ม|เพิ่ม|additional|add)\s*[:：]?\s*(.+)$/.exec(v);
   if(extra)return {mode:'additional',amount:amount(extra[1])};
@@ -188,14 +205,14 @@ function parsePaymentInput(input,mode,b){
 function paymentPatch(b,parsed){
   if(b.status==='Cancelled')fail('รายการนี้ยกเลิกแล้ว ไม่สามารถบันทึกการชำระ');
   const agreed=parsed.quote??b.quotedAmount;
-  if(!knownAmount(agreed))fail('ยังไม่ทราบยอดตกลง ระบุ เช่น ยอดตกลง 500 ยอดชำระสะสม 200');
+  if(!knownAmount(agreed))fail('ยังไม่ทราบยอดสุทธิ ระบุ เช่น ยอดสุทธิ 500 ชำระแล้ว 200');
   let paid;
   if(parsed.mode==='full')paid=agreed;
   else if(parsed.mode==='additional'){
     if(!knownAmount(b.amountPaid))fail('ไม่ทราบยอดชำระก่อนหน้า จึงคำนวณยอดเพิ่มไม่ได้ กรุณาระบุยอดชำระสะสมที่ตรวจแล้ว');
     paid=Math.round((b.amountPaid+parsed.amount)*100)/100;
   }else paid=parsed.amount;
-  if(paid>agreed)fail('ยอดชำระสะสม '+fmtMoney(paid)+' สูงกว่ายอดตกลง '+fmtMoney(agreed)+' กรุณาตรวจสอบ');
+  if(paid>agreed)fail('ชำระแล้ว '+fmtMoney(paid)+' สูงกว่ายอดสุทธิ '+fmtMoney(agreed)+' กรุณาตรวจสอบ');
   const patch={amountPaid:paid};
   if(parsed.quote!==undefined&&parsed.quote!==b.quotedAmount)patch.quotedAmount=agreed;
   return {patch,agreed,paid,delta:knownAmount(b.amountPaid)?moneySubtract(paid,b.amountPaid):null};
@@ -230,17 +247,17 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
   function editPrompt(src,b,inventory,structured=false,origin){
     if(!active(b))fail('แก้ไขได้เฉพาะรายการรอรับกล้องหรือกำลังเช่า');
     selected(src,'mutation-edit',b,{structured,returnOrigin:origin});
-    return cards.draftCard({title:'แก้ไขการจอง',rows:[...bookingHeader(b,inventory),row('ยอดตกลง',fmtMoney(b.quotedAmount))],
-      prompt:structured?editFormText(b):'ต้องการแก้ไขอะไร?\nเช่น เลื่อนวันคืนเป็น 10 ม.ค. หรือ ราคา 500 บาท\nส่งข้อความได้เลย ไม่ต้องใส่รหัสการจอง',
+    return cards.draftCard({title:'แก้ไขการจอง',rows:[...bookingHeader(b,inventory),row('ยอดสุทธิ',fmtMoney(b.quotedAmount))],
+      prompt:structured?editFormText(b):'พิมพ์สิ่งที่ต้องการแก้ได้เลย\nเช่น เลื่อนวันคืนเป็น 10 ม.ค., ใช้โปรนักเรียน, ราคา 500',
       actions:[action(structured?'แก้ด้วยข้อความ':'แก้แบบฟอร์ม',structured?'edit':'editform',b.id),detailAction('ดูการจอง',src,b,returnContext(src,b,origin)),action('ยกเลิกร่าง','cancel-workflow')]});
   }
   function paymentPrompt(src,b,inventory,mode=null,issue=null,origin){
     if(b.status==='Cancelled')fail('รายการนี้ยกเลิกแล้ว ไม่สามารถบันทึกการชำระ');
     const payment=derivePaymentState(b);
     const canAdd=payment.paid!==null&&payment.agreed!==null&&payment.outstanding>0;
-    if(mode==='additional'&&!canAdd){mode=null;issue='ไม่สามารถรับเงินเพิ่มได้ กรุณาตรวจสอบยอดเดิมและยอดตกลงก่อน';}
+    if(mode==='additional'&&!canAdd){mode=null;issue='รับเงินเพิ่มไม่ได้ กรุณาตรวจยอดสุทธิและยอดที่ชำระก่อน';}
     selected(src,'mutation-payment',b,{mode,returnOrigin:origin});
-    const prompt=payment.agreed===null?'ระบุยอดตกลงพร้อมยอดสะสมที่ตรวจสอบแล้ว เช่น ยอดตกลง 500 ยอดชำระสะสม 200'
+    const prompt=payment.agreed===null?'ระบุยอดสุทธิและยอดที่ชำระ เช่น ราคา 500 ชำระสะสม 200'
       :payment.paid===null?'กรุณาระบุยอดชำระสะสมที่ตรวจสอบแล้ว เช่น ยอดชำระสะสม 100 บาท'
       :mode==='additional'?'ส่งยอดเงินที่รับเพิ่ม เช่น 100 บาท'
       :mode==='cumulative'?'ส่งยอดชำระสะสมทั้งหมด เช่น 100 บาท'
@@ -251,7 +268,7 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
       ...(canAdd?[action('รับเงินเพิ่ม','paymentmode',b.id+'|additional')]:[]),
       ...(payment.agreed!==null?[action('ยอดชำระสะสม','paymentmode',b.id+'|cumulative')]:[]),
       detailAction('ดูการจอง',src,b,returnContext(src,b,origin)),action('ยกเลิกร่าง','cancel-workflow')];
-    return cards.draftCard({title:'บันทึกการชำระเงิน',rows:[...bookingHeader(b,inventory),row('ยอดตกลง',fmtMoney(payment.agreed)),row('ชำระก่อนหน้า',fmtMoney(payment.paid)),row('ค้างชำระ',fmtMoney(payment.outstanding)),row('สถานะการชำระ',payment.label)],prompt:prompt+'\nส่งข้อมูลได้เลย',warnings:issue?[issue]:[],actions});
+    return cards.draftCard({title:'บันทึกการชำระเงิน',rows:[...bookingHeader(b,inventory),row('ยอดสุทธิ',fmtMoney(payment.agreed)),row('ชำระแล้ว',fmtMoney(payment.paid)),row('ค้างชำระ',fmtMoney(payment.outstanding)),row('สถานะการชำระ',payment.label)],prompt,warnings:issue?[issue]:[],actions});
   }
   async function stageEdit(src,b,fields,inventory,bookings,{session,oldToken,patch:preparedPatch,origin}={}){
     requireActive(src,session);
@@ -299,12 +316,12 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
     requireActive(src,session);
     const result=paymentPatch(b,parsed);
     const previous=derivePaymentState(b), resulting=derivePaymentState({...b,...result.patch});
-    const rows=[...bookingHeader(b,inventory),row('ยอดตกลง',result.patch.quotedAmount!==undefined?fmtMoney(b.quotedAmount)+' → '+fmtMoney(result.agreed):fmtMoney(result.agreed)),
+    const rows=[...bookingHeader(b,inventory),row('ยอดสุทธิ',result.patch.quotedAmount!==undefined?fmtMoney(b.quotedAmount)+' → '+fmtMoney(result.agreed):fmtMoney(result.agreed)),
       ...(result.delta!==null?[row(parsed.mode==='additional'?'รับเพิ่ม':result.delta>=0?'ปรับยอดขึ้น':'ปรับยอดลง',fmtMoney(Math.abs(result.delta)))]:[row('การบันทึก','ยอดชำระก่อนหน้าไม่ทราบ — บันทึกยอดสะสมใหม่')])];
     const changes=[{label:'ชำระสะสม',before:fmtMoney(previous.paid),after:fmtMoney(resulting.paid)},
       {label:'ค้างชำระ',before:fmtMoney(previous.outstanding),after:fmtMoney(resulting.outstanding)},
       {label:'สถานะการชำระ',before:previous.label,after:resulting.label}];
-    const warnings=['บันทึกยอดที่พนักงานตรวจสอบแล้ว ไม่ใช่การตรวจธนาคารหรือโอนเงิน'];
+    const warnings=[];
     if(previous.status==='Exceptional'||previous.status==='Overpaid')warnings.unshift('ยอดเดิมผิดปกติ กรุณาตรวจหลักฐานการชำระก่อนแก้ไข');
     if(result.delta!==null&&result.delta<0)warnings.unshift('ยอดชำระสะสมลดลง ตรวจสอบว่าเป็นการแก้ข้อมูลจริง');
     const returnOrigin=returnContext(src,b,origin);
@@ -370,7 +387,7 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
     const payState=derivePaymentState(detail);
     const payValue=payState.outstanding>0?payState.label+' · ค้าง '+fmtMoney(payState.outstanding):payState.label;
     const payColor=payState.status==='Paid'?'#16794D':payState.status==='Overpaid'||payState.status==='Exceptional'?'#B32635':'#A35C08';
-    const rows=[...(inventory.length?bookingHeader({...detail,customer:detail.customer??entry.operation.draft?.customer},inventory):[row('ช่วงเช่า',fmtRange(detail.startDate,detail.endDate))]),row('สถานะ',statuses[detail.status]??'ไม่ระบุ'),row('ยอดตกลง',fmtMoney(detail.quotedAmount)),row('ชำระสะสม',fmtMoney(detail.amountPaid)),{label:'สถานะการชำระ',value:payValue,color:payColor},row('รหัสการจอง',ref)];
+    const rows=[...(inventory.length?bookingHeader({...detail,customer:detail.customer??entry.operation.draft?.customer},inventory):[row('ช่วงเช่า',fmtRange(detail.startDate,detail.endDate))]),row('สถานะ',statuses[detail.status]??'ไม่ระบุ'),row('ยอดสุทธิ',fmtMoney(detail.quotedAmount)),row('ชำระแล้ว',fmtMoney(detail.amountPaid)),{label:'สถานะการชำระ',value:payValue,color:payColor},row('รหัสการจอง',ref)];
     const next=recoveryActions(src,b,entry.operation.returnOrigin);
     if(detail.status!=='Cancelled'&&derivePaymentState(detail).status!=='Paid')next.push(action('บันทึกชำระ','payment',b.id));
     const today=bangkokDate(now());
@@ -413,7 +430,7 @@ export function createMutationWorkflows({store,state,now=()=>new Date(),scope,st
         const [b,inventory]=await Promise.all([store.getBooking(op.bookingId),store.listInventory()]);selectedBooking=b;
         if(!b||bookingFingerprint(b)!==op.expectedFingerprint)fail('รายการจองเปลี่ยนแล้ว กรุณาสร้างร่างใหม่');
         selected(src,'mutation-edit-price',b,{token:input,returnOrigin:op.returnOrigin});
-        return cards.draftCard({title:'แก้ยอดตกลง',rows:[...bookingHeader({...b,...op.patch},inventory),row('ยอดตกลงเดิม',fmtMoney(b.quotedAmount))],prompt:'ส่ง 500 เพื่อแก้ยอดตกลง\nร่างเดิมยังไม่ถูกบันทึก',actions:[action('ยกเลิก','canceldraft',input),action('ดูการจอง','bookingdetails',b.id)]});
+        return cards.draftCard({title:'แก้ราคา',rows:[...bookingHeader({...b,...op.patch},inventory),row('ยอดสุทธิเดิม',fmtMoney(b.quotedAmount))],prompt:'พิมพ์ราคาใหม่ เช่น 500',actions:[action('ยกเลิก','canceldraft',input),action('ดูการจอง','bookingdetails',b.id)]});
       }
       if(actionName==='payment'||actionName==='paymentmode'){
         const parts=input.split('|').map(s=>s.trim());

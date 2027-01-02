@@ -84,7 +84,7 @@ test('booking write flags, missing data, staff-group draft, amount and expiry sa
   h=harness({enforceAllowlist:true});m=await h.send(form,group);assert(token(m));assert.equal(h.modelCalls(),0);assert.equal(h.writes.length,0);assert(json(m).includes('Fictional Person'));
   m=await h.send('#สร้างการจอง\nลูกค้า: Fictional\nกล้อง: DemoCam');assert(json(m).includes('วันรับ, วันคืน'),json(m));
   m=await h.send(form.replace('EMS','ส่งพัสดุ'));assert(json(m).includes('วิธีรับ/คืนต้องระบุให้ชัด'));assert.equal(h.writes.length,0);
-  const draft=await h.send(form);await h.send(token(draft));const ref=h.bookings[0].ref;m=await h.send(`#ชำระเงิน ${ref} | 400`);assert(json(m).includes('สูงกว่ายอดตกลง'));assert.equal(h.writes.length,1);
+  const draft=await h.send(form);await h.send(token(draft));const ref=h.bookings[0].ref;m=await h.send(`#ชำระเงิน ${ref} | 400`);assert(json(m).includes('สูงกว่ายอดสุทธิ'));assert.equal(h.writes.length,1);
   assert.equal(await h.send('#สต็อกกล้อง',{type:'user',userId:'outsider'}),null);
 });
 
@@ -202,7 +202,7 @@ test('AI amendment works in authorized group, natural-language input and same-st
   const old=await h.send(form);const abandoned=token(old);await h.send('#ยกเลิกร่าง'); // deliberately cancel before staging another draft.
   const m=await h.send(form);await h.send(token(m));const saved=h.bookings[0].ref;
   const draft=await h.send(`#แก้คิว ${saved} เลื่อนวันคืนเป็น 8 มกราคม 2570`,group);assert.equal(calls,0); // Simple date amendment is intentionally local-first.
-  assert(json(draft).includes('8 ม.ค.'));assert(json(draft).includes('ยอดตกลง'));
+  assert(json(draft).includes('8 ม.ค.'));assert(json(draft).includes('ยอดสุทธิ'));
   assert.equal(h.writes.length,1);await h.send(token(draft),other);assert.equal(h.writes.length,1);
   await h.send(token(draft),group);assert.equal(h.writes.length,2);assert.equal(h.bookings[0].endDate,'2027-01-08');
   assert.equal(h.bookings[0].startDate,'2027-01-05');assert.equal(h.bookings[0].ref,saved);assert.notEqual(token(m),abandoned);
@@ -351,7 +351,7 @@ test('daily dashboard, group edit selection and contextual payment are actionabl
  await h.tap('payment',ref,group);const p=await h.send('#ส่งข้อความ ยอดชำระสะสม 100 บาท',group);assert(hasConfirm(p));
  await h.tap('confirm',token(p).split(' ')[1],group);assert.equal(h.bookings[0].amountPaid,100);
  await h.tap('edit',ref,group);const e=await h.send('#ส่งข้อความ วันคืน: 8/1/2570',group);assert(hasConfirm(e));
- await h.tap('confirm',token(e).split(' ')[1],group);assert.equal(h.bookings[0].endDate,'2027-01-08');assert.equal(h.bookings[0].quotedAmount,300);
+ await h.tap('confirm',token(e).split(' ')[1],group);assert.equal(h.bookings[0].endDate,'2027-01-08');assert.equal(h.bookings[0].quotedAmount,400);
 });
 
 test('natural store assistant routes explicit payment to a confirmation only; questions remain read-only',async()=>{

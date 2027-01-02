@@ -37,7 +37,7 @@ const statusLabels = {
   cancelled: 'ยกเลิก', canceled: 'ยกเลิก', paid: 'ชำระครบแล้ว',
   partial: 'ชำระบางส่วน', unpaid: 'ยังไม่ชำระ',
   perfect: 'สภาพดีมาก', good: 'สภาพดี', normal:'สภาพปกติ',
-  overdue: 'เกินกำหนด', unavailable: 'ไม่ว่าง', unknown:'ไม่ทราบสถานะ', overpaid:'ชำระเกินยอดตกลง', exceptional:'ยอดชำระผิดปกติ',
+  overdue: 'เกินกำหนด', unavailable: 'ไม่ว่าง', unknown:'ไม่ทราบสถานะ', overpaid:'ชำระเกินยอด', exceptional:'ยอดชำระผิดปกติ',
 };
 const statusColors = {
  available:'green', completed:'green', paid:'green', perfect:'green', good:'green',
@@ -288,9 +288,9 @@ function card(title, subtitle, contents, quick = [], footer = [], {tone='gray',s
     type: 'flex', altText: safe(altText??(subtitle ? `${title} · ${subtitle}` : title), 399),
     contents: {
       type: 'bubble', size: 'mega',
-      header: vertical(header,{backgroundColor:WHITE,spacing:'xs',paddingAll:'12px',paddingBottom:'7px'}),
-      body: vertical(contents.length ? contents : [small('ไม่มีรายการ')],{backgroundColor:WHITE,spacing:'sm',paddingAll:'12px',paddingTop:'4px'}),
-      ...(footer.length ? { footer: vertical(footer,{backgroundColor:WHITE,spacing:'xs',paddingAll:'12px',paddingTop:'4px'}) } : {}),
+      header: vertical(header,{backgroundColor:WHITE,spacing:'xs',paddingAll:'14px',paddingBottom:'8px'}),
+      body: vertical(contents.length ? contents : [small('ไม่มีรายการ')],{backgroundColor:WHITE,spacing:'sm',paddingAll:'14px',paddingTop:'6px'}),
+      ...(footer.length ? { footer: vertical(footer,{backgroundColor:WHITE,spacing:'xs',paddingAll:'14px',paddingTop:'6px'}) } : {}),
     },
   };
   if(showMenu)return withQuick(message,quick);
@@ -361,7 +361,7 @@ export function stockCard({ inventory, totals, filter, filterSummary, emptyText,
        ...(links.length>1?[rowActions(links.filter(a=>a!==detail),{max:2})]:[])]);
   },offset));
   if(!cameras.length) contents.push(labelText(emptyText??'ไม่พบกล้องที่ตรงกับตัวกรอง ลองเปลี่ยนตัวกรอง'));
-  if(entries.some(c=>!c.operationalLabel&&typeof c.availabilityToday!=='boolean'&&typeof c.availabilityToday?.available!=='boolean'))contents.push(small('สถานะในคลัง ไม่ได้ยืนยันว่ากล้องว่างตามวันเช่า'));
+  if(entries.some(c=>!c.operationalLabel&&typeof c.availabilityToday!=='boolean'&&typeof c.availabilityToday?.available!=='boolean'))contents.push(small('สถานะคลัง ≠ คิวว่างตามวันเช่า'));
   return card('คลังกล้อง',`${cameras.length} ตัว`,contents,quick??[],listFooter(actions,quick));
 }
 
@@ -416,7 +416,7 @@ export function availabilityCard({ startDate, endDate, results, totals, filterSu
     return critical.length?vertical([row,...critical.map(w=>small(w,PALETTE.amber))],{spacing:'xs'}):row;
   },offset));
   if(!entries.length)contents.push(labelText(emptyText??'ไม่พบกล้องที่ตรงกับตัวกรอง ลองเปลี่ยนตัวกรอง'));
-  else contents.push(small('ยังไม่ใช่การจอง · แตะชื่อกล้องเพื่อดูรายละเอียด'));
+  else contents.push(small('แตะชื่อกล้องเพื่อดูรายละเอียด'));
   return card('เช็กกล้องว่าง',formatDateRange(startDate,endDate,{duration:true}),contents,quick??[],listFooter(actions,quick));
 }
 
@@ -623,10 +623,11 @@ export function bookingDetailCard({booking,inventory,bookingRef,actions=[],quick
     ...(returnLocation?[longField('จุดคืน',returnLocation)]:[]),
     ...(b.depositStatus||b.customerIdStatus?[small(detailLine(b.depositStatus?'มัดจำ: '+({Pending:'รอโอน','With-Customer':'อยู่ที่ร้าน (฿200)',Returned:'คืนแล้ว'}[b.depositStatus]??b.depositStatus):'',b.customerIdStatus?'บัตร ปชช.: '+({'Not Taken':'ยังไม่เก็บ',Taken:'ตรวจแล้ว',Deleted:'ลบแล้ว'}[b.customerIdStatus]??b.customerIdStatus):''))]:[]),
     vertical([horizontal([labelText('การชำระเงิน',{weight:'bold',flex:1}),labelText(p.label,{color:statusTone(p.status),size:'xs',align:'end',flex:1})]),
-     pair('ยอดตกลง',formatMoney(agreed),{bold:true}),pair('ยอดชำระสะสม',formatMoney(paid)),divider(),
-     priceBlock('ยอดค้างชำระ',due,due>0?'amber':due===0?'green':'gray'),
+     ...(formatPromoSummary(b.basePromo,b.reviewPromo)?[pair('โปรโมชัน',formatPromoSummary(b.basePromo,b.reviewPromo),{color:PALETTE.green})]:[]),
+     pair('ยอดสุทธิ',formatMoney(agreed),{bold:true}),pair('ชำระแล้ว',formatMoney(paid)),divider(),
+     priceBlock('ค้างชำระ',due,due>0?'amber':due===0?'green':'gray'),
      p.overpayment!==null?pair('ชำระเกิน',formatMoney(p.overpayment),{color:PALETTE.red,bold:true}):null
-    ],{backgroundColor:LIGHT,cornerRadius:'8px',paddingAll:'10px',spacing:'sm'}),
+    ],{backgroundColor:LIGHT,cornerRadius:'8px',paddingAll:'10px',spacing:'xs'}),
     ...((eligibilityNote??warning)?[vertical([small(eligibilityNote??warning,PALETTE.amber)],{backgroundColor:SURFACES.amber,borderColor:'#F0D5A6',borderWidth:'1px',cornerRadius:'8px',paddingAll:'8px'})]:[]),
     ...(ref&&showRef?[small('รหัสการจอง '+safe(ref,80))]:[])
   ].filter(Boolean);
@@ -648,10 +649,10 @@ export function quoteCard({ days, subtotal, discountAmount = 0, total, basePromo
   const promoLabel=formatPromoSummary(basePromo,reviewPromo);
   const summaryBox=vertical([
     ...(discountAmount>0&&typeof subtotal==='number'?[pair('ราคาก่อนส่วนลด',formatMoney(subtotal)),pair(promoLabel||'ส่วนลดโปรโมชัน','-'+formatMoney(discountAmount),{color:PALETTE.green})]:[]),
-    priceBlock(discountAmount>0?'ราคาสุทธิหลังส่วนลด':'ราคาประมาณการ',total,verified===false?'amber':'green'),
+    priceBlock(discountAmount>0?'ยอดสุทธิหลังส่วนลด':'ยอดสุทธิ',total,verified===false?'amber':'green'),
     ...(savings>0?[small(`ประหยัด ${formatMoney(savings)} จากเรทเช่าหลายวัน`,PALETTE.green)]:[]),
     ...asArray(promoNotes).map(n=>small(n,PALETTE.amber)),
-    ...(verified===true?[small(availabilityNote||'เช็กช่วงนี้แล้ว: ว่าง (ไม่ใช่การจอง)',PALETTE.green)]:verified===false?[small(availabilityNote||'เช็กช่วงนี้แล้ว: ไม่ว่าง',PALETTE.red)]:availabilityNote?[small(availabilityNote,PALETTE.amber)]:[]),
+    ...(verified===true?[small(availabilityNote||'ว่างช่วงนี้ · ยังไม่ได้จอง',PALETTE.green)]:verified===false?[small(availabilityNote||'ไม่ว่างช่วงนี้',PALETTE.red)]:availabilityNote?[small(availabilityNote,PALETTE.amber)]:[]),
   ],{backgroundColor:verified===true?SURFACES.green:LIGHT,borderColor:verified===true?'#C2DEC9':BORDER,borderWidth:'1px',cornerRadius:'8px',paddingAll:'10px',spacing:'xs'});
   const content=[...entries.slice(0,8).map(line=>{const tierNote=line.tier&&line.tier!=='base'?` (เรท ${line.tier} วัน)`:'';return vertical([labelText(safe(line.cameraName,100),{weight:'bold'}),entries.length===1?pair('ราคาเช่าต่อวัน'+tierNote,formatMoney(line.pricePerDay)):pair(`${formatMoney(line.pricePerDay)} × ${count(line.days)} วัน${tierNote}`,formatMoney(line.total))]);}),
      summaryBox,
@@ -667,21 +668,21 @@ export function revenueCard(summary = {}) {
   return card('สรุปรายได้', month==='all'?'ทุกเดือนตามวันเริ่มเช่า':formatMonth(month), [
     ...filterLines(filterSummary),
     vertical([
-      small('มูลค่าการจอง (ประมาณการ/ตกลง)'),
+      small('ยอดจองรวม'),
       labelText(formatMoney(bookedEstimate),{size:'xxl',weight:'bold'}),
-      pair('มูลค่ารายการเสร็จสิ้น',formatMoney(completedEstimate)),
+      pair('เสร็จสิ้นแล้ว',formatMoney(completedEstimate)),
       divider(),
-      pair('ยอดชำระที่บันทึกไว้',formatMoney(recordedPayments),{bold:true,color:recordedPayments===0&&unknownPaymentCount>0?MUTED:PALETTE.green}),
-      ...(outstanding!==undefined?[pair('ค้างชำระที่ทราบ',formatMoney(outstanding),{bold:true,color:outstanding>0?PALETTE.amber:PALETTE.green})]:[]),
+      pair('รับชำระแล้ว',formatMoney(recordedPayments),{bold:true,color:recordedPayments===0&&unknownPaymentCount>0?MUTED:PALETTE.green}),
+      ...(outstanding!==undefined?[pair('ค้างชำระ',formatMoney(outstanding),{bold:true,color:outstanding>0?PALETTE.amber:PALETTE.green})]:[]),
     ],{backgroundColor:LIGHT,cornerRadius:'8px',paddingAll:'10px',spacing:'xs'}),
-    ...(recordedPayments===0&&unknownPaymentCount>0?[small('รวมเฉพาะยอดที่บันทึก ไม่ได้หมายความว่าไม่ได้รับเงิน',PALETTE.amber)]:[]),
-    ...(Number.isSafeInteger(unknownBalance)&&unknownBalance>0?[small(`ไม่ทราบยอดค้างชำระ ${count(unknownBalance)} รายการ`)]:[]),
+    ...(recordedPayments===0&&unknownPaymentCount>0?[small('รวมเฉพาะยอดที่บันทึกไว้',PALETTE.amber)]:[]),
+    ...(Number.isSafeInteger(unknownBalance)&&unknownBalance>0?[small(`ไม่ทราบยอดค้าง ${count(unknownBalance)} รายการ`)]:[]),
     ...(Number.isSafeInteger(unknownPaymentCount)&&unknownPaymentCount>0?[small(`ไม่ทราบยอดชำระ ${count(unknownPaymentCount)} รายการ`)]:[]),
-    ...(Number.isSafeInteger(unknownEstimateCount)&&unknownEstimateCount>0?[small(`ไม่ทราบมูลค่าการจอง ${count(unknownEstimateCount)} รายการ`)]:[]),
+    ...(Number.isSafeInteger(unknownEstimateCount)&&unknownEstimateCount>0?[small(`ไม่ทราบยอดจอง ${count(unknownEstimateCount)} รายการ`)]:[]),
     ...(exceptionalPaymentCount>0?[small('ยอดชำระผิดปกติ/เกินยอด '+count(exceptionalPaymentCount)+' รายการ',PALETTE.red)]:[]),
     divider(),
-    small(`รอรับ ${count(counts.pending)} · กำลังเช่า ${count(counts.renting)} · เสร็จสิ้น ${count(counts.completed)}`),
-    small('จัดกลุ่มตามเดือนเริ่มเช่า ไม่ใช่เดือนรับเงินจริง'),
+    small(`รอส่งมอบ ${count(counts.pending)} · กำลังเช่า ${count(counts.renting)} · เสร็จสิ้น ${count(counts.completed)}`),
+    small('นับตามเดือนเริ่มเช่า'),
   ],quick,contextualFooter(actions,{primary:false}));
 }
 
@@ -712,7 +713,7 @@ function genericRows(rows,includeCustomerFields=false) {
     const label=safe(item.label,80),maxValue=bookingReviewLabels.has(label)?400:180,value=safe(displayField(label,item.value),maxValue);
     if(label==='รหัสการจอง')return small(label+' '+value);
     if(value.length>50&&(/กล้อง/.test(label)||bookingReviewLabels.has(label)))return longField(label,value);
-    return pair(label,value,{bold:/ยอดตกลง|ยอดชำระ|ค้างชำระ|ยอดรวม|ชำระสะสมใหม่|รับเพิ่ม/.test(label),color:typeof item.color==='string'&&/^#[0-9a-f]{6}$/i.test(item.color)?item.color:/ชำระสะสมใหม่|รับเพิ่ม/.test(label)?PALETTE.green:/ค้างชำระ/.test(label)?PALETTE.amber:DARK});
+    return pair(label,value,{bold:/ยอดสุทธิ|ยอดตกลง|ยอดชำระ|ค้างชำระ|ยอดรวม|ชำระสะสมใหม่|รับเพิ่ม/.test(label),color:typeof item.color==='string'&&/^#[0-9a-f]{6}$/i.test(item.color)?item.color:/ชำระสะสมใหม่|รับเพิ่ม/.test(label)?PALETTE.green:/ค้างชำระ/.test(label)?PALETTE.amber:DARK});
   });
   if(ordered.length>max)out.push(small(`แสดง ${max} จาก ${ordered.length} รายการ ยังมีอีก ${ordered.length-max} รายการ`));
   return out;
@@ -729,9 +730,11 @@ function createReviewRows(booking,inventory,estimate,priceSource,verifiedAvailab
   const b=booking;if(!b)return null;
   const p=paymentInfo(b),{agreed}=p;
   const customer=customerName(b);
+  const promoSummary=formatPromoSummary(b.basePromo,b.reviewPromo);
   const priceSummary=vertical([
-    ...(typeof estimate?.total==='number'&&estimate.total!==agreed?[pair('ราคาโดยประมาณ',formatMoney(estimate.total))]:[]),
-    priceBlock('ค่าเช่ารวม',agreed,'green',priceSource==='agreed'?'ยอดที่ตกลงกับลูกค้า':priceSource==='quote'?'ยอดที่จะบันทึกตามใบเสนอราคา':'ยอดที่จะบันทึกตามราคาประมาณ'),
+    ...(promoSummary&&typeof estimate?.discountAmount==='number'&&estimate.discountAmount>0?[pair(promoSummary,'-'+formatMoney(estimate.discountAmount),{color:PALETTE.green})]:promoSummary?[pair('โปรโมชัน',promoSummary,{color:PALETTE.green})]:[]),
+    ...(typeof estimate?.total==='number'&&estimate.total!==agreed?[pair('ราคาตามเรท',formatMoney(estimate.total))]:[]),
+    priceBlock('ยอดสุทธิ',agreed,'green',priceSource==='agreed'?'ราคาตั้งเอง':priceSource==='quote'?'ตามใบเสนอราคา':'คำนวณอัตโนมัติ'),
     small(p.label,statusTone(p.status))
   ],{backgroundColor:LIGHT,cornerRadius:'8px',paddingAll:'10px',spacing:'xs'});
   return [
@@ -752,36 +755,44 @@ export function confirmCard({ title, rows, token, warnings, expiresAt, includeCu
   const customCreate=kind==='create'&&includeCustomerFields?createReviewRows(booking,inventory,estimate,source,verifiedAvailable):null;
   const differences=asArray(changes).filter(c=>String(c?.before??'')!==String(c?.after??'')&&typeof c?.label==='string'&&(!privateLabel.test(c.label)||includeCustomerFields&&bookingReviewLabels.has(c.label))).slice(0,8).map(c=>{
     const max=bookingReviewLabels.has(c.label)?400:160;
-    return vertical([small(c.label),labelText('เดิม: '+safe(c.before??'ไม่ระบุ',max),{size:'xs',color:MUTED,maxChars:max+10}),
-      labelText('ใหม่: '+safe(c.after??'ไม่ระบุ',max),{color:PALETTE.blue,weight:'bold',maxChars:max+10})]);
+    const before=safe(c.before??'ไม่ระบุ',max),after=safe(c.after??'ไม่ระบุ',max);
+    if(before.length+after.length<=28){
+      return vertical([small(c.label),{type:'text',size:'sm',wrap:true,contents:[
+        {type:'span',text:before,color:MUTED,decoration:'line-through'},
+        {type:'span',text:'  →  ',color:MUTED},
+        {type:'span',text:after,color:PALETTE.blue,weight:'bold'},
+      ]}],{spacing:'none'});
+    }
+    return vertical([small(c.label),labelText(before,{size:'xs',color:MUTED,decoration:'line-through',maxChars:max}),
+      labelText(after,{color:PALETTE.blue,weight:'bold',maxChars:max})],{spacing:'none'});
   });
-  const diffBox=differences.length?vertical(differences.flatMap((d,i)=>[...(i?[divider()]:[]),d]),{backgroundColor:LIGHT,borderColor:BORDER,borderWidth:'1px',cornerRadius:'8px',paddingAll:'9px',spacing:'xs'}):null;
+  const diffBox=differences.length?vertical(differences.flatMap((d,i)=>[...(i?[divider()]:[]),d]),{backgroundColor:LIGHT,borderColor:BORDER,borderWidth:'1px',cornerRadius:'8px',paddingAll:'10px',spacing:'xs'}):null;
   const filteredWarnings=warningList.filter(w=>!/custody\/delivery buffer|ไม่รวมวันเผื่อจัดส่ง/.test(String(w)));
   const warningBox=filteredWarnings.length?vertical([
-    ...filteredWarnings.slice(0,3).map(warning => small(`ควรตรวจ: ${safe(warning,170)}`,PALETTE.amber)),
-    ...(filteredWarnings.length > 3 ? [small(`มีอีก ${filteredWarnings.length - 3} ข้อ`,PALETTE.amber)] : []),
-  ],{backgroundColor:SURFACES.amber,borderColor:'#F0D5A6',borderWidth:'1px',cornerRadius:'8px',paddingAll:'8px',spacing:'xs'}):null;
+    ...filteredWarnings.slice(0,3).map(warning => small(safe(warning,170),PALETTE.amber)),
+    ...(filteredWarnings.length > 3 ? [small(`อีก ${filteredWarnings.length - 3} รายการ`,PALETTE.amber)] : []),
+  ],{backgroundColor:SURFACES.amber,borderColor:'#F0D5A6',borderWidth:'1px',cornerRadius:'8px',paddingAll:'9px',spacing:'xs'}):null;
   const expires=formatTime(expiresAt);
   const identityRows=kind==='edit'&&differences.length?asArray(rows).filter(row=>['ลูกค้า','ชื่อลูกค้า','กล้อง'].includes(row.label)):[];
   const reviewRows=identityRows.length?asArray(rows).filter(row=>!identityRows.includes(row)):rows;
   const contents = [
     ...(subject?[labelText(asArray(subject).length?subject.join(' · '):subject,{weight:'bold'})]:[]),
-    ...(customCreate??(kind==='edit'&&diffBox?[...genericRows(identityRows,includeCustomerFields),labelText('รายการเปลี่ยนแปลง',{weight:'bold',color:PALETTE.blue}),diffBox,divider(),...genericRows(reviewRows,includeCustomerFields)]:genericRows(rows,includeCustomerFields))),
+    ...(customCreate??(kind==='edit'&&diffBox?[...genericRows(identityRows,includeCustomerFields),diffBox,...(asArray(reviewRows).length?[...genericRows(reviewRows,includeCustomerFields)]:[])]:genericRows(rows,includeCustomerFields))),
     ...(kind!=='edit'&&diffBox?[diffBox]:[]),
     ...(warningBox?[warningBox]:[]),
-    ...(expires||!customCreate?[small(expires?(customCreate?`ยืนยันก่อน ${expires} น.`:`ยังไม่บันทึกการเปลี่ยนแปลง · ยืนยันก่อน ${expires} น.`):'ยังไม่บันทึกการเปลี่ยนแปลง')]:[]),
+    ...(expires?[small(`ยืนยันก่อน ${expires} น.`)]:!customCreate?[small('ยังไม่บันทึก')]:[]),
   ];
   const label=confirmLabel??confirmLabels[kind]??'ยืนยัน';
   const confirmation=usePostback?postbackAction(label,'confirm',token):action(label,'#ยืนยัน '+token);
   const cancellation=usePostback?postbackAction(cancelLabel??'ยกเลิกร่าง','canceldraft',token):action(cancelLabel??'ยกเลิกร่าง','#ยกเลิกร่าง '+token);
   const cancelBtn=kind==='cancel'?flexButton(cancellation,{link:true,tone:'gray'}):flexButton(cancellation);
-  return card(safe(title ?? 'ยืนยันรายการ',100),subtitle??'ร่างรอยืนยัน',contents,quick,[
+  return card(safe(title ?? 'ยืนยันรายการ',100),subtitle??'รอยืนยัน · ยังไม่บันทึก',contents,quick,[
     flexButton(confirmation,{primary:true,tone:primaryTone??(kind==='cancel'?'red':undefined)}),...(actionArray(actions).length?[buttonRow([...actionArray(actions).slice(0,1),cancellation],{links:false})]:[cancelBtn]),
   ].filter(Boolean),{tone:'amber',...(customCreate?{customHeader:[small('รอยืนยันการจอง',PALETTE.amber),labelText(cameraNames(booking,namesById(inventory)),{weight:'bold',size:'xl'}),small('ฉบับร่าง · ยังไม่ได้บันทึก')]}:{})});
 }
 export function operationResultCard({ title, rows, warning, includeCustomerFields=false, actions=[], quick=[], subtitle } = {}) {
   const contents = genericRows(rows,includeCustomerFields);
-  if (warning) contents.push(vertical([small(`ควรตรวจ: ${safe(warning,200)}`,PALETTE.amber)],{backgroundColor:SURFACES.amber,borderColor:'#F0D5A6',borderWidth:'1px',cornerRadius:'8px',paddingAll:'8px'}));
+  if (warning) contents.push(vertical([small(safe(warning,200),PALETTE.amber)],{backgroundColor:SURFACES.amber,borderColor:'#F0D5A6',borderWidth:'1px',cornerRadius:'8px',paddingAll:'9px'}));
   return card(safe(title??'ผลการดำเนินการ',100),subtitle??null,contents,quick,contextualFooter(actions,{primary:true,max:6}),{tone:'green'});
 }
 
@@ -822,7 +833,7 @@ export function filterCard({title='ตัวกรอง',subtitle='ปรับ
   const footerRows=actionArray(footer).slice(0,2);
   return card(title,subtitle,body,[...overflow,...asArray(quick)],footerRows.length?[buttonRow(footerRows,{links:true})]:[],{tone:'blue',altText:`${title} · ${subtitle}`});
 }
-export function draftCard({title='สร้างการจอง — ฉบับร่าง',summary,rows, prompt,warnings,issueDetails,actions=[],quick=[],subtitle,optionalText,primary=true}={}){
+export function draftCard({title='สร้างการจอง',summary,rows, prompt,warnings,issueDetails,actions=[],quick=[],subtitle,optionalText,primary=true}={}){
   const fields=typeof summary==='string'?[summary]:asArray(summary);
   const collected=[...fields.filter(Boolean).slice(0,6).map(x=>labelText(x,{size:'sm',maxChars:300})),...genericRows(rows,true)];
   const alerts=[...asArray(warnings),...asArray(issueDetails)].filter(Boolean).slice(0,4);
@@ -832,5 +843,5 @@ export function draftCard({title='สร้างการจอง — ฉบ�
     ...(alerts.length?[vertical(alerts.map(x=>small(x,PALETTE.amber)),{backgroundColor:SURFACES.amber,borderColor:'#F0D5A6',borderWidth:'1px',cornerRadius:'8px',paddingAll:'8px',spacing:'xs'})]:[]),
     ...(optionalText?[small(optionalText)]:[])
   ];
-  return card(title,subtitle??'ยังไม่บันทึก',body,quick,contextualFooter(actions,{primary}),{tone:'amber'});
+  return card(title,subtitle??'ฉบับร่าง · ยังไม่บันทึก',body,quick,contextualFooter(actions,{primary}),{tone:'amber'});
 }

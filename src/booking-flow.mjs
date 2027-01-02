@@ -204,7 +204,7 @@ function compactSummary(fields={},estimate=null,duration=null){
     fields.startDate?'รับ '+formatDate(fields.startDate):fields.endDate?'คืน '+formatDate(fields.endDate):duration?duration+' วัน':null;
   return [
     [fields.camera,dates].filter(Boolean).join(' · '),
-    [fields.customer,present(fields.quotedAmount)?'ยอดตกลง '+formatMoney(fields.quotedAmount):estimate!=null?'ประมาณ '+formatMoney(estimate):null].filter(Boolean).join(' · '),
+    [fields.customer,present(fields.quotedAmount)?'ยอดสุทธิ '+formatMoney(fields.quotedAmount):estimate!=null?'ยอดสุทธิ '+formatMoney(estimate):null].filter(Boolean).join(' · '),
     [fields.pickupMethod?'รับ: '+formatMethod(fields.pickupMethod,'pickup'):null,
     fields.returnMethod?'คืน: '+formatMethod(fields.returnMethod,'return'):null].filter(Boolean).join(' · ')
   ].filter(Boolean);
@@ -262,7 +262,7 @@ function receiptRows(draft,inventory,estimate,range,explicitQuote=true){
     ...(()=>{try{const t=termsSchedule({startDate:draft.startDate,endDate:draft.endDate});return [{label:'กำหนดคืน/ส่งขนส่ง',value:formatDate(t.returnDueDate)+' (วันถัดไป)'},{label:'เลื่อนวันได้ถึง',value:formatDate(t.rescheduleDeadline)},{label:'มัดจำตามเงื่อนไข',value:formatMoney(t.depositAmount)+' (คืนหลังตรวจกล้อง)'}];}catch{return [];}})(),
     ...(formatPromoSummary(draft.basePromo,draft.reviewPromo)?[{label:'โปรโมชัน',value:formatPromoSummary(draft.basePromo,draft.reviewPromo)}]:[]),
     ...(estimate.discountAmount>0?[{label:'ส่วนลดโปรโมชัน (ลดต่อยอด)',value:'-'+formatMoney(estimate.discountAmount)}]:[]),
-    {label:'ราคาเช่าประมาณ'+(estimate.lines?.some(l=>l.tier&&l.tier!=='base')?' (เรท '+estimate.lines.find(l=>l.tier&&l.tier!=='base').tier+' วัน)':''),value:formatMoney(estimate.total)},{label:explicitQuote?'ยอดตกลง':'ยอดที่จะบันทึกตามราคาประมาณ',value:formatMoney(draft.quotedAmount)},
+    ...(explicitQuote&&draft.quotedAmount!==estimate.total?[{label:'ราคาตามเรท'+(estimate.lines?.some(l=>l.tier&&l.tier!=='base')?' ('+estimate.lines.find(l=>l.tier&&l.tier!=='base').tier+' วัน)':''),value:formatMoney(estimate.total)}]:[]),{label:'ยอดสุทธิ',value:formatMoney(draft.quotedAmount)},
     ...(draft.customerContact?[{label:'ติดต่อ',value:draft.customerContact}]:[]),...(draft.address?[{label:'ที่อยู่/จุดรับ',value:draft.address}]:[]),...(draft.returnLocation?[{label:'จุดคืน',value:draft.returnLocation}]:[]),
     {label:'รหัสการจอง',value:draft.ref}
   ];
@@ -472,7 +472,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
     const warnings=clampIssues([
       ...appointmentWarnings,...sourceWarning,...(result.estimate?.promoNotes??[]),
       ...(session.seedEstimate!=null&&session.seedEstimate!==result.estimate.total?['ราคาโดยประมาณจากหน้าคำนวณ '+formatMoney(session.seedEstimate)+' → '+formatMoney(result.estimate.total)+' ตามข้อมูลล่าสุด']:[]),
-      ...(operation.explicitQuote&&changed.some(k=>['camera','startDate','endDate'].includes(k))&&!has(changes,'quotedAmount')?['ยอดตกลงเดิมยังไม่เปลี่ยน กรุณาตรวจสอบราคา']:[]),
+      ...(operation.explicitQuote&&changed.some(k=>['camera','startDate','endDate'].includes(k))&&!has(changes,'quotedAmount')?['ราคาที่ตั้งไว้เองยังไม่เปลี่ยน กรุณาตรวจสอบก่อนยืนยัน']:[]),
       ...new Set(result.availability.flatMap(x=>x.warnings).filter(w=>!String(w).includes('custody/delivery buffer'))),
       ...(fields.pickupMethod!=='In person pickup'||fields.returnMethod!=='In person pickup'?['รวมวันรับส่ง/จัดส่งไว้ในช่วงเช่าแล้วหรือยัง']:[])
     ]);
@@ -536,7 +536,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
       }
       const warnings=clampIssues([
         ...(changedRates?['ราคากล้องเปลี่ยนแล้ว ตรวจสอบราคาล่าสุดก่อนยืนยัน']:[]),
-        ...(op.draft.quotedAmount!==result.estimate.total?['ราคาที่บันทึกในร่างอาจต่างจากราคาประมาณปัจจุบัน กรุณาตรวจสอบ']:[]),
+        ...(op.draft.quotedAmount!==result.estimate.total?['ยอดสุทธิในร่างต่างจากเรทปัจจุบัน กรุณาตรวจสอบ']:[]),
         ...result.availability.flatMap(x=>x.warnings).filter(w=>!String(w).includes('custody/delivery buffer')),
         ...(op.draft.pickupMethod!=='In person pickup'||op.draft.returnMethod!=='In person pickup'?['รวมวันรับส่ง/จัดส่งไว้ในช่วงเช่าแล้วหรือยัง']:[])
       ]);

@@ -85,7 +85,7 @@ test('stock reports state, condition, price; never presents stock as date availa
   assert.match(json(msg), /฿175/);
   assert.match(json(msg), /พร้อมในคลัง/);
   assert.match(json(msg), /มีตำหนิ/);
-  assert.match(json(msg), /ไม่ได้ยืนยันว่ากล้องว่าง/);
+  assert.match(json(msg), /สถานะคลัง ≠ คิวว่างตามวันเช่า/);
   assert.doesNotMatch(json(msg), /internal-camera-id|DO NOT RENDER/);
   assert.match(json(stockCard({ inventory: [camera], filter: 'nothing' })), /ไม่พบกล้อง/);
 });
@@ -110,7 +110,7 @@ test('availability distinguishes checked from unavailable and summarizes conflic
   assert.match(json(msg), /ไม่ว่าง/);
   assert.equal((json(msg).match(/\"text\":\"1\"/g)||[]).length,2);
   assert.match(json(msg), /ติดจอง: 1–2 ม.ค. 2570/);
-  assert.match(json(msg), /ไม่ใช่การจอง/);
+  assert.match(json(msg), /แตะชื่อกล้องเพื่อดูรายละเอียด/);
   assert.doesNotMatch(json(msg), /SECRET|0800000000|internal-booking-id/);
 });
 
@@ -127,14 +127,14 @@ test('quote and revenue show distinct estimated and recorded values', () => {
   const quote = quoteCard({ days: 2, total: 350, lines: [{ cameraId: camera.id, cameraName: camera.name, pricePerDay: 175, days: 2, total: 350 }] });
   assertFlex(quote);
   assert.match(json(quote), /฿350/);
-  assert.match(json(quote), /ราคาประมาณการ/);
+  assert.match(json(quote), /ยอดสุทธิ/);
   assert.doesNotMatch(json(quote), /internal-camera-id/);
   const revenue = revenueCard({ month: '2027-01', counts: { completed: 1, renting: 2, pending: 3 }, bookedEstimate: 2000, completedEstimate: 800, recordedPayments: 50, unknownPaymentCount: 2, unknownEstimateCount: 1 });
   assertFlex(revenue);
   assert.match(json(revenue), /฿2,000/);
   assert.match(json(revenue), /฿50/);
-  assert.match(json(revenue), /มูลค่าการจอง/);
-  assert.match(json(revenue), /ไม่ใช่เดือนรับเงินจริง/);
+  assert.match(json(revenue), /ยอดจองรวม/);
+  assert.match(json(revenue), /นับตามเดือนเริ่มเช่า/);
 });
 
 test('confirm uses explicit Thai actions; confirmation and result ignore identifying labels', () => {
@@ -145,7 +145,7 @@ test('confirm uses explicit Thai actions; confirmation and result ignore identif
   const actions = confirmation.contents.footer.contents.map(item => item.action);
   assert.deepEqual(actions.map(item => item.text), ['#ยืนยัน TOKEN123', '#ยกเลิกร่าง TOKEN123']);
   assert(actions.every(item => item.label.length <= 20 && item.type === 'message'));
-  assert.match(json(confirmation), /ยังไม่บันทึกการเปลี่ยนแปลง/);
+  assert.match(json(confirmation), /ยังไม่บันทึก/);
   assert.match(json(confirmation), /B-ABC12345/);
   assert.doesNotMatch(json(confirmation), /SECRET|0800000000/);
   const result = operationResultCard({ title: 'เรียบร้อย', rows, warning: 'ตรวจอีกครั้ง' });
@@ -162,7 +162,7 @@ test('oversized confirmation remains within LINE limits and indicates omitted ro
   });
   assertFlex(msg);
   assert.match(json(msg), /แสดง 12 จาก 100/);
-  assert.match(json(msg), /มีอีก 17 ข้อ/);
+  assert.match(json(msg), /อีก 17 รายการ/);
   assert.doesNotMatch(json(msg), /รายละเอียด 99/);
 });
 
@@ -225,8 +225,8 @@ test('action-specific confirmation uses green primary and safe postback; expiry 
  const [primary,cancel]=confirmation.contents.footer.contents;
  assert.equal(primary.style,'primary');assert.equal(primary.action.type,'postback');assert.equal(primary.action.label,'ยืนยันบันทึก');
  assert.equal(new URLSearchParams(primary.action.data).get('input'),'TOKEN123');assert.equal(cancel.style,'link');assert.equal(cancel.color,'#B32635');
- assert.match(json(confirmation),/22:53 น./);assert.doesNotMatch(json(confirmation),/2026-12-31T/);assert.match(json(confirmation),/ใหม่: 10 ม.ค./);
- const revenue=revenueCard({knownOutstanding:400,unknownOutstandingCount:2,unknownPaymentCount:3});assert.match(json(revenue),/฿400/);assert.match(json(revenue),/ไม่ทราบยอดค้างชำระ 2 รายการ/);
+ assert.match(json(confirmation),/22:53 น./);assert.doesNotMatch(json(confirmation),/2026-12-31T/);assert.match(json(confirmation),/10 ม.ค./);
+ const revenue=revenueCard({knownOutstanding:400,unknownOutstandingCount:2,unknownPaymentCount:3});assert.match(json(revenue),/฿400/);assert.match(json(revenue),/ไม่ทราบยอดค้าง 2 รายการ/);
 });
 
 test('calendar pagination respects explicit limit and does not duplicate entries on next page',()=>{
@@ -270,7 +270,7 @@ test('unknown, explicit unpaid, partial, paid, exceptional and overpaid render c
   [0,200,'ยังไม่ชำระ'],
   [100,200,'ชำระบางส่วน'],
   [200,200,'ชำระครบแล้ว'],
-  [300,200,'ชำระเกินยอดตกลง'],
+  [300,200,'ชำระเกินยอด'],
   [-10,200,'ยอดชำระผิดปกติ']
  ];
  for(const [amountPaid,quotedAmount,label] of states){
@@ -281,9 +281,9 @@ test('unknown, explicit unpaid, partial, paid, exceptional and overpaid render c
  }
  const unknown=bookingDetailCard({booking:{...booking,quotedAmount:200,amountPaid:null,paymentStatus:'Unpaid'},inventory:[camera]});
  assert.doesNotMatch(bodyText(unknown),/"text":"ยังไม่ชำระ"/);
- assert.match(bodyText(unknown),/ยอดชำระสะสม/);assert.match(bodyText(unknown),/ยอดค้างชำระ/);
+ assert.match(bodyText(unknown),/ชำระแล้ว/);assert.match(bodyText(unknown),/ค้างชำระ/);
  const revenue=revenueCard({month:'2027-01',recordedPayments:0,unknownPaymentCount:4,knownOutstanding:0,unknownBalanceCount:4,exceptionalPaymentCount:1});
- assert.match(bodyText(revenue),/ไม่ได้หมายความว่าไม่ได้รับเงิน/);assert.match(bodyText(revenue),/ไม่ทราบยอดค้างชำระ 4 รายการ/);
+ assert.match(bodyText(revenue),/รวมเฉพาะยอดที่บันทึกไว้/);assert.match(bodyText(revenue),/ไม่ทราบยอดค้าง 4 รายการ/);
 });
 test('dashboard compact summary hides empty sections and keeps urgency, deduped payment and view-all',()=>{
  const section=(kind,title,bookings,extra={})=>({kind,title,bookings,...extra});
@@ -312,14 +312,14 @@ test('draft, creation review, edit and destructive confirmation clarify price an
  assertFlex(draft);assert.match(bodyText(draft),/ลูกค้าคืนกล้องด้วยวิธีใด/);assert.match(bodyText(draft),/แพรว/);
  const b={...booking,customer:'แพรว',quotedAmount:200,pickupMethod:'In person pickup'};
  const create=confirmCard({kind:'create',booking:b,inventory:[camera],estimate:{total:200},priceSource:'auto',includeCustomerFields:true,token:'x'});
- assert.match(bodyText(create),/ยอดที่จะบันทึกตามราคาประมาณ/);assert.match(bodyText(create),/เวลาไม่ระบุ/);assert.match(bodyText(create),/ยังไม่ทราบยอดชำระ/);
+ assert.match(bodyText(create),/คำนวณอัตโนมัติ/);assert.match(bodyText(create),/เวลาไม่ระบุ/);assert.match(bodyText(create),/ยังไม่ทราบยอดชำระ/);
  const agreed=confirmCard({kind:'create',booking:b,inventory:[camera],estimate:{total:300},priceSource:'agreed',includeCustomerFields:true,token:'x'});
- assert.match(bodyText(agreed),/ยอดที่ตกลงกับลูกค้า/);assert.match(bodyText(agreed),/฿300/);
+ assert.match(bodyText(agreed),/ราคาตั้งเอง/);assert.match(bodyText(agreed),/฿300/);
  const conflict=noticeCard({title:'กล้องไม่ว่าง',message:'ช่วงที่ขอ: 1–5 ม.ค.',details:[{label:'ลูกค้า',value:'แพรว'}],kind:'conflict',actions:[postbackAction('เปลี่ยนวันที่','available')]});
  assertFlex(conflict);assert.match(bodyText(conflict),/แพรว|ช่วงที่ขอ/);assert.doesNotMatch(bodyText(conflict),/object Object/);
  assert.equal(confirmCard({kind:'cancel',token:'x'}).contents.footer.contents[0].color,'#B32635');
  const diff=confirmCard({kind:'edit',token:'x',rows:[{label:'กล้อง',value:'DemoCam'},{label:'ยอดตกลง',value:200}],changes:[{label:'ช่วงเช่า',before:'8–10 ม.ค.',after:'8–11 ม.ค.'}]});
- assert(bodyText(diff).indexOf('ใหม่: 8–11 ม.ค.')<bodyText(diff).indexOf('ยอดตกลง'));
+ assert(bodyText(diff).indexOf('8–11 ม.ค.')<bodyText(diff).indexOf('ยอดตกลง'));
 });
 
 test('unified home displays live metrics and future-task dates, fixed icon URLs, not fake zeros',()=>{
