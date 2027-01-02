@@ -5,7 +5,13 @@ const units={none:0,xs:4,sm:8,md:12,lg:16,xl:20,xxl:24};
 const sizes={xxs:11,xs:12,sm:13,md:14,lg:17,xl:20,xxl:24,'3xl':28,'4xl':32,'5xl':36};
 const px=(v,f=0)=>typeof v==='number'?v:(units[v]??parseFloat(v))||f; // overwritten below on old engines
 const cssSize=(v,f)=>typeof v==='string'&&v.endsWith('%')?v:px(v,f)+'px';
-const iconUrl=url=>'/icons/'+String(url??'').split('/').at(-1).split('?')[0];
+const iconUrl=url=>{
+ const clean=String(url??'').split('?')[0];
+ const file=clean.split('/').at(-1);
+ if(clean.includes('/assets/brand/'))return '/brand/'+file;
+ if(clean.includes('/assets/cameras/'))return '/cameras/'+file;
+ return '/icons/'+file;
+};
 const element=(tag,className)=>Object.assign(document.createElement(tag),{className});
 let busy=false;
 function actionOn(el,action){
@@ -40,7 +46,7 @@ function render(n,parentLayout='vertical'){
   if(parentLayout==='horizontal'){s.width='1px';s.alignSelf='stretch';}else{s.height='1px';}
  }
  else if(n.type==='button'){el.classList.add('flexbutton');s.minHeight=n.height==='sm'?'40px':'48px';s.backgroundColor=n.style==='primary'?n.color??'#22a65a':n.style==='link'?'transparent':n.color??'#f5f4f0';if(n.style!=='primary'&&n.style!=='link')s.border='1px solid #e4e0d9';s.color=n.style==='primary'?'white':n.style==='link'?n.color??'#2d4034':'#262520';el.textContent=n.action?.label??''}
- else if(n.type==='image'||n.type==='icon'){const img=element('img','iconnode');img.src=iconUrl(n.url);img.alt='';img.style.width=cssSize(n.size??n.width,n.type==='icon'?20:36);img.style.height=img.style.width;if(n.size==='full')img.style.width='100%';el.append(img);if(n.flex===0)s.flex='0 0 auto'}
+ else if(n.type==='image'||n.type==='icon'){const img=element('img','iconnode');img.src=iconUrl(n.url);img.alt='';img.style.objectFit=n.aspectMode==='cover'?'cover':'contain';if(n.size==='full'){img.style.width='100%';img.style.height='auto';s.width='100%';}else{img.style.width=cssSize(n.size??n.width,n.type==='icon'?20:36);if(!n.aspectRatio)img.style.height=img.style.width;}if(n.aspectRatio){const [rw,rh]=String(n.aspectRatio).split(':').map(Number);if(rw&&rh)img.style.aspectRatio=`${rw} / ${rh}`;}if(n.cornerRadius)img.style.borderRadius=n.cornerRadius;el.append(img);if(n.flex===0)s.flex='0 0 auto'}
  else if(n.type==='filler'||n.type==='spacer'){s.flex='1'}
  else if(n.type==='bubble'){
   el.classList.add('bubble');s.width=({nano:120,micro:160,kilo:240,mega:300,giga:350,deca:400,hecto:500}[n.size]??300)+'px';
@@ -64,7 +70,7 @@ function show(result){
  requestAnimationFrame(()=>{$('diagnostics').textContent=[...document.querySelectorAll('.textnode.nowrap,.flexbutton')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>'Possible label clipping: '+e.textContent).join('\n')||'No nowrap text clipping detected in this preview.';});
 }
 async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error);return data}
-async function event(input,date){if(busy)return;busy=true;const scrollBehavior=window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';try{const outgoing=element('div','outgoing');outgoing.textContent=typeof input==='string'?input:input.type==='message'?input.text:input.label+(date?' · '+date:'');$('messages').append(outgoing);outgoing.scrollIntoView({behavior:scrollBehavior,block:'nearest'});const res=await api('/event',{input,date,staff:$('staff').value,chat:$('chat').value});show(res);$('messages').lastElementChild?.scrollIntoView({behavior:scrollBehavior,block:'end'});}catch(e){$('status').textContent=e.message}finally{busy=false}}
+async function event(input,date){if(busy)return;busy=true;const scrollBehavior=window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth';try{const bubbleText=typeof input==='string'?input:input.type==='message'?input.text:input.type==='postback'?(input.displayText??null):null;if(bubbleText){const outgoing=element('div','outgoing');outgoing.textContent=bubbleText;$('messages').append(outgoing);outgoing.scrollIntoView({behavior:scrollBehavior,block:'nearest'});}const res=await api('/event',{input,date,staff:$('staff').value,chat:$('chat').value});show(res);$('messages').lastElementChild?.scrollIntoView({behavior:scrollBehavior,block:'end'});}catch(e){$('status').textContent=e.message}finally{busy=false}}
 async function tap(action){if(action.type==='uri'){$('status').textContent='External link disabled in synthetic QA: '+action.label;return}if(action.type==='datetimepicker'){
  const dlg=$('picker');$('date').value=action.initial??'2027-01-08';$('date').min=action.min??'';$('date').max=action.max??'';dlg.showModal();dlg.addEventListener('close',()=>{if(dlg.returnValue==='ok')event(action,$('date').value)},{once:true});return}
  return event(action)}

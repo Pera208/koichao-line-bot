@@ -55,14 +55,14 @@ test('stock pagination, status filtering and camera detail navigation use author
  const h=harness(),m=await h.handle('stock');
  assert(json(m).includes('12 ตัว'));assert(findActions(m,'inventorydetail').length);
  const next=findActions(m,'stock').find(a=>a.label==='หน้าถัดไป');assert(next);
- const page=await h.flow.handle(next,{source:src});assert(json(page).includes('Canon FTb'));assert(!json(page).includes('Cam 11'));
+ const page=await h.flow.handle(next,{source:src});assert(json(page).includes('Instax Mini 12'));assert(!json(page).includes('Cam 11'));
  const maintained=await h.handle('stock','Maintenance');assert(json(maintained).includes('Fujifilm Super 120az'));assert(!json(maintained).includes('Canon FTb'));
  const detail=await h.handle('inventorydetail','Canon FTb');
  assert.equal((await bookingSeed(h,detail)).camera,'Canon FTb');assert(findActions(detail,'quote-context').length);
 });
 test('availability shows free cameras first and retains exception filtering and date shortcuts',async()=>{
  const h=harness(),m=await h.handle('available','2027-01-05 | 2027-01-06'),s=json(m);
- assert.equal(m.type,'flex');assert(s.includes('ไม่ว่าง'));assert(s.includes('Cam 10'));assert(!s.includes('Canon FTb'));assert(findActions(m,'available').some(a=>a.label==='หน้าถัดไป'));
+ assert.equal(m.type,'flex');assert(s.includes('ไม่ว่าง'));assert(s.includes('Cam 10'));assert(!s.includes('Instax Mini 12'));assert(findActions(m,'available').some(a=>a.label==='หน้าถัดไป'));
  const advanced=await h.flow.handle(findActions(m,'available-filter')[0],{source:src});const unavailable=await h.flow.handle(findActions(advanced,'available').find(a=>a.label==='กล้องไม่ว่าง'),{source:src});const us=json(unavailable);assert(us.includes('เลยกำหนดคืน'));assert(us.includes('กล้องไม่พร้อมใช้งาน'));assert(us.includes('Canon FTb'));assert(!us.includes('Cam 10'));
  assert(findActions(unavailable,'conflicts').length||findActions(unavailable,'read-jump').some(a=>a.label==='ดูคิว'));
  const targeted=await h.handle('available','2027-01-10 | 2027-01-10 | Instax Mini 12');
@@ -251,15 +251,27 @@ test('availability metrics open scoped status filters with unchanged date and to
  assert.equal(metricValue(filtered,'ว่างให้เช่า'),metricValue(m,'ว่างให้เช่า'));
  assert.equal(metricValue(filtered,'ไม่ว่าง'),metricValue(m,'ไม่ว่าง'));
 });
-test('default schedule surfaces overdue active bookings from prior months first',async()=>{
+test('default schedule surfaces overdue active bookings from prior months first and defaults to all active across all dates',async()=>{
  const priorOverdue={id:'old-ovd',ref:'KC-OLD-OVD',cameraIds:['c0'],customer:'Prior month overdue',startDate:'2026-12-01',endDate:'2026-12-03',status:'Renting',quotedAmount:300,amountPaid:0};
  const current={id:'cur',ref:'KC-CUR',cameraIds:['c1'],customer:'Current booking',startDate:'2027-01-10',endDate:'2027-01-11',status:'Pending',quotedAmount:350,amountPaid:0};
- const h=harness(undefined,{bookings:[current,priorOverdue]});
+ const farFuture={id:'far',ref:'KC-FAR',cameraIds:['c1'],customer:'Far future booking',startDate:'2027-04-10',endDate:'2027-04-12',status:'Pending',quotedAmount:525,amountPaid:0};
+ const done={id:'done',ref:'KC-DONE',cameraIds:['c1'],customer:'Completed booking',startDate:'2027-01-06',endDate:'2027-01-07',status:'Completed',quotedAmount:350,amountPaid:350};
+ const cancelled={id:'can',ref:'KC-CAN',cameraIds:['c1'],customer:'Cancelled booking',startDate:'2027-01-08',endDate:'2027-01-09',status:'Cancelled',quotedAmount:350,amountPaid:0};
+ const h=harness(undefined,{bookings:[current,farFuture,done,cancelled,priorOverdue]});
  const schedule=await h.handle('calendar');
  const rendered=json(schedule);
+ assert(rendered.includes('ทุกช่วงเวลา'));
  assert(rendered.includes('Prior month overdue'));
  assert(rendered.includes('Current booking'));
+ assert(rendered.includes('Far future booking'));
+ assert(!rendered.includes('Completed booking'));
+ assert(!rendered.includes('Cancelled booking'));
  assert(rendered.indexOf('Prior month overdue')<rendered.indexOf('Current booking'));
+ assert(rendered.indexOf('Current booking')<rendered.indexOf('Far future booking'));
+ const dateBtn=findActions(schedule,'calendar-filter').find(a=>a.label==='เปลี่ยนช่วงวัน');
+ assert(dateBtn);
+ const datesPanel=await h.flow.handle(dateBtn,{source:src});
+ assert(json(datesPanel).includes('✓ ทุกช่วงเวลา'));
 });
 test('calendarFilter preserves page, honors handover basis count, and uses info tone',async()=>{
  const rows=Array.from({length:8},(_,i)=>({id:'pg'+i,ref:'PG-'+i,cameraIds:['c1'],customer:'Page '+i,startDate:'2027-01-'+String(10+i).padStart(2,'0'),endDate:'2027-01-'+String(10+i).padStart(2,'0'),status:'Pending',quotedAmount:175,amountPaid:0}));

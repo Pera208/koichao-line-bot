@@ -1,7 +1,7 @@
 // Display-only LINE messages. Domain checks and authorization belong to the caller.
 // Staff-only detail views intentionally render selected customer fields, not raw records.
 import {derivePaymentState,formatPromoSummary,resolveDailyRate,returnDueDateFor} from './rental-domain.mjs';
-const MAX_LIST_ROWS = 8;
+const MAX_LIST_ROWS = 10;
 const MAX_GENERIC_ROWS = 12;
 const MAX_QUICK_ACTIONS = 13;
 const DARK = '#262520';
@@ -154,10 +154,10 @@ function listRows(values, limit, render, start=0) {
 const action = (label, text) => ({ type: 'message', label: safe(label, 20), text: safe(text, 300) });
 // NOTE: use short stable refs / IDs for postback input. An encoded LINE data field
 // has a 300-char limit; never truncate a routing parameter and act on a different record.
-export function postbackAction(label, intent, input='') {
+export function postbackAction(label, intent, input='', displayText) {
   if(typeof intent!=='string'||!/^[-_a-z0-9]+$/i.test(intent))return null;
   const data=new URLSearchParams({action:intent,...(input!==''?{input:String(input)}:{})}).toString();
-  return data.length<=300?{type:'postback',label:safe(label,20),data}:null;
+  return data.length<=300?{type:'postback',label:safe(label,20),data,displayText:safe(displayText??label,300)}:null;
 }
 export function uriAction(label,uri) {
   try{
@@ -229,6 +229,52 @@ function contextualFooter(actions,{primary=true,max=6}={}) {
 function horizontal(items,opts={}){return {type:'box',layout:'horizontal',spacing:'sm',contents:items.filter(Boolean),...opts};}
 const NAV_ICON_ROOT='https://raw.githubusercontent.com/Pera208/koichao-line-bot/c361b649cc08a2c14ff03504bdf6d345a91046a6/assets/icons/';
 const DETAIL_ICON_ROOT='https://raw.githubusercontent.com/Pera208/koichao-line-bot/main/assets/icons/';
+const BRAND_LOGO_URL='https://raw.githubusercontent.com/Pera208/koichao-line-bot/main/assets/brand/koichao-logo.png';
+const CAMERA_PHOTO_ROOT='https://raw.githubusercontent.com/Pera208/koichao-line-bot/main/assets/cameras/';
+const CAMERA_PHOTO_SLUGS=[
+  ['canon powershot a2300','canon-powershot-a2300'],
+  ['fujifilm finepix j10','fujifilm-finepix-j10'],
+  ['fujifilm super 120az','fujifilm-super-120az'],
+  ['instax mini 12','instax-mini-12'],
+  ['instax mini 9','instax-mini-9'],
+  ['nikon coolpix s2600','nikon-coolpix-s2600'],
+  ['nikon coolpix s6','nikon-coolpix-s6'],
+  ['samsung dv 300f','samsung-dv-300f'],
+  ['samsung dv300f','samsung-dv-300f'],
+  ['samsung vega 77i','samsung-vega-77i'],
+];
+export function cameraPhotoUrl(name){
+  const clean=String(name??'').trim().toLowerCase().replace(/\s+/g,' ');
+  if(!clean)return null;
+  for(const [key,slug] of CAMERA_PHOTO_SLUGS){
+    if(clean===key||clean.includes(key))return CAMERA_PHOTO_ROOT+slug+'.jpg';
+  }
+  return null;
+}
+function cameraThumb(url,size=44,{bg=WHITE,radius='8px',pad=2,border=BORDER}={}){
+  if(!url)return null;
+  const inner=Math.max(24,size-pad*2);
+  return vertical([{type:'image',url,size:inner+'px',aspectRatio:'1:1',aspectMode:'fit',align:'center',gravity:'center'}],{
+    flex:0,width:size+'px',height:size+'px',backgroundColor:bg,borderColor:border,borderWidth:'1px',
+    cornerRadius:radius,justifyContent:'center',alignItems:'center',
+  });
+}
+function bookingCameraPhotos(booking,byId,rows){
+  const urls=[];
+  const add=name=>{const url=cameraPhotoUrl(name);if(url&&!urls.includes(url))urls.push(url);};
+  for(const id of asArray(booking?.cameraIds))add(byId?.get?.(id));
+  if(!urls.length&&typeof booking?.camera==='string')for(const part of booking.camera.split('+'))add(part);
+  if(!urls.length&&Array.isArray(rows)){
+    const row=rows.find(r=>r?.label==='กล้อง'&&typeof r?.value==='string');
+    if(row)for(const part of row.value.split('+'))add(part);
+  }
+  return urls;
+}
+function headerPhotoNode(urls,size=72){
+  if(!urls?.length)return null;
+  if(urls.length===1)return cameraThumb(urls[0],size,{bg:WHITE,radius:'12px',pad:4});
+  return horizontal(urls.slice(0,2).map(u=>cameraThumb(u,48,{bg:WHITE,radius:'8px',pad:2})),{flex:0,spacing:'xs',alignItems:'center'});
+}
 const DETAIL_ICONS=new Set(['phone','map-pin']);
 function icon(name,size=20){return {type:'image',url:(DETAIL_ICONS.has(name)?DETAIL_ICON_ROOT:NAV_ICON_ROOT)+name+'.png',size:size+'px',aspectRatio:'1:1',aspectMode:'fit',align:'center',gravity:'center',flex:0};}
 function chevron(){return labelText('›',{size:'lg',color:MUTED,flex:0,gravity:'center'});}
@@ -247,26 +293,88 @@ function metric(label,value,tone,act,{surface=false}={}){
  return vertical([small(label),labelText(count(value),{size:'xxl',weight:'bold',color:PALETTE[tone]??DARK})],{flex:1,spacing:'xs',...(surface?{backgroundColor:tone==='gray'?SURFACES.gray:(SURFACES[tone]??SURFACES.gray),cornerRadius:'8px',paddingAll:'9px'}:{}),...(action?{action}: {})});
 }
 function badge(text,tone='gray'){return labelText(text,{size:'xs',color:PALETTE[tone]??MUTED,weight:'bold',align:'end',flex:0});}
-function statusPill(text,tone='gray'){return {type:'box',layout:'vertical',flex:0,backgroundColor:SURFACES[tone]??SURFACES.gray,cornerRadius:'6px',paddingTop:'2px',paddingBottom:'2px',paddingStart:'7px',paddingEnd:'7px',justifyContent:'center',alignItems:'center',contents:[labelText(text,{size:'xs',color:PALETTE[tone]??MUTED,weight:'bold',align:'center',flex:0,wrap:false})]};}
+function statusPill(text,tone='gray',{solid=false}={}){const bg=solid?(PALETTE[tone]??MUTED):(SURFACES[tone]??SURFACES.gray);const color=solid?WHITE:(PALETTE[tone]??MUTED);return {type:'box',layout:'vertical',flex:0,backgroundColor:bg,cornerRadius:solid?'8px':'6px',paddingTop:solid?'3px':'2px',paddingBottom:solid?'3px':'2px',paddingStart:solid?'9px':'7px',paddingEnd:solid?'9px':'7px',justifyContent:'center',alignItems:'center',contents:[labelText(text,{size:'xs',color,weight:'bold',align:'center',flex:0,wrap:false})]};}
 function findAction(links,regexp){return actionArray(links).find(a=>regexp.test(a.label))??null;}
-function relabel(act,label){return act?{...act,label}:null;}
+function relabel(act,label){return act?{...act,label:safe(label,20),...(act.type==='postback'?{displayText:safe(label,300)}:{})}:null;}
 function actionKey(a){return a?.type+':'+(a?.data??a?.text??a?.uri??a?.label);}
 function collectActions(node,out=new Set()){if(!node||typeof node!=='object')return out;if(node.action)out.add(actionKey(node.action));for(const key of ['header','body','footer','hero'])if(node[key])collectActions(node[key],out);for(const child of Array.isArray(node.contents)?node.contents:[])collectActions(child,out);return out;}
 export function textMessage(text) {
   return { type: 'text', text: safe(text, 5000) };
 }
 const iconRoot='https://raw.githubusercontent.com/Pera208/koichao-line-bot/f1e60640da32f2d47b16f70be61f87c81ee34e89/assets/icons/';
-const quickIcons=new Map([['#เมนู','menu'],['#วันนี้','today'],['#เช็กกล้องว่าง','available'],['#สต็อกกล้อง','stock'],['#ตารางเช่า','calendar'],['#จองกล้อง','book'],['#คำนวณราคา','quote'],['#แก้ไขการจอง','edit'],['#รับกล้อง','pickup'],['#คืนกล้อง','return'],['#ชำระเงิน','payment'],['#สรุปรายได้','revenue'],['#แบบฟอร์มจอง','today'],['#ถามร้าน','chat']]);
+const BASE_ICONS=new Set(['book','available','calendar','quote','pickup','return','edit','payment','today','revenue','stock','help','menu','incomplete','chat','offline']);
+const NAV_ICONS=new Set(['calendar-plus','calendar-plus-light','calendar-search','camera','brand-camera','arrow-up-right','arrow-down-left','wallet','clock']);
+function iconUrlFor(name){
+  if(!name)return null;
+  if(BASE_ICONS.has(name))return iconRoot+name+'.png';
+  if(NAV_ICONS.has(name))return NAV_ICON_ROOT+name+'.png';
+  return DETAIL_ICON_ROOT+name+'.png';
+}
+const quickIcons=new Map([['#เมนู','menu'],['#วันนี้','today'],['#เช็กกล้องว่าง','available'],['#สต็อกกล้อง','stock'],['#คลังกล้อง','camera'],['#ตารางเช่า','calendar'],['#จองกล้อง','book'],['#คำนวณราคา','quote'],['#แก้ไขการจอง','edit'],['#รับกล้อง','pickup'],['#ส่งมอบกล้อง','arrow-up-right'],['#คืนกล้อง','return'],['#รับคืนกล้อง','arrow-down-left'],['#ชำระเงิน','payment'],['#การเงิน','wallet'],['#สรุปรายได้','revenue'],['#แบบฟอร์มจอง','today'],['#ถามร้าน','chat'],['#ช่วยเหลือ','help'],['#ยกเลิก','x'],['#ยกเลิกร่าง','x']]);
+function quickIconName(act){
+  if(!act)return null;
+  if(act.type==='datetimepicker')return 'calendar';
+  if(act.type==='message'){
+    const key=String(act.text??'').split(/\s+/)[0];
+    if(quickIcons.has(key))return quickIcons.get(key);
+  }
+  const label=String(act.label??'').trim();
+  const verb=intentOf(act)??'';
+  if(/^ลอง/.test(label))return 'refresh';
+  if(/^ยกเลิก/.test(label)||['cancel-workflow','cancelinput','canceldraft','cancelbooking'].includes(verb))return 'x';
+  if(label==='หน้าก่อน')return 'arrow-left';
+  if(label==='หน้าถัดไป')return 'arrow-right';
+  if(/^(?:กลับ|ย้อนกลับ)/.test(label))return label==='กลับเมนู'?'menu':'arrow-left';
+  if(/^(?:เปลี่ยนช่วงวัน|เลือกช่วงวัน|เลือกช่วงอื่น)$/.test(label))return 'calendar';
+  if(label==='ตัวกรอง'||verb.endsWith('-filter'))return 'filter';
+  if(label==='ค้นหา'||verb.endsWith('-search'))return 'available';
+  if(label==='เกินกำหนด')return 'incomplete';
+  if(verb==='menu')return 'menu';
+  if(verb==='calendar'||verb==='allbookings')return 'calendar';
+  if(verb==='today')return 'today';
+  if(['available','available-context','available-ranges','conflicts'].includes(verb))return 'calendar-search';
+  if(verb==='stock'||verb==='inventorydetail')return 'camera';
+  if(['quote','quote-context','quote-available'].includes(verb))return 'quote';
+  if(verb==='select-pickup'||verb==='pickup')return 'arrow-up-right';
+  if(verb==='select-return'||verb==='return')return 'arrow-down-left';
+  if(['select-payment','payment','finance'].includes(verb))return 'wallet';
+  if(verb==='revenue'||verb==='revenue-context')return 'revenue';
+  if(['select-edit','edit','editdraft'].includes(verb))return 'edit';
+  if(['book','book-context','booking-resume'].includes(verb))return 'calendar-plus';
+  if(verb==='bookform')return 'today';
+  if(verb==='bookingdetails')return 'available';
+  if(verb==='businessquery')return 'chat';
+  if(verb==='booking-choice'){
+    if(/รับเอง|คืนเอง/.test(label))return 'map-pin';
+    if(/ข้าม|ไม่ระบุ/.test(label))return 'arrow-right';
+    return 'calendar';
+  }
+  if(verb==='read-jump'){
+    if(/จอง/.test(label))return 'calendar-plus';
+    if(/ราคา/.test(label))return 'quote';
+    if(/ดูคิว|ว่าง/.test(label))return 'calendar-search';
+    if(/ชำระ/.test(label))return 'wallet';
+    if(/ส่งมอบ/.test(label))return 'arrow-up-right';
+    if(/รับคืน/.test(label))return 'arrow-down-left';
+    if(/แก้/.test(label))return 'edit';
+  }
+  return 'arrow-right';
+}
 export function quickAction(label, text) {
-  const key=String(text).split(/\s+/)[0], icon=quickIcons.get(key);
-  return { type: 'action', ...(icon?{imageUrl:iconRoot+icon+'.png'}:{}), action: action(label, text) };
+  const key=String(text).split(/\s+/)[0], url=iconUrlFor(quickIcons.get(key));
+  return { type: 'action', ...(url?{imageUrl:url}:{}), action: action(label, text) };
 }
 export function dateAction(label, intent, initial, input='') {
   return {type:'action',imageUrl:iconRoot+'calendar.png',action:{type:'datetimepicker',label:safe(label,20),data:new URLSearchParams({action:intent,...(input?{input}: {})}).toString(),mode:'date',...(initial?{initial}: {})}};
 }
 const menu = () => quickAction('กลับเมนู', '#เมนู');
 export function withQuick(message, actions = []) {
-  const compact = asArray(actions).filter(Boolean).map(item=>item.type==='action'?item:{type:'action',action:item});
+  const compact = asArray(actions).filter(Boolean).map(item=>{
+    const wrapped=item.type==='action'?item:{type:'action',action:item};
+    if(wrapped.imageUrl)return wrapped;
+    const url=iconUrlFor(quickIconName(wrapped.action));
+    return url?{...wrapped,imageUrl:url}:wrapped;
+  });
   const attached=collectActions(message.contents),seen=new Set(),seenLabels=new Set(['กลับเมนู']);
   const unique=compact.filter(item=>{
     const a=item.action;
@@ -318,7 +426,7 @@ export function mainMenuCard({today,metrics,summary,metricActions={},nextTask,re
     ...Array.from({length:3},(_,i)=>horizontal(nav.slice(i*2,i*2+2).map(([label,intent,name])=>tile(action(label,intent),name)),{spacing:'xs'})),divider(),
     tappable([icon('wallet',19),labelText('รายได้และการชำระเงิน',{weight:'bold',flex:1})],action('รายได้และการชำระเงิน','#การเงิน')),
     horizontal([tile(action('ถามร้าน','#ถามร้าน'),'chat',{inline:true,subtle:true}),tile(action('ช่วยเหลือ','#ช่วยเหลือ'),'help',{inline:true,subtle:true})],{spacing:'xs'}),...contextualFooter(actions,{primary:false})];
-  const header=[horizontal([vertical([labelText('📷',{size:'xl',align:'center'})],{flex:0,width:'40px',height:'40px',backgroundColor:SURFACES.green,borderColor:'#CDE4D6',borderWidth:'1px',cornerRadius:'10px',justifyContent:'center',alignItems:'center'}),vertical([labelText('ค่อยเช่า',{weight:'bold',size:'xxl'}),small('ระบบจัดการร้าน')],{flex:1,spacing:'none'})],{alignItems:'center',spacing:'sm'})];
+  const header=[horizontal([vertical([{type:'image',url:BRAND_LOGO_URL,size:'40px',aspectRatio:'1:1',aspectMode:'fit',align:'center',gravity:'center'}],{flex:0,width:'46px',height:'46px',backgroundColor:WHITE,borderColor:BORDER,borderWidth:'1px',cornerRadius:'10px',justifyContent:'center',alignItems:'center'}),vertical([labelText('ค่อยเช่า',{weight:'bold',size:'xxl'}),small('ระบบจัดการร้าน')],{flex:1,spacing:'none'})],{alignItems:'center',spacing:'sm'})];
   return card('ค่อยเช่า 📷',null,body,quick??[],[],{showMenu:false,customHeader:header,altText:'ค่อยเช่า 📷 · เมนูจัดการร้าน'});
 }
 export function financeMenuCard({actions,summary,quick=[]}={}){
@@ -360,7 +468,8 @@ export function stockCard({ inventory, totals, filter, filterSummary, emptyText,
     const selection=detail?.label?.includes('เอากล้องนี้ออก')?'เลือกแล้ว':detail?.label?.includes('เลือกกล้องนี้')?'เลือก':null;
     const physical=camera.physicalStatus??camera.status;
     const sub=detailLine(camera.category??camera.type,noteworthyCondition(camera.condition),formatMoney(camera.pricePerDay)+'/วัน',formatStatus(physical));
-    return vertical([tappable([icon('camera',23),vertical([labelText(safe(camera.name,140),{weight:'bold'}),small(sub)],{flex:1}),badge(selection??(available===true?'ว่างวันนี้':available===false?(camera.operationalLabel?.includes('ติดจอง')?'ติดจอง':'ไม่ว่าง'):camera.operationalLabel??'ยังไม่เช็ก'),selection?(selection==='เลือกแล้ว'?'green':'blue'):available===true?'green':available===false?'amber':'gray')],detail),
+    const photo=cameraThumb(cameraPhotoUrl(camera.name),54,{bg:LIGHT,radius:'10px',pad:4})??icon('camera',23);
+    return vertical([tappable([photo,vertical([labelText(safe(camera.name,140),{weight:'bold'}),small(sub)],{flex:1}),badge(selection??(available===true?'ว่างวันนี้':available===false?(camera.operationalLabel?.includes('ติดจอง')?'ติดจอง':'ไม่ว่าง'):camera.operationalLabel??'ยังไม่เช็ก'),selection?(selection==='เลือกแล้ว'?'green':'blue'):available===true?'green':available===false?'amber':'gray')],detail,{alignItems:'center'}),
        ...(links.length>1?[rowActions(links.filter(a=>a!==detail),{max:2})]:[])]);
   },offset));
   if(!cameras.length) contents.push(labelText(emptyText??'ไม่พบกล้องที่ตรงกับตัวกรอง ลองเปลี่ยนตัวกรอง'));
@@ -378,7 +487,7 @@ function reasonLabel(reason) {
   if(/สถานะกล้องไม่ชัดเจน/.test(reason))return 'สถานะกล้องไม่ชัดเจน';
   return safe(reason,120);
 }
-export function availabilityCard({ startDate, endDate, results, totals, filterSummary, emptyText, offset=0, limit=6, actionFor, metricActions={}, actions=[], quick } = {}) {
+export function availabilityCard({ startDate, endDate, results, totals, filterSummary, emptyText, offset=0, limit=10, actionFor, metricActions={}, actions=[], quick } = {}) {
   // Staff primarily use availability to find a camera to rent. Show free rows
   // first, while the summary and conflict filter preserve blocked exceptions.
   const entries = [...asArray(results)].sort((a,b)=>Number(b?.available===true)-Number(a?.available===true));
@@ -414,7 +523,9 @@ export function availabilityCard({ startDate, endDate, results, totals, filterSu
     const remaining=links.filter(a=>a!==main).filter(a=>available||a!==detail);
     const rowActionList=available?remaining.filter(a=>a!==detail).slice(0,2).map(a=>relabel(a,/จอง/.test(a.label)?'จอง':'ราคา')):remaining.slice(0,1);
     const pills=rowActionList.map((act,i)=>pill(act,{tone:available&&(/จอง/.test(act.label)||i===0)?'green':'neutral',compact:true,tight:true,wrap:false,flex:0})).filter(Boolean);
-    const row=pills.length?horizontal([info,horizontal(pills,{flex:0,spacing:'xs',alignItems:'center'})],{alignItems:'center',spacing:'sm'}):info;
+    const photo=cameraThumb(cameraPhotoUrl(entry.camera?.name??entry.camera),40,{bg:WHITE,radius:'8px',pad:2});
+    const rowParts=[photo,info,pills.length?horizontal(pills,{flex:0,spacing:'xs',alignItems:'center'}):null].filter(Boolean);
+    const row=rowParts.length>1?horizontal(rowParts,{alignItems:'center',spacing:'xs'}):info;
     const critical=asArray(entry.warnings).filter(w=>!/custody\/delivery buffer|ช่วงวันที่รวมวันแรก|เผื่อเวลารับส่ง|ไม่รวมวันเผื่อจัดส่ง/.test(String(w))).slice(0,1);
     return critical.length?vertical([row,...critical.map(w=>small(w,PALETTE.amber))],{spacing:'xs'}):row;
   },offset));
@@ -467,11 +578,12 @@ function bookingLine(booking,byId,{bookingRef,includeCustomerFields=false,action
   const directAction=allLinks.find(a=>a!==primary)??null;
   const parts=dayParts(eventDate);
   const dateBox=parts?vertical([small(MONTHS_SHORT[parts.month-1]),labelText(String(parts.day),{size:'xl',weight:'bold',align:'center'})],{flex:0,width:'44px',height:'48px',backgroundColor:SURFACES[overdue?'red':statusKey(booking.status)==='pending'?'amber':'gray'],...(overdue?{borderColor:'#F1C6CA',borderWidth:'1px'}:{}),cornerRadius:'8px',paddingAll:'4px',alignItems:'center',justifyContent:'center'}):null;
+  const photo=cameraThumb(bookingCameraPhotos(booking,byId)[0],38,{bg:WHITE,radius:'7px',pad:2});
   if(compact){
     const method=formatMethod(useReturn?booking.returnMethod:booking.pickupMethod,eventKind);
     const meta=kind==='payment'?paymentSummary(p):kind==='logistics'?booking.logisticsNote??booking.logisticsLabel??'ข้อมูลนัดรับส่งไม่ครบ':detailLine(times?times+' น.':'เวลาไม่ระบุ',method);
     const topLine=lateLabel?horizontal([labelText(name,{weight:'bold',flex:1}),badge(lateLabel,'red')],{alignItems:'center'}):labelText(name,{weight:'bold'});
-    const row=tappable([dateBox,vertical([topLine,small(detailLine(customer,meta),kind==='payment'?statusTone(p.status):MUTED),...(kind!=='payment'&&p.status!=='Paid'?[small(pay,statusTone(p.status))]:[])],{flex:1,spacing:'xs'})],primary,{alignItems:'center',paddingTop:'3px',paddingBottom:'3px'});
+    const row=tappable([dateBox,photo,vertical([topLine,small(detailLine(customer,meta),kind==='payment'?statusTone(p.status):MUTED),...(kind!=='payment'&&p.status!=='Paid'?[small(pay,statusTone(p.status))]:[])],{flex:1,spacing:'xs'})],primary,{alignItems:'center',spacing:'xs',paddingTop:'3px',paddingBottom:'3px'});
     return showDirect&&directAction?vertical([row,pill(directAction,{tone:'green',compact:true})],{spacing:'xs'}):row;
   }
   const details=vertical([
@@ -483,7 +595,7 @@ function bookingLine(booking,byId,{bookingRef,includeCustomerFields=false,action
     ...(groupLabel?[small(groupLabel)]:[]),...(ref&&(showRef??!allLinks.length)?[small('รหัส '+safe(ref,32))]:[])
   ],{flex:1,spacing:'none'});
   return vertical([
-    tappable([dateBox,details],primary,{alignItems:'center',paddingTop:'3px',paddingBottom:'3px'}),
+    tappable([dateBox,photo,details],primary,{alignItems:'center',spacing:'xs',paddingTop:'3px',paddingBottom:'3px'}),
     ...(directAction?[pill(directAction,{tone:kind!=='schedule'||/ส่งมอบ|รับคืน/.test(directAction.label)?'green':'neutral',compact:true})]:[]),
   ],{spacing:'xs'});
 }
@@ -496,7 +608,7 @@ export function calendarCard({ startDate, endDate, bookings, inventory, bookingR
   ]),offset)];
   if (!active.length) contents.push(labelText(emptyText??'ไม่พบรายการจองที่ตรงกับตัวกรอง ลองปรับช่วงเวลาหรือสถานะ'));
   if(invalidCount)contents.push(small(`มี ${invalidCount} รายการที่ข้อมูลวันที่หรือกล้องไม่ครบ กรุณาตรวจใน Notion`,PALETTE.amber));
-  return card(title??(all?'รายการจองทั้งหมด':'ตารางเช่า'), all?`พบ ${active.length} รายการ`:detailLine(formatDateRange(startDate,endDate),`พบ ${active.length} รายการ`), contents, quick??[
+  return card(title??(all?'รายการจองทั้งหมด':'ตารางเช่า'), all?`ทุกช่วงเวลา · พบ ${active.length} รายการ`:detailLine(formatDateRange(startDate,endDate),`พบ ${active.length} รายการ`), contents, quick??[
     quickAction(all?'ช่วงถัดไป':'ดูรายการทั้งหมด', all?'#ตารางเช่า':'#ตารางเช่า ทั้งหมด'), quickAction('เช็กกล้องว่าง', '#เช็กกล้องว่าง'), quickAction('สต็อกกล้อง', '#สต็อกกล้อง'),
   ],listFooter(actions,quick));
 }
@@ -573,7 +685,9 @@ export function cameraDetailCard({camera,availabilityToday,selectedAvailability,
   const nextDate=nextAvailableDate??camera.nextAvailableDate;
   const reason=Array.isArray(result?.reasons)?result.reasons.map(reasonLabel).filter(Boolean).join(' · '):'';
   const tierText=[camera.pricePerDay3Plus!=null?`3+: ${formatMoney(camera.pricePerDay3Plus)}`:null,camera.pricePerDay5Plus!=null?`5+: ${formatMoney(camera.pricePerDay5Plus)}`:null,camera.pricePerDay7Plus!=null?`7+: ${formatMoney(camera.pricePerDay7Plus)}`:null].filter(Boolean).join(' · ');
-  const contents=[statusText(physical),pair('ราคาเช่าพื้นฐาน',formatMoney(camera.pricePerDay)+'/วัน',{bold:true}),...(tierText?[small('เรทเช่าหลายวัน: '+tierText)]:[]),
+  const photoUrl=cameraPhotoUrl(camera.name);
+  const photoCard=photoUrl?vertical([{type:'image',url:photoUrl,size:'full',aspectRatio:'4:3',aspectMode:'fit'}],{backgroundColor:WHITE,borderColor:BORDER,borderWidth:'1px',cornerRadius:'10px',paddingAll:'8px'}):null;
+  const contents=[...(photoCard?[photoCard]:[]),statusText(physical),pair('ราคาเช่าพื้นฐาน',formatMoney(camera.pricePerDay)+'/วัน',{bold:true}),...(tierText?[small('เรทเช่าหลายวัน: '+tierText)]:[]),
     ...(camera.condition?[pair('สภาพ',statusLabels[statusKey(camera.condition)]??safe(camera.condition,60),{color:noteworthyCondition(camera.condition)?PALETTE.amber:MUTED})]:[]),
     divider(),
     ...(selected? [
@@ -643,8 +757,11 @@ export function bookingDetailCard({booking,inventory,bookingRef,actions=[],quick
   const secondary=persistent.filter(a=>destructive(a)||a.type==='uri');
   const primary=custody??positives.shift();
   const footer=[primary?flexButton(primary,{primary:true}):null,...contextualFooter(positives,{primary:false,max:4}),...(secondary.length?[divider(),buttonRow(secondary.slice(0,2))]:[])].filter(Boolean);
-  const title=cameraNames(b,namesById(inventory));
-  const header=[horizontal([statusPill(formatStatus(b.status),statusColors[statusKey(b.status)]??'gray')],{alignItems:'center'}),labelText(title,{size:'xl',weight:'bold'}),customer?small(customer):null];
+  const byId=namesById(inventory);
+  const title=cameraNames(b,byId);
+  const headerLines=[horizontal([statusPill(formatStatus(b.status),statusColors[statusKey(b.status)]??'gray',{solid:true})],{alignItems:'center'}),labelText(title,{size:'xl',weight:'bold'}),customer?small(customer):null].filter(Boolean);
+  const photoNode=headerPhotoNode(bookingCameraPhotos(b,byId),72);
+  const header=photoNode?[horizontal([vertical(headerLines,{flex:1,spacing:'xs'}),photoNode],{alignItems:'center',spacing:'sm'})]:headerLines;
   return card(title,'รายละเอียดการจอง',contents,quick,footer,{customHeader:header});
 }
 
@@ -660,7 +777,7 @@ export function quoteCard({ days, subtotal, discountAmount = 0, total, basePromo
     ...asArray(promoNotes).map(n=>small(n,PALETTE.amber)),
     ...(verified===true?[small(availabilityNote||'ว่างช่วงนี้ · ยังไม่ได้จอง',PALETTE.green)]:verified===false?[small(availabilityNote||'ไม่ว่างช่วงนี้',PALETTE.red)]:availabilityNote?[small(availabilityNote,PALETTE.amber)]:[]),
   ],{backgroundColor:verified===true?SURFACES.green:LIGHT,borderColor:verified===true?'#C2DEC9':BORDER,borderWidth:'1px',cornerRadius:'8px',paddingAll:'10px',spacing:'xs'});
-  const content=[...entries.slice(0,8).map(line=>{const tierNote=line.tier&&line.tier!=='base'?` (เรท ${line.tier} วัน)`:'';return vertical([labelText(safe(line.cameraName,100),{weight:'bold'}),entries.length===1?pair('ราคาเช่าต่อวัน'+tierNote,formatMoney(line.pricePerDay)):pair(`${formatMoney(line.pricePerDay)} × ${count(line.days)} วัน${tierNote}`,formatMoney(line.total))]);}),
+  const content=[...entries.slice(0,8).map(line=>{const tierNote=line.tier&&line.tier!=='base'?` (เรท ${line.tier} วัน)`:'';const lineBody=vertical([labelText(safe(line.cameraName,100),{weight:'bold'}),entries.length===1?pair('ราคาเช่าต่อวัน'+tierNote,formatMoney(line.pricePerDay)):pair(`${formatMoney(line.pricePerDay)} × ${count(line.days)} วัน${tierNote}`,formatMoney(line.total))],{flex:1});const photo=cameraThumb(cameraPhotoUrl(line.cameraName),44,{bg:WHITE,radius:'8px',pad:2});return photo?horizontal([photo,lineBody],{alignItems:'center',spacing:'sm'}):lineBody;}),
      summaryBox,
      small('มัดจำ ฿200 (คืนหลังตรวจกล้อง) · ไม่รวมค่าจัดส่ง')];
   return card('คำนวณราคา',startDate&&endDate?formatDateRange(startDate,endDate,{duration:true}):`เช่า ${count(days)} วัน`,content,quick??[],contextualFooter(actions,{primary:true}));
@@ -792,9 +909,16 @@ export function confirmCard({ title, rows, token, warnings, expiresAt, includeCu
   const confirmation=usePostback?postbackAction(label,'confirm',token):action(label,'#ยืนยัน '+token);
   const cancellation=usePostback?postbackAction(cancelLabel??'ยกเลิกร่าง','canceldraft',token):action(cancelLabel??'ยกเลิกร่าง','#ยกเลิกร่าง '+token);
   const cancelBtn=kind==='cancel'?flexButton(cancellation,{link:true,tone:'gray'}):flexButton(cancellation);
+  const byId=namesById(inventory);
+  const confirmPhoto=headerPhotoNode(bookingCameraPhotos(booking,byId,rows),72);
+  const createHeaderLines=[small('รอยืนยันการจอง',PALETTE.amber),labelText(cameraNames(booking,byId),{weight:'bold',size:'xl'}),small('ฉบับร่าง · ยังไม่ได้บันทึก')];
+  const stdHeaderLines=[labelText(safe(title ?? 'ยืนยันรายการ',100),{weight:'bold',size:'xl'}),small(subtitle??'รอยืนยัน · ยังไม่บันทึก',PALETTE.amber)];
+  const customHeader=customCreate
+    ?(confirmPhoto?[horizontal([vertical(createHeaderLines,{flex:1,spacing:'xs'}),confirmPhoto],{alignItems:'center',spacing:'sm'})]:createHeaderLines)
+    :(confirmPhoto?[horizontal([vertical(stdHeaderLines,{flex:1,spacing:'xs'}),confirmPhoto],{alignItems:'center',spacing:'sm'})]:undefined);
   return card(safe(title ?? 'ยืนยันรายการ',100),subtitle??'รอยืนยัน · ยังไม่บันทึก',contents,quick,[
     flexButton(confirmation,{primary:true,tone:primaryTone??(kind==='cancel'?'red':undefined)}),...(actionArray(actions).length?[buttonRow([...actionArray(actions).slice(0,1),cancellation],{links:false})]:[cancelBtn]),
-  ].filter(Boolean),{tone:'amber',...(customCreate?{customHeader:[small('รอยืนยันการจอง',PALETTE.amber),labelText(cameraNames(booking,namesById(inventory)),{weight:'bold',size:'xl'}),small('ฉบับร่าง · ยังไม่ได้บันทึก')]}:{})});
+  ].filter(Boolean),{tone:'amber',...(customHeader?{customHeader}:{})});
 }
 export function operationResultCard({ title, rows, warning, includeCustomerFields=false, actions=[], quick=[], subtitle } = {}) {
   const contents = genericRows(rows,includeCustomerFields);
@@ -815,8 +939,8 @@ function filterChoice(item){
   if(!act)return null;
   if(isEntry&&item.active){
     const label=safe('✓ '+act.label,20);
-    return vertical([labelText(label,{align:'center',weight:'bold',color:PALETTE.blue,size:'sm'})],{
-      action:{...act,label},flex:1,paddingAll:'8px',backgroundColor:SURFACES.blue,borderColor:'#C2D6EE',borderWidth:'1px',cornerRadius:'7px',justifyContent:'center',alignItems:'center'
+    return vertical([labelText(label,{align:'center',weight:'bold',color:WHITE,size:'sm'})],{
+      action:{...act,label},flex:1,paddingAll:'8px',backgroundColor:PALETTE.blue,borderColor:PALETTE.blue,borderWidth:'1px',cornerRadius:'7px',justifyContent:'center',alignItems:'center'
     });
   }
   return pill(act,{tone:'neutral',compact:false,flex:1});

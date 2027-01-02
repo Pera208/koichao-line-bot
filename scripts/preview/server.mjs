@@ -22,7 +22,9 @@ const server=createServer(async(req,res)=>{
  const path=new URL(req.url,'http://localhost').pathname;
  if(req.method==='GET'&&path==='/healthz')return reply(res,200,{ok:true});
  if(req.method==='GET'&&path in files){const name=files[path];return reply(res,200,await readFile(resolve(root,name)),name.endsWith('.js')?'text/javascript; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8')}
- if(req.method==='GET'&&/^\/icons\/[a-z-]+\.png$/.test(path))return reply(res,200,await readFile(resolve(root,'../../assets',path.slice(1))),'image/png');
+ if(req.method==='GET'&&/^\/icons\/[a-z0-9-]+\.png$/.test(path))return reply(res,200,await readFile(resolve(root,'../../assets',path.slice(1))),'image/png');
+ if(req.method==='GET'&&/^\/brand\/[a-z0-9-]+\.(png|jpe?g)$/.test(path))return reply(res,200,await readFile(resolve(root,'../../assets',path.slice(1))),path.endsWith('.png')?'image/png':'image/jpeg');
+ if(req.method==='GET'&&/^\/cameras\/[a-z0-9-]+\.(png|jpe?g)$/.test(path))return reply(res,200,await readFile(resolve(root,'../../assets',path.slice(1))),path.endsWith('.png')?'image/png':'image/jpeg');
  if(req.method==='GET'&&path==='/scenarios')return reply(res,200,Object.keys(commands));
  if(req.method==='POST'){
   const chunks=[];let size=0;for await(const chunk of req){size+=chunk.length;if(size>65536)throw Error('input too large');chunks.push(chunk)}

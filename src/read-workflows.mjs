@@ -21,7 +21,7 @@ export const READ_ACTIONS=new Set([
  'calendar-filter','calendar-search','selector-filter','selector-search','available-filter','conflicts','stock-filter','stock-search','quote-available','finance','read-jump',
 ]);
 export const READ_SESSION_PURPOSES=new Set(['availability-query','quote-query','business-query','picker-available','picker-calendar','booking-selector','revenue-query','calendar-search','stock-search']);
-const STOCK_PAGE=5,AVAIL_PAGE=6,BOOKING_PAGE=5;
+const STOCK_PAGE=10,AVAIL_PAGE=10,BOOKING_PAGE=5;
 const msg=(value,actions=[])=>withQuick(textMessage(value),actions);
 // Never truncate or silently broaden a scoped query to fit a button.
 const action=(label,verb,input='')=>postbackAction(label,verb,input);
@@ -349,7 +349,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    else if(primary&&!aliases[primary]&&!['Renting','Pending','Completed','renting','pending','completed','ทั้งหมด','all'].includes(primary)){
      const dates=rangeParts(p,day,30);range={...f,start:dates.start,end:dates.end,rangeMode:'custom'};
    }else if(typed.startDate&&typed.endDate)range={...f,start:typed.startDate,end:typed.endDate,rangeMode:'custom'};
-   else range=filterDate(f,day,unqualified?'all':'month');
+   else range=filterDate(f,day,'all');
    return validateFilter({...range,page},'calendar');
  }
  function scheduleNav(f,src,total){
@@ -388,7 +388,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
    const day=today(),f=calendarState(input,verb,typed,inventory,src);
    stableCameraSet(f.cameraIds,inventory);
    let rows=bookings.filter(b=>calendarMatches(b,f,inventory,day));
-   const defaultOverdueFirst=f.status==='active'&&f.rangeMode==='month'&&!f.basis;
+   const defaultOverdueFirst=f.status==='active'&&(f.rangeMode==='all'||f.rangeMode==='month')&&!f.basis;
    const cmp=(a,b)=>String(a.startDate??'9999-12-31').localeCompare(String(b.startDate??'9999-12-31'))||String(a.endDate??'9999-12-31').localeCompare(String(b.endDate??'9999-12-31'))||String(a.id).localeCompare(String(b.id));
    rows.sort((a,b)=>(defaultOverdueFirst?Number(!isOverdueActive(a,day))-Number(!isOverdueActive(b,day)):0)||((f.sort==='desc'?-1:1)*cmp(a,b)));
    const invalidCount=bookings.filter(b=>statusMatches(b,f.status,day)&&paymentMatches(b,f.payment)&&active(b)&&(!validRange(b)||!b.cameraIds?.length)&&(!f.cameraIds.length||b.cameraIds?.some(id=>f.cameraIds.includes(id)))&&(!f.query||matchesBooking(b,f.query,inventory))&&(!f.customer||fold(b.customer??b.customerName).includes(fold(f.customer)))).length;

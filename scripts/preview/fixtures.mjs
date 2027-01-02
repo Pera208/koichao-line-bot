@@ -4,7 +4,7 @@ import {createOperations} from '../../src/operations.mjs';
 import {createStaffState} from '../../src/staff-state.mjs';
 const clone=structuredClone;
 export const FIXED_NOW='2027-01-05T05:00:00Z';
-const names=['Instax Mini 12','Canon FTb','Fujifilm FinePix J10','Samsung Digimax V4','Canon PowerShot G7 X Mark III รุ่นพิเศษชื่อยาวสำหรับทดสอบ','Olympus PEN E-PL8','Sony Cyber-shot W830','Nikon Coolpix S3300','Kodak EasyShare M530'];
+const names=['Canon Powershot A2300','Fujifilm Finepix J10','Fujifilm Super 120az','Instax Mini 12','Instax Mini 9','Nikon Coolpix s2600','Nikon Coolpix s6','Samsung DV 300F','Samsung Vega 77i'];
 const id=(prefix,i)=>prefix+'0000000-0000-4000-8000-'+String(i).padStart(12,'0');
 const date=(day)=>'2027-01-'+String(day).padStart(2,'0');
 const appointment=(day,time)=>date(day)+'T'+time+':00+07:00';
@@ -16,7 +16,7 @@ const booking=(i,camera,customer,start,end,extra={})=>({
  status:'Pending',pickedUpAt:null,returnedAt:null,totalRevenueEstimate:500,...extra
 });
 export function createPreview({scene='normal'}={}){
- const inventory=names.map((name,i)=>({id:id('c',i+1),name,status:i===7?'Maintenance':'Available',condition:i===7?'Flawed':'Good',pricePerDay:[150,175,175,175,300,220,120,150,125][i]}));
+ const inventory=names.map((name,i)=>({id:id('c',i+1),name,status:'Available',condition:'Good',pricePerDay:[175,175,150,185,175,125,150,120,150][i]}));
  let bookings=scene==='empty'?[]:[
  booking(1,1,'น้องฟ้า (สมมติ)',5,7),
  booking(2,2,'คุณภูมิ (สมมติ)',3,4,{status:'Renting',pickedUpAt:appointment(3,'10:00'),amountPaid:null,paymentStatus:null}),
@@ -63,13 +63,14 @@ export function findAction(message,intent,label){
  if(!found)throw Error('Action not found: '+intent+' '+label+' / '+actionsOf(message).map(a=>a.label+':'+a.data).join(', '));
  return found;
 }
-export const FORM='ลูกค้า: คุณนที (สมมติ)\nกล้อง: Kodak EasyShare M530\nวันรับ: 8 ม.ค. 2570\nวันคืน: 9 ม.ค. 2570\nวิธีรับ: นัดรับ\nวิธีคืน: นัดคืน\nติดต่อ: qa-booking@example.invalid\nที่อยู่: จุดนัดสมมติ\nราคา: 250';
+export const FORM='ลูกค้า: คุณนที (สมมติ)\nกล้อง: Samsung Vega 77i\nวันรับ: 8 ม.ค. 2570\nวันคืน: 9 ม.ค. 2570\nวิธีรับ: นัดรับ\nวิธีคืน: นัดคืน\nติดต่อ: qa-booking@example.invalid\nที่อยู่: จุดนัดสมมติ\nราคา: 300';
 export const commands={
- home:'ค่อยเช่า',tasks:'#วันนี้',inventory:'#คลังกล้อง',availability:'#เช็กกล้องว่าง 2027-01-08 | 2027-01-12',schedule:'#ตารางเช่า 2027-01-05 | 2027-01-12',
+ home:'ค่อยเช่า',
+ tasks:'#วันนี้',inventory:'#คลังกล้อง',availability:'#เช็กกล้องว่าง 2027-01-08 | 2027-01-12',schedule:'#ตารางเช่า 2027-01-05 | 2027-01-12',
  detail:'#ดูการจอง KC-QA1',unknown:'#ดูการจอง KC-QA2',long:'#ดูการจอง KC-QA5',
- quote:'#คำนวณราคา Kodak EasyShare M530 | 2',booking_start:'#จองกล้อง',partial:'#สร้างการจอง\nลูกค้า: คุณนที (สมมติ)\nกล้อง: Kodak EasyShare M530',
+ quote:'#คำนวณราคา Samsung Vega 77i | 2',booking_start:'#จองกล้อง',partial:'#สร้างการจอง\nลูกค้า: คุณนที (สมมติ)\nกล้อง: Samsung Vega 77i',
  review:'#สร้างการจอง\n'+FORM+'\nเวลานัดรับ: 10:00\nเวลานัดคืน: 17:00\nสถานที่คืน: จุดส่งคืนสมมติ',review_missing_optional:'#สร้างการจอง\n'+FORM,payment:'#ชำระเงิน KC-QA1 | 350',handover:'#รับกล้อง KC-QA1',return:'#คืนกล้อง KC-QA2',cancel:'#ยกเลิกการจอง KC-QA1',
- empty:'#ตารางเช่า',error:'#คลังกล้อง',conflict:'#เช็กกล้องว่าง 2027-01-08 | 2027-01-12 | Canon FTb',finance:'#การเงิน',home_empty:'ค่อยเช่า',home_late_pickup:'ค่อยเช่า',home_late_return:'ค่อยเช่า',home_neither:'ค่อยเช่า',home_error:'ค่อยเช่า',payment_unknown:'#ชำระเงิน KC-QA2',provider_error:'#สร้างการจอง\nขอเช่ากล้องดีๆ สำหรับถ่ายงาน อยากได้วันที่สะดวกนะครับ'
+ empty:'#ตารางเช่า',error:'#คลังกล้อง',conflict:'#เช็กกล้องว่าง 2027-01-08 | 2027-01-12 | Fujifilm Finepix J10',finance:'#การเงิน',home_empty:'ค่อยเช่า',home_late_pickup:'ค่อยเช่า',home_late_return:'ค่อยเช่า',home_neither:'ค่อยเช่า',home_error:'ค่อยเช่า',payment_unknown:'#ชำระเงิน KC-QA2',provider_error:'#สร้างการจอง\nขอเช่ากล้องดีๆ สำหรับถ่ายงาน อยากได้วันที่สะดวกนะครับ'
 };
 export const sceneFor=name=>({empty:'empty',home_empty:'empty',error:'error',home_error:'error',home_late_pickup:'late-pickup',home_late_return:'late-return',home_neither:'neither'}[name]??'normal');
 export async function snapshot(name){

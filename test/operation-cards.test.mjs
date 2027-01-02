@@ -39,7 +39,11 @@ function assertFlexTree(node, path = 'contents') {
   }
   if (node.action) {
     assert(['message','postback','datetimepicker','uri'].includes(node.action.type), `Invalid action type at ${path}`);
-    if (node.action.type === 'postback') assert(typeof node.action.data === 'string' && node.action.data.length > 0 && node.action.data.length <= 300, `Invalid postback data length at ${path}`);
+    if (node.action.type === 'postback') {
+      assert(typeof node.action.data === 'string' && node.action.data.length > 0 && node.action.data.length <= 300, `Invalid postback data length at ${path}`);
+      if (node.action.displayText !== undefined) assert(typeof node.action.displayText === 'string' && node.action.displayText.length > 0 && node.action.displayText.length <= 300, `Invalid postback displayText at ${path}`);
+    }
+    if (node.action.type === 'datetimepicker') assert.equal(node.action.displayText, undefined, `datetimepicker must not set displayText at ${path}`);
     if (node.action.type === 'message') assert(typeof node.action.text === 'string' && node.action.text.length > 0 && node.action.text.length <= 300, `Invalid message text length at ${path}`);
   }
   for (const [k, v] of Object.entries(node)) if (v && typeof v === 'object') assertFlexTree(v, `${path}.${k}`);
@@ -96,7 +100,7 @@ test('stock bounds oversized input and explicitly counts remaining rows', () => 
     limit: 500,
   });
   assertFlex(msg);
-  assert.match(json(msg), /แสดง 8 จาก 100/);
+  assert.match(json(msg), /แสดง 10 จาก 100/);
   assert.doesNotMatch(json(msg), /Camera 98/);
 });
 
@@ -184,6 +188,10 @@ test('persistent record actions preserve exact inputs; distinct postbacks surviv
   assert.equal(m.quickReply.items.length,3);
   assert.equal(m.quickReply.items[0].action.data,a.data);assert.equal(m.quickReply.items[1].action.data,b.data);
   assert.equal(postbackAction('ยาว','book','ก'.repeat(1000)),null);
+  const pb=postbackAction('เปลี่ยนช่วงวัน','calendar-filter','scope');
+  assert.equal(pb.displayText,'เปลี่ยนช่วงวัน');
+  const pbCustom=postbackAction('ยืนยัน','confirm','tok','ยืนยันการจอง');
+  assert.equal(pbCustom.displayText,'ยืนยันการจอง');
   assert.equal(uriAction('เปิด','javascript:alert(1)'),null);
   assert.equal(uriAction('Notion','https://www.notion.so/abcdef').type,'uri');
   const stock=stockCard({inventory:[camera],actionFor:()=>[a,b]});
@@ -325,7 +333,7 @@ test('draft, creation review, edit and destructive confirmation clarify price an
 test('unified home displays live metrics and future-task dates, fixed icon URLs, not fake zeros',()=>{
  const route=postbackAction('งานวันนี้','today','scope'),m=mainMenuCard({today:'2027-01-01',metrics:{pickups:1,returns:0,overdue:2,latePickup:1,overdueReturn:1},metricActions:{pickup:route,return:route,overdue:route},nextTask:{kind:'return',date:'2027-01-02',cameraNames:'DemoCam',booking:{returnScheduledAt:'2027-01-02T18:00:00+07:00'},action:route}});
  const rendered=json(m);assert.match(rendered,/18:00 น./);assert.match(rendered,/งานถัดไป · 2 ม.ค. 2570/);assert.match(rendered,/เลยกำหนดส่งมอบ 1/);assert.match(rendered,/เลยกำหนดคืน 1/);
- assert.match(rendered,/"text":"📷"/);assert.match(rendered,/#E7F4EC/);assert.match(rendered,/#225E48/);
+ assert.match(rendered,/\/assets\/brand\/koichao-logo\.png/);assert.match(rendered,/#225E48/);
  assert.doesNotMatch(rendered,/brand-camera|#856C4C|#EEE5D5/);
  for(const name of ['calendar-plus-light','calendar-search','camera','arrow-up-right','arrow-down-left','wallet'])assert.match(rendered,new RegExp('/c361b649cc08a2c14ff03504bdf6d345a91046a6/assets/icons/'+name+'.png'));
  assert.doesNotMatch(json(mainMenuCard({dataUnavailable:true})),/"text":"0"/);
@@ -428,7 +436,8 @@ test('withQuick prevents duplicate กลับเมนู/เมนู chips a
  assertFlex(f);
  const fBody=bodyText(f);
  assert.match(fBody,/✓ กำลังดำเนินการ/);
- assert.match(fBody,/#EAF0F8/);
+ assert.match(fBody,/#245B9E/);
+ assert.match(fBody,/#FFFFFF/);
  assert.doesNotMatch(fBody,/…/);
 });
 test('secondary actions render as bordered pills instead of bare links/grey slabs and availability shows compact inline rows',()=>{
@@ -498,5 +507,73 @@ test('bookingSelectorCard does not duplicate a single non-detail action and focu
  assertFlex(focused);
  assert.equal(nestedActions(focused.contents.body).filter(a=>a.data===p.data).length,1);
 });
+test('header status pills use dark solid background with white text while body pills remain soft pastel',()=>{
+ const detail=bookingDetailCard({
+  booking:{...booking,status:'Pending',depositStatus:'Pending',customerIdStatus:'Taken'},
+  inventory:[camera]
+ });
+ assertFlex(detail);
+ const headerPill=detail.contents.header.contents[0].contents[0];
+ assert.equal(headerPill.backgroundColor,'#A35C08');
+ assert.equal(headerPill.contents[0].color,'#FFFFFF');
+ assert.equal(headerPill.contents[0].text,'รอส่งมอบ');
+ const bodyJson=bodyText(detail);
+ assert.match(bodyJson,/"backgroundColor":"#FFF2DD".*?"text":"มัดจำ: รอโอน"/);
+ assert.match(bodyJson,/"backgroundColor":"#E7F4EC".*?"text":"บัตร ปชช\.: ตรวจแล้ว"/);
+ const renting=bookingDetailCard({booking:{...booking,status:'Renting'},inventory:[camera]});
+ assert.equal(renting.contents.header.contents[0].contents[0].backgroundColor,'#245B9E');
+ assert.equal(renting.contents.header.contents[0].contents[0].contents[0].color,'#FFFFFF');
+});
+
+test('mapped cameras render real photos across A2/B2/C1/D1/E1/F2/G1 and unmapped cameras fall back cleanly',async()=>{
+ const {cameraPhotoUrl}=await import('../src/operation-cards.mjs');
+ const realCam={id:'c-real',name:'Instax Mini 12',status:'Available',condition:'Good',pricePerDay:185};
+ const realCam2={id:'c-real2',name:'Nikon Coolpix s6',status:'Available',condition:'Good',pricePerDay:150};
+ const unmappedCam={id:'c-unmapped',name:'Unknown Camera XYZ',status:'Available',condition:'Good',pricePerDay:100};
+ assert.match(cameraPhotoUrl('Instax Mini 12'),/\/assets\/cameras\/instax-mini-12\.jpg$/);
+ assert.equal(cameraPhotoUrl('Unknown Camera XYZ'),null);
+
+ const stock=stockCard({inventory:[realCam,unmappedCam]});
+ assertFlex(stock);
+ assert.match(json(stock),/instax-mini-12\.jpg/);
+ assert.match(json(stock),/\/assets\/icons\/camera\.png/);
+
+ const camDetail=cameraDetailCard({camera:realCam});
+ assertFlex(camDetail);
+ assert.match(json(camDetail),/instax-mini-12\.jpg/);
+ assert.match(json(camDetail),/"aspectRatio":"4:3"/);
+
+ const avail=availabilityCard({...dates,results:[{camera:realCam,available:true},{camera:unmappedCam,available:true}]});
+ assertFlex(avail);
+ assert.match(json(avail),/instax-mini-12\.jpg/);
+
+ const singleBooking={...booking,cameraIds:[realCam.id]};
+ const detail=bookingDetailCard({booking:singleBooking,inventory:[realCam]});
+ assertFlex(detail);
+ assert.match(json(detail.contents.header),/instax-mini-12\.jpg/);
+ assert.match(json(detail.contents.header),/"width":"72px"/);
+
+ const multiBooking={...booking,cameraIds:[realCam.id,realCam2.id]};
+ const multiDetail=bookingDetailCard({booking:multiBooking,inventory:[realCam,realCam2]});
+ assertFlex(multiDetail);
+ assert.match(json(multiDetail.contents.header),/instax-mini-12\.jpg/);
+ assert.match(json(multiDetail.contents.header),/nikon-coolpix-s6\.jpg/);
+ assert.match(json(multiDetail.contents.header),/"width":"48px"/);
+
+ const quote=quoteCard({days:2,total:370,lines:[{cameraId:realCam.id,cameraName:realCam.name,pricePerDay:185,days:2,total:370}]});
+ assertFlex(quote);
+ assert.match(json(quote),/instax-mini-12\.jpg/);
+
+ const cal=calendarCard({...dates,bookings:[singleBooking],inventory:[realCam]});
+ assertFlex(cal);
+ assert.match(json(cal),/instax-mini-12\.jpg/);
+ assert.match(json(cal),/"width":"38px"/);
+
+ const confirm=confirmCard({kind:'create',booking:singleBooking,inventory:[realCam],estimate:{total:370},includeCustomerFields:true,token:'tok'});
+ assertFlex(confirm);
+ assert.match(json(confirm.contents.header),/instax-mini-12\.jpg/);
+ assert.match(json(confirm.contents.header),/"width":"72px"/);
+});
+
 
 
