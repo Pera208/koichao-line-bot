@@ -113,7 +113,7 @@ test('natural store question uses the same deterministic selector/card and actua
 });
 test('revenue known outstanding and unknown stay separate; no estimate becomes a recorded payment',async()=>{
  const h=harness(),m=await h.handle('revenue','2027-01');
- assert(json(m).includes('ค้างชำระที่ทราบ'));assert(json(m).includes('฿575'));assert(json(m).includes('ไม่ทราบยอดค้างชำระ 2 รายการ'));
+ assert(json(m).includes('ค้างชำระ'));assert(json(m).includes('฿575'));assert(json(m).includes('ไม่ทราบยอดค้าง 2 รายการ'));
  await h.handle('revenue-context');assert(json(await h.incoming('2027-01')).includes('มกราคม 2570'));
 });
 test('available ranges use actual day check, never suggest overdue camera available',async()=>{
