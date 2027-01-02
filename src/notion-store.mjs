@@ -6,7 +6,7 @@ const BOOKING_PROPERTIES = [
   "Picked Up At", "Returned At", "Total Revenue",
 ];
 
-const OPTIONAL_BOOKING_PROPERTIES=["Scheduled Pickup","Scheduled Return","Customer","Customer Contact","Address","Return Location","Included Accessories","Deposit Status","Deposit Amount","Terms Accepted","Return Due Date","Reschedule Deadline","Customer's ID"];
+const OPTIONAL_BOOKING_PROPERTIES=["Scheduled Pickup","Scheduled Return","Customer","Customer Contact","Address","Return Location","Included Accessories","Deposit Status","Deposit Amount","Terms Accepted","Return Due Date","Reschedule Deadline","Customer's ID","Base Promo","Review Promo"];
 const ALL_BOOKING_PROPERTIES=[...BOOKING_PROPERTIES,...OPTIONAL_BOOKING_PROPERTIES];
 const PROPERTY_TYPES = {
   Camera: ["title"],
@@ -32,6 +32,8 @@ const METHODS = ["LM / Grab / Flash", "EMS", "In person pickup"];
 const normalizeMethod = (v) => (v === "Line Man / Grab" ? "LM / Grab / Flash" : v);
 const DEPOSIT_STATUSES = ["Pending", "With-Customer", "Returned"];
 const CUSTOMER_ID_STATUSES = ["Not Taken", "Taken", "Deleted"];
+const BASE_PROMOS = ["Student 10%", "Congrats 20%"];
+const REVIEW_PROMOS = ["Review Story 10%", "Review Post 20%"];
 
 class NotionStoreError extends Error {
   constructor(message, status) {
@@ -169,6 +171,8 @@ function normalizeBooking(page) {
     ...(has(p,"Return Due Date")?{returnDueDate:p["Return Due Date"]?.formula?.date?.start??null}:{}),
     ...(has(p,"Reschedule Deadline")?{rescheduleDeadline:p["Reschedule Deadline"]?.formula?.date?.start??null}:{}),
     ...(has(p,"Customer's ID")?{customerIdStatus:selection(p["Customer's ID"])}:{}),
+    ...(has(p,"Base Promo")?{basePromo:selection(p["Base Promo"])}:{}),
+    ...(has(p,"Review Promo")?{reviewPromo:selection(p["Review Promo"])}:{}),
     ...(notionUrl(id)?{notionUrl:notionUrl(id)}:{}),
   };
 }
@@ -192,6 +196,8 @@ const patchConverters = {
   depositStatus: ["Deposit Status", (value) => selectProperty(value, DEPOSIT_STATUSES, true)],
   customerIdStatus: ["Customer's ID", (value) => { if (!CUSTOMER_ID_STATUSES.includes(value)) throw invalid(); return { status: { name: value } }; }],
   termsAccepted: ["Terms Accepted", (value) => { if (typeof value !== "boolean") throw invalid(); return { checkbox: value }; }],
+  basePromo: ["Base Promo", (value) => selectProperty(value, BASE_PROMOS, true)],
+  reviewPromo: ["Review Promo", (value) => selectProperty(value, REVIEW_PROMOS, true)],
   status: ["Status", (value) => selectProperty(value, BOOKING_STATUSES)],
 };
 
@@ -318,6 +324,8 @@ export function createNotionStore(config, { fetchImpl = fetch } = {}) {
       if (draft.returnScheduledAt != null) properties["Scheduled Return"] = dateProperty(draft.returnScheduledAt);
       if (draft.depositAmount != null) properties["Deposit Amount"] = numberProperty(draft.depositAmount);
       if (typeof draft.termsAccepted === "boolean") properties["Terms Accepted"] = { checkbox: draft.termsAccepted };
+      if (draft.basePromo != null) properties["Base Promo"] = selectProperty(draft.basePromo, BASE_PROMOS, true);
+      if (draft.reviewPromo != null) properties["Review Promo"] = selectProperty(draft.reviewPromo, REVIEW_PROMOS, true);
       return normalizeBooking(await request("/pages", "POST", {
         parent: { type: "data_source_id", data_source_id: bookingsDataSourceId },
         icon: { type: "external", external: { url: "https://www.notion.so/icons/user_gray.svg" } },

@@ -1,6 +1,6 @@
 // Display-only LINE messages. Domain checks and authorization belong to the caller.
 // Staff-only detail views intentionally render selected customer fields, not raw records.
-import {derivePaymentState,resolveDailyRate,returnDueDateFor} from './rental-domain.mjs';
+import {derivePaymentState,formatPromoSummary,resolveDailyRate,returnDueDateFor} from './rental-domain.mjs';
 const MAX_LIST_ROWS = 8;
 const MAX_GENERIC_ROWS = 12;
 const MAX_QUICK_ACTIONS = 13;
@@ -641,13 +641,16 @@ export function bookingDetailCard({booking,inventory,bookingRef,actions=[],quick
   return card(title,'รายละเอียดการจอง',contents,quick,footer,{customHeader:header});
 }
 
-export function quoteCard({ days, total, lines, startDate,endDate,actions=[],quick,verifiedAvailable,availabilityState,availabilityNote } = {}) {
+export function quoteCard({ days, subtotal, discountAmount = 0, total, basePromo = null, reviewPromo = null, promoNotes = [], lines, startDate,endDate,actions=[],quick,verifiedAvailable,availabilityState,availabilityNote } = {}) {
   const entries = asArray(lines);
   const verified=verifiedAvailable??(typeof availabilityState==='boolean'?availabilityState:availabilityState?.available);
   const savings=entries.reduce((sum,line)=>sum+(typeof line.basePricePerDay==='number'&&typeof line.pricePerDay==='number'&&line.basePricePerDay>line.pricePerDay?(line.basePricePerDay-line.pricePerDay)*(line.days??days??1):0),0);
+  const promoLabel=formatPromoSummary(basePromo,reviewPromo);
   const summaryBox=vertical([
-    priceBlock('ราคาประมาณการ',total,verified===false?'amber':'green'),
+    ...(discountAmount>0&&typeof subtotal==='number'?[pair('ราคาก่อนส่วนลด',formatMoney(subtotal)),pair(promoLabel||'ส่วนลดโปรโมชัน','-'+formatMoney(discountAmount),{color:PALETTE.green})]:[]),
+    priceBlock(discountAmount>0?'ราคาสุทธิหลังส่วนลด':'ราคาประมาณการ',total,verified===false?'amber':'green'),
     ...(savings>0?[small(`ประหยัด ${formatMoney(savings)} จากเรทเช่าหลายวัน`,PALETTE.green)]:[]),
+    ...asArray(promoNotes).map(n=>small(n,PALETTE.amber)),
     ...(verified===true?[small(availabilityNote||'เช็กช่วงนี้แล้ว: ว่าง (ไม่ใช่การจอง)',PALETTE.green)]:verified===false?[small(availabilityNote||'เช็กช่วงนี้แล้ว: ไม่ว่าง',PALETTE.red)]:availabilityNote?[small(availabilityNote,PALETTE.amber)]:[]),
   ],{backgroundColor:verified===true?SURFACES.green:LIGHT,borderColor:verified===true?'#C2DEC9':BORDER,borderWidth:'1px',cornerRadius:'8px',paddingAll:'10px',spacing:'xs'});
   const content=[...entries.slice(0,8).map(line=>{const tierNote=line.tier&&line.tier!=='base'?` (เรท ${line.tier} วัน)`:'';return vertical([labelText(safe(line.cameraName,100),{weight:'bold'}),entries.length===1?pair('ราคาเช่าต่อวัน'+tierNote,formatMoney(line.pricePerDay)):pair(`${formatMoney(line.pricePerDay)} × ${count(line.days)} วัน${tierNote}`,formatMoney(line.total))]);}),

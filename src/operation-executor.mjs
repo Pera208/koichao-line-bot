@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { addDays, checkAvailability, quote, bookingRef, dateRange, derivePaymentState, returnDueDateFor } from './rental-domain.mjs';
+import { addDays, checkAvailability, quote, bookingRef, dateRange, derivePaymentState, returnDueDateFor, BASE_PROMOS, REVIEW_PROMOS } from './rental-domain.mjs';
 
 const methods = ['LM / Grab / Flash', 'EMS', 'In person pickup'];
 const statuses = ['Pending', 'Renting', 'Completed', 'Cancelled'];
@@ -26,7 +26,7 @@ function cameraIds(value) {
 function method(value) { require(methods.includes(value), 'วิธีรับหรือคืนกล้องไม่ถูกต้อง'); }
 function money(value) { require(validMoney(value), 'ยอดเงินไม่ถูกต้อง'); }
 function paymentStatus(amount, quoted) { const {status}=derivePaymentState({amountPaid:amount,quotedAmount:quoted}); return ['Paid','Unpaid','Partial'].includes(status)?status:null; }
-const fingerprintFields = ['id', 'cameraIds', 'startDate', 'endDate', 'status', 'pickupMethod', 'returnMethod', 'quotedAmount', 'amountPaid', 'paymentStatus', 'pickedUpAt', 'returnedAt','pickupScheduledAt','returnScheduledAt'];
+const fingerprintFields = ['id', 'cameraIds', 'startDate', 'endDate', 'status', 'pickupMethod', 'returnMethod', 'quotedAmount', 'amountPaid', 'paymentStatus', 'pickedUpAt', 'returnedAt','pickupScheduledAt','returnScheduledAt','basePromo','reviewPromo'];
 export function bookingFingerprint(booking) {
   const fields = [...fingerprintFields,'customer','customerContact','address','returnLocation'];
   return createHash('sha256').update(JSON.stringify(Object.fromEntries(fields.map(key => [key, key === 'cameraIds' ? sorted(booking?.[key]) : booking?.[key] ?? null])))).digest('hex');
@@ -50,7 +50,7 @@ function findRef(bookings, ref) {
     try { return bookingRef(row).toLowerCase() === ref.toLowerCase(); } catch { return false; }
   });
 }
-function createIdentity(draft) { return Object.fromEntries(['customer','customerContact','address','returnLocation','cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt'].filter(k=>has(draft,k)).map(k=>[k,draft[k]])); }
+function createIdentity(draft) { return Object.fromEntries(['customer','customerContact','address','returnLocation','cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt','basePromo','reviewPromo'].filter(k=>has(draft,k)).map(k=>[k,draft[k]])); }
 function scheduled(value,day,extraDay=null){if(value!=null){const allowed=[day,extraDay].filter(Boolean);require(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:00\+07:00$/.test(value)&&Number.isFinite(Date.parse(value))&&allowed.includes(value.slice(0,10)),'เวลานัดไม่ตรงช่วงวันรับ/ส่งคืนตามเงื่อนไข');}}
 function verifyAvailability({inventory, bookings, draft, excludeBookingId, expectedRates, checkRates = true, referenceDate}) {
   cameraIds(draft.cameraIds);
@@ -98,13 +98,15 @@ export function createMutationExecutor({store, now = () => new Date(), onSnapsho
   let tail = Promise.resolve();
   async function create(operation, onSnapshot) {
     const {draft, expectedRates} = operation;
-    keys(draft, ['ref','customer','cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','customerContact','address','returnLocation','pickupScheduledAt','returnScheduledAt','depositAmount','termsAccepted']);
+    keys(draft, ['ref','customer','cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','customerContact','address','returnLocation','pickupScheduledAt','returnScheduledAt','depositAmount','termsAccepted','basePromo','reviewPromo']);
     require(safeId(draft.ref) && validText(draft.customer), 'ข้อมูลการจองไม่ครบถ้วน');
     cameraIds(draft.cameraIds);
     dateRange(draft.startDate, draft.endDate);
     method(draft.pickupMethod); method(draft.returnMethod); money(draft.quotedAmount);
     if (draft.depositAmount != null) money(draft.depositAmount);
     if (draft.termsAccepted !== undefined) require(typeof draft.termsAccepted === 'boolean', 'ข้อมูลการยอมรับเงื่อนไขไม่ถูกต้อง');
+    if (draft.basePromo != null) require(BASE_PROMOS.includes(draft.basePromo), 'โปรโมชันหลักไม่ถูกต้อง');
+    if (draft.reviewPromo != null) require(REVIEW_PROMOS.includes(draft.reviewPromo), 'โปรโมชันรีวิวไม่ถูกต้อง');
     for (const key of ['customerContact','address','returnLocation']) if (draft[key] != null) require(validText(draft[key]), 'ข้อมูลการจองไม่ถูกต้อง');
     scheduled(draft.pickupScheduledAt,draft.startDate,addDays(draft.startDate,-1));scheduled(draft.returnScheduledAt,draft.endDate,addDays(draft.endDate,1));
     const [inventory, bookings] = await Promise.all([store.listInventory(),store.listBookings()]);
@@ -147,7 +149,7 @@ export function createMutationExecutor({store, now = () => new Date(), onSnapsho
     let warning;
     switch (kind) {
       case 'edit': {
-        keys(input, ['cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt','customer','customerContact','address','returnLocation','depositStatus','customerIdStatus']);
+        keys(input, ['cameraIds','startDate','endDate','pickupMethod','returnMethod','quotedAmount','pickupScheduledAt','returnScheduledAt','customer','customerContact','address','returnLocation','depositStatus','customerIdStatus','basePromo','reviewPromo']);
         require(Object.keys(input).length > 0 && ['Pending','Renting'].includes(current.status), 'แก้ไขได้เฉพาะรายการรอรับหรือกำลังเช่า');
         patch = {...input};
         if (has(patch,'customer')) require(validText(patch.customer) && patch.customer.length<=100, 'ชื่อลูกค้าไม่ถูกต้อง');
@@ -156,6 +158,8 @@ export function createMutationExecutor({store, now = () => new Date(), onSnapsho
         }
         if (has(patch,'pickupMethod')) method(patch.pickupMethod);
         if (has(patch,'returnMethod')) method(patch.returnMethod);
+        if (has(patch,'basePromo') && patch.basePromo !== null) require(BASE_PROMOS.includes(patch.basePromo), 'โปรโมชันหลักไม่ถูกต้อง');
+        if (has(patch,'reviewPromo') && patch.reviewPromo !== null) require(REVIEW_PROMOS.includes(patch.reviewPromo), 'โปรโมชันรีวิวไม่ถูกต้อง');
         if (has(patch,'quotedAmount')) {
           money(patch.quotedAmount);
           if (current.amountPaid != null) {

@@ -338,3 +338,24 @@ test('natural booking edit falls back to LLM intake for freeform Thai edits (nam
  assert.equal(h.rows[0].customerContact,'0891234567');
  assert.equal(h.rows[0].pickupMethod,'LM / Grab / Flash');
 });
+
+test('booking edit applies sequential promos via LLM and recalculates estimated price', async () => {
+  const h = harness({
+    clock: '2027-01-01T04:00:00Z',
+    model: async (text, prompt) => {
+      assert.match(prompt, /Congrats 20%/);
+      assert.match(prompt, /Review Post 20%/);
+      return { basePromo: 'Congrats 20%', reviewPromo: 'Review Post 20%' };
+    }
+  });
+  // initial booking: cam1 (100/day) * 2 days = 200 -> Congrats 20% (160) -> Review Post 20% (128)
+  const review = await h.handle('edit', initial.ref + '\nลูกค้าใช้โปรปัจฉิมกับรีวิวโพสต์');
+  assert.equal(review.type, 'flex');
+  assert.match(body(review), /฿128/);
+  assert.match(body(review), /โปรปัจฉิม/);
+  assert.match(body(review), /รีวิว Post/);
+  const confirmed = await h.handle('confirm', token(review));
+  assert.match(body(confirmed), /แก้ไขการจองแล้ว/);
+  assert.equal(h.rows[0].basePromo, 'Congrats 20%');
+  assert.equal(h.rows[0].reviewPromo, 'Review Post 20%');
+});

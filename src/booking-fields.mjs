@@ -13,7 +13,9 @@ export const FIELD_ALIASES = new Map(Object.entries({
   'ที่อยู่':'address','address':'address','ที่อยู่/จุดรับ':'address',
   'สถานที่คืน':'returnLocation','สถานที่นัดคืน':'returnLocation','return_location':'returnLocation',
   'เวลานัดรับ':'pickupScheduledAt','scheduled_pickup':'pickupScheduledAt',
-  'เวลานัดคืน':'returnScheduledAt','scheduled_return':'returnScheduledAt'
+  'เวลานัดคืน':'returnScheduledAt','scheduled_return':'returnScheduledAt',
+  'โปรโมชัน':'basePromo','โปรโมชั่น':'basePromo','โปร':'basePromo','โปรหลัก':'basePromo','ส่วนลด':'basePromo','promo':'basePromo','promotion':'basePromo','base promo':'basePromo','base_promo':'basePromo',
+  'โปรรีวิว':'reviewPromo','รีวิว':'reviewPromo','ส่วนลดรีวิว':'reviewPromo','review promo':'reviewPromo','review_promo':'reviewPromo','review':'reviewPromo'
 }));
 
 export const METHOD_MAP = new Map(Object.entries({
@@ -90,4 +92,37 @@ export function normalizeScheduledTime(value, day, {allowClear = false, allowedD
     throw new Error('วันที่นัดไม่ตรงกับช่วงวันรับ/ส่งคืนตามเงื่อนไข');
   }
   return iso;
+}
+
+export function parseBasePromo(v){
+  if(v===null)return null;
+  const s=String(v??'').normalize('NFC').toLowerCase().trim();
+  if(!s||/^(?:none|null|-|ไม่ใช้(?:โปร)?|ไม่มี(?:โปร)?|ล้าง(?:โปร)?|ไม่ระบุ|ยกเลิกโปร)$/.test(s))return null;
+  if(/(?:congrats|ปัจฉิม|วันปัจฉิม)/i.test(s))return 'Congrats 20%';
+  if(/(?:student|นักเรียน|นักศึกษา|นิสิต)/i.test(s))return 'Student 10%';
+  return undefined;
+}
+export function parseReviewPromo(v){
+  if(v===null)return null;
+  const s=String(v??'').normalize('NFC').toLowerCase().trim();
+  if(!s||/^(?:none|null|-|ไม่ใช้(?:โปร)?|ไม่มี(?:โปร)?|ล้าง(?:โปร)?|ไม่ระบุ|ยกเลิกโปร)$/.test(s))return null;
+  if(/(?:review\s*post|รีวิว\s*(?:โพสต์|โพส)|ลงโพสต์|โพสต์\s*20%|post\s*20%|post|โพสต์|โพส)/i.test(s))return 'Review Post 20%';
+  if(/(?:review\s*story|รีวิว\s*(?:สตอรี่|สตอรี|story)|ลงสตอรี่|สตอรี่\s*10%|story\s*10%|story|สตอรี่|สตอรี)/i.test(s))return 'Review Story 10%';
+  return undefined;
+}
+export function detectPromosInText(text){
+  const s=String(text??'').normalize('NFC').toLowerCase();
+  const clearAll=/(?:ล้างโปร|ไม่ใช้โปร|ยกเลิกโปร|ไม่มีโปร|remove promo|clear promo|no promo)/i.test(s);
+  const hasCongrats=/(?:congrats|ปัจฉิม|วันปัจฉิม)/i.test(s);
+  const hasStudent=/(?:โปรนักเรียน|ส่วนลดนักเรียน|ส่วนลดนักศึกษา|โปรนักศึกษา|student\s*10%|student\s*promo|บัตรนักเรียน|บัตรนักศึกษา|student|นักเรียน|นักศึกษา)/i.test(s);
+  const hasPost=/(?:review\s*post|รีวิว\s*(?:โพสต์|โพส|post)|ลงโพสต์|โพสต์\s*20%|post\s*20%)/i.test(s);
+  const hasStory=/(?:review\s*story|รีวิว\s*(?:สตอรี่|สตอรี|story)|ลงสตอรี่|สตอรี่\s*10%|story\s*10%)/i.test(s);
+  const basePromo=hasCongrats?'Congrats 20%':hasStudent?'Student 10%':(clearAll?null:undefined);
+  const reviewPromo=hasPost?'Review Post 20%':hasStory?'Review Story 10%':(clearAll?null:undefined);
+  return {
+    ...(basePromo!==undefined?{basePromo}:{}),
+    ...(reviewPromo!==undefined?{reviewPromo}:{}),
+    conflictBase:hasCongrats&&hasStudent,
+    conflictReview:hasPost&&hasStory,
+  };
 }

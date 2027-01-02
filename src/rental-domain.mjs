@@ -273,7 +273,53 @@ function safeAdd(a, b) {
   return sum;
 }
 
-export function quote({ cameras, startDate, endDate, days }) {
+
+export const BASE_PROMOS = Object.freeze(['Student 10%', 'Congrats 20%']);
+export const REVIEW_PROMOS = Object.freeze(['Review Story 10%', 'Review Post 20%']);
+export const CONGRATS_WINDOW = Object.freeze({ start: '2027-01-01', end: '2027-03-31' });
+export const PROMO_RATES = Object.freeze({
+  'Student 10%': 0.10,
+  'Congrats 20%': 0.20,
+  'Review Story 10%': 0.10,
+  'Review Post 20%': 0.20,
+});
+export const PROMO_LABELS_TH = Object.freeze({
+  'Student 10%': 'โปรนักเรียน/นักศึกษา (-10%)',
+  'Congrats 20%': 'โปรปัจฉิม (-20%)',
+  'Review Story 10%': 'รีวิว Story (-10% on-top)',
+  'Review Post 20%': 'รีวิว Post (-20% on-top)',
+});
+
+export function promoDiscountRate(name) {
+  return name && Object.hasOwn(PROMO_RATES, name) ? PROMO_RATES[name] : 0;
+}
+
+export function formatPromoSummary(basePromo, reviewPromo) {
+  const parts = [];
+  if (basePromo && PROMO_LABELS_TH[basePromo]) parts.push(PROMO_LABELS_TH[basePromo]);
+  if (reviewPromo && PROMO_LABELS_TH[reviewPromo]) parts.push(PROMO_LABELS_TH[reviewPromo]);
+  return parts.join(' + ');
+}
+
+export function validatePromos({ basePromo = null, reviewPromo = null, startDate, endDate } = {}) {
+  const b = basePromo || null;
+  const r = reviewPromo || null;
+  if (b !== null && !BASE_PROMOS.includes(b)) throw new Error('โปรโมชันหลักไม่ถูกต้อง');
+  if (r !== null && !REVIEW_PROMOS.includes(r)) throw new Error('โปรโมชันรีวิวไม่ถูกต้อง');
+  const notes = [];
+  if (b === 'Student 10%' || b === 'Congrats 20%') {
+    notes.push('ต้องแสดงหลักฐานการเป็นนักเรียน/นักศึกษา');
+  }
+  if (b === 'Congrats 20%' && startDate) {
+    const checkEnd = endDate || startDate;
+    if (startDate < CONGRATS_WINDOW.start || checkEnd > CONGRATS_WINDOW.end) {
+      notes.push('หมายเหตุ: โปรปัจฉิมมีผล 1 ม.ค. – 31 มี.ค. 2570');
+    }
+  }
+  return { basePromo: b, reviewPromo: r, notes };
+}
+
+export function quote({ cameras, startDate, endDate, days, basePromo = null, reviewPromo = null }) {
   if (!Array.isArray(cameras) || !cameras.length) throw new Error('กรุณาระบุกล้องอย่างน้อยหนึ่งตัว');
   if (startDate !== undefined || endDate !== undefined) {
     const derived = dateRange(startDate, endDate).days;
@@ -292,7 +338,25 @@ export function quote({ cameras, startDate, endDate, days }) {
     total = safeAdd(total, amount);
     return { cameraId: camera.id, cameraName: camera.name, pricePerDay: rate / 100, basePricePerDay: baseCents / 100, tier, days, total: amount / 100 };
   });
-  return { days, total: total / 100, lines };
+  const promoCheck = validatePromos({ basePromo, reviewPromo, startDate, endDate });
+  const baseRate = promoDiscountRate(promoCheck.basePromo);
+  const reviewRate = promoDiscountRate(promoCheck.reviewPromo);
+  const afterBase = baseRate > 0 ? Math.round(total * (1 - baseRate)) : total;
+  const finalTotal = reviewRate > 0 ? Math.round(afterBase * (1 - reviewRate)) : afterBase;
+  const discountCents = total - finalTotal;
+  if (!promoCheck.basePromo && !promoCheck.reviewPromo) {
+    return { days, total: total / 100, lines };
+  }
+  return {
+    days,
+    subtotal: total / 100,
+    discountAmount: discountCents / 100,
+    total: finalTotal / 100,
+    basePromo: promoCheck.basePromo,
+    reviewPromo: promoCheck.reviewPromo,
+    promoNotes: promoCheck.notes,
+    lines,
+  };
 }
 
 // Calendar returns only active rows with valid date ranges; malformed-date rows

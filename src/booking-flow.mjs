@@ -3,15 +3,16 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {bangkokDate,normalizeDate} from './extraction.mjs';
 import {parseBookingIntake,scanDateExpressions} from './booking-intake.mjs';
-import {addDays,bookingRef,checkAvailability,dateRange,quote,rateSnapshot,resolveCamera,termsSchedule} from './rental-domain.mjs';
+import {addDays,bookingRef,checkAvailability,dateRange,formatPromoSummary,quote,rateSnapshot,resolveCamera,termsSchedule} from './rental-domain.mjs';
 import {confirmCard,draftCard,noticeCard,textMessage,quickAction,withQuick,postbackAction,formatDateRange,formatDate,formatTime,formatMethod,formatMoney} from './operation-cards.mjs';
-import {FIELD_ALIASES as aliases,METHOD_MAP as methodMap,parseThaiMoney,normalizeScheduledTime} from './booking-fields.mjs';
+import {FIELD_ALIASES as aliases,METHOD_MAP as methodMap,parseThaiMoney,normalizeScheduledTime,parseBasePromo,parseReviewPromo} from './booking-fields.mjs';
 
 const labels=Object.freeze({
   customer:'ชื่อลูกค้า',camera:'กล้อง',startDate:'วันรับ',endDate:'วันคืน',
   pickupMethod:'วิธีรับ',returnMethod:'วิธีคืน',quotedAmount:'ราคา',
   customerContact:'ติดต่อ',address:'ที่อยู่/จุดรับ',returnLocation:'จุดคืน',
-  pickupScheduledAt:'เวลานัดรับ',returnScheduledAt:'เวลานัดคืน'
+  pickupScheduledAt:'เวลานัดรับ',returnScheduledAt:'เวลานัดคืน',
+  basePromo:'โปรโมชัน',reviewPromo:'โปรรีวิว (on-top)'
 });
 const required=['customer','camera','startDate','endDate','pickupMethod','returnMethod'];
 const keys=Object.keys(labels);
@@ -182,6 +183,8 @@ function validate(fields,inventory,bookings,current,durationDays,anchorFields={}
   attempt('returnLocation',v=>fieldText(v,400,labels.returnLocation));
   attempt('pickupScheduledAt',v=>scheduledTime(v,start,start?addDays(start,-1):null));
   attempt('returnScheduledAt',v=>scheduledTime(v,end,end?addDays(end,1):null));
+  attempt('basePromo',v=>{const p=parseBasePromo(v);if(p===undefined)throw Error('รองรับ โปรนักเรียน 10% หรือ โปรปัจฉิม 20%');return p;});
+  attempt('reviewPromo',v=>{const p=parseReviewPromo(v);if(p===undefined)throw Error('รองรับ รีวิว Story 10% หรือ รีวิว Post 20%');return p;});
   if(cameras?.length&&range&&start>=today){
     availability=cameras.map(camera=>checkAvailability({camera,startDate:start,endDate:end,bookings,referenceDate:today}));
     for(let i=0;i<availability.length;i++)if(!availability[i].available){
@@ -189,7 +192,7 @@ function validate(fields,inventory,bookings,current,durationDays,anchorFields={}
       for(const conflict of availability[i].conflicts.slice(0,3))
         if(conflict.startDate&&conflict.endDate)issues.push('ช่วงที่จองแล้ว: '+formatDateRange(conflict.startDate,conflict.endDate));
     }
-    try{estimate=quote({cameras,startDate:start,endDate:end});}
+    try{estimate=quote({cameras,startDate:start,endDate:end,basePromo:normalized.basePromo??null,reviewPromo:normalized.reviewPromo??null});}
     catch(e){issues.push('ราคาเช่า: '+(e.message||'ยังคำนวณไม่ได้'));}
   }
   return {normalized,invalid,missing,cameras,start,end,range,estimate,availability,issues};
@@ -257,6 +260,8 @@ function receiptRows(draft,inventory,estimate,range,explicitQuote=true){
     ...(draft.pickupScheduledAt?[{label:'เวลานัดรับ',value:formatDate(draft.pickupScheduledAt.slice(0,10))+' '+formatTime(draft.pickupScheduledAt)+' น.'}]:[]),
     ...(draft.returnScheduledAt?[{label:'เวลานัดคืน',value:formatDate(draft.returnScheduledAt.slice(0,10))+' '+formatTime(draft.returnScheduledAt)+' น.'}]:[]),
     ...(()=>{try{const t=termsSchedule({startDate:draft.startDate,endDate:draft.endDate});return [{label:'กำหนดคืน/ส่งขนส่ง',value:formatDate(t.returnDueDate)+' (วันถัดไป)'},{label:'เลื่อนวันได้ถึง',value:formatDate(t.rescheduleDeadline)},{label:'มัดจำตามเงื่อนไข',value:formatMoney(t.depositAmount)+' (คืนหลังตรวจกล้อง)'}];}catch{return [];}})(),
+    ...(formatPromoSummary(draft.basePromo,draft.reviewPromo)?[{label:'โปรโมชัน',value:formatPromoSummary(draft.basePromo,draft.reviewPromo)}]:[]),
+    ...(estimate.discountAmount>0?[{label:'ส่วนลดโปรโมชัน (ลดต่อยอด)',value:'-'+formatMoney(estimate.discountAmount)}]:[]),
     {label:'ราคาเช่าประมาณ'+(estimate.lines?.some(l=>l.tier&&l.tier!=='base')?' (เรท '+estimate.lines.find(l=>l.tier&&l.tier!=='base').tier+' วัน)':''),value:formatMoney(estimate.total)},{label:explicitQuote?'ยอดตกลง':'ยอดที่จะบันทึกตามราคาประมาณ',value:formatMoney(draft.quotedAmount)},
     ...(draft.customerContact?[{label:'ติดต่อ',value:draft.customerContact}]:[]),...(draft.address?[{label:'ที่อยู่/จุดรับ',value:draft.address}]:[]),...(draft.returnLocation?[{label:'จุดคืน',value:draft.returnLocation}]:[]),
     {label:'รหัสการจอง',value:draft.ref}
@@ -456,7 +461,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
       return msg('รหัสการจองซ้ำ กรุณาเริ่มจองใหม่',[quickAction('จองกล้อง','#จองกล้อง')]);
     }
     const draft={ref,customer:fields.customer,cameraIds:result.cameras.map(c=>c.id),startDate:result.start,endDate:result.end,pickupMethod:fields.pickupMethod,returnMethod:fields.returnMethod,quotedAmount:has(fields,'quotedAmount')?fields.quotedAmount:result.estimate.total};
-    for(const key of ['customerContact','address','returnLocation','pickupScheduledAt','returnScheduledAt'])if(present(fields[key]))draft[key]=fields[key];
+    for(const key of ['customerContact','address','returnLocation','pickupScheduledAt','returnScheduledAt','basePromo','reviewPromo'])if(present(fields[key]))draft[key]=fields[key];
     const operation={kind:'create',draft,expectedRates:result.cameras.map(rateSnapshot),explicitQuote:has(fields,'quotedAmount'),...(session.returnOrigin?{returnOrigin:session.returnOrigin}:{})};
     const pending=token?state.replacePending(id,token,operation):state.stage(id,operation);
     if(!pending){
@@ -465,7 +470,7 @@ export function createBookingFlow({reads,store,state,now=()=>new Date(),refFacto
     }
     set(src,{purpose:'booking-draft',nonce:randomUUID(),token:pending.token,ref,fields,fieldIssues:{},requestedFields:[],durationDays:session.durationDays??null,seedEstimate:session.seedEstimate??null,...(session.returnOrigin?{returnOrigin:session.returnOrigin}:{}),structured:false,lastInputDigest:digest});
     const warnings=clampIssues([
-      ...appointmentWarnings,...sourceWarning,
+      ...appointmentWarnings,...sourceWarning,...(result.estimate?.promoNotes??[]),
       ...(session.seedEstimate!=null&&session.seedEstimate!==result.estimate.total?['ราคาโดยประมาณจากหน้าคำนวณ '+formatMoney(session.seedEstimate)+' → '+formatMoney(result.estimate.total)+' ตามข้อมูลล่าสุด']:[]),
       ...(operation.explicitQuote&&changed.some(k=>['camera','startDate','endDate'].includes(k))&&!has(changes,'quotedAmount')?['ยอดตกลงเดิมยังไม่เปลี่ยน กรุณาตรวจสอบราคา']:[]),
       ...new Set(result.availability.flatMap(x=>x.warnings).filter(w=>!String(w).includes('custody/delivery buffer'))),

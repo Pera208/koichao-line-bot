@@ -11,6 +11,7 @@ import {
   bookingDetailCard,bookingSelectorCard,dailyCard,mainMenuCard,cameraDetailCard,financeMenuCard,formatDate,formatDateRange
 } from './operation-cards.mjs';
 import {planNaturalBusinessQuery,planNaturalQuote} from './business-query.mjs';
+import {detectPromosInText} from './booking-fields.mjs';
 
 export const READ_ACTIONS=new Set([
  'stock','inventorydetail','available','available-context','available-ranges','availabilityhelp',
@@ -94,8 +95,8 @@ function rangeParts(p,today,defaultDays=1){
  try{return dateRange(start,end);}catch{fail('วันคืนต้องไม่ก่อนวันเริ่มเช่า');}
 }
 const quoteCommand=(cameras,start,end,days)=>cameras.map(c=>c.name).join(' + ')+(start?' | '+start+' | '+end:days?' | '+days:'');
-function seedInput(cameras,{start,end,days,total,returnTo}={}){
- return JSON.stringify({camera:cameras.map(c=>c.name).join(' + '),...(start?{startDate:start,endDate:end}:{}),...(days?{durationDays:days}:{}),...(monetary(total)?{estimatedAmount:total}:{}),...(returnTo?{returnTo}:{})});
+function seedInput(cameras,{start,end,days,total,basePromo,reviewPromo,returnTo}={}){
+ return JSON.stringify({camera:cameras.map(c=>c.name).join(' + '),...(start?{startDate:start,endDate:end}:{}),...(days?{durationDays:days}:{}),...(monetary(total)?{estimatedAmount:total}:{}),...(basePromo?{basePromo}:{}),...(reviewPromo?{reviewPromo}:{}),...(returnTo?{returnTo}:{})});
 }
 function matchesBooking(b,q,inventory){
  if(!dataText(q))return true;
@@ -749,14 +750,17 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
        return msg('ส่งจำนวนวันหรือช่วงเช่า '+selected.name,[simple('ยกเลิกการค้นหา','#ยกเลิก')]);
      }
    }
+   const detectedPromos=detectPromosInText(input);
+   const basePromo=typed.basePromo!==undefined?typed.basePromo:(detectedPromos.basePromo??context.basePromo??null);
+   const reviewPromo=typed.reviewPromo!==undefined?typed.reviewPromo:(detectedPromos.reviewPromo??context.reviewPromo??null);
    let cams,result,start,end;
    try{
      if(p.length<2||p.length>3)throw new Error('natural');
      cams=findCameras(p[0],inventory);
      if(p.length===2){
        if(!/^\d{1,4}$/.test(p[1]))throw Error('natural');
-       result=quote({cameras:cams,days:Number(p[1])});
-     }else{start=parseDay(p[1],today());end=parseDay(p[2],today());result=quote({cameras:cams,startDate:start,endDate:end});}
+       result=quote({cameras:cams,days:Number(p[1]),basePromo,reviewPromo});
+     }else{start=parseDay(p[1],today());end=parseDay(p[2],today());result=quote({cameras:cams,startDate:start,endDate:end,basePromo,reviewPromo});}
    }catch(error){
      if(typed.fromModel||dataText(input).includes('|')){if(error instanceof ReadInputError)throw error;fail('กรุณาระบุชื่อกล้องและจำนวนวันเช่าที่ถูกต้อง');}
      const natural=await planNaturalQuote(input,{inventory,now:now(),model:intakeModel,context});
@@ -777,7 +781,7 @@ export function createReadWorkflows({reads,store,state,now=()=>new Date(),scope,
      verifiedAvailable=checks.every(x=>x.available);conflict=!verifiedAvailable;
      availabilityNote=verifiedAvailable?'ตรวจล่าสุด: ว่างตามช่วงที่เลือก · ยังไม่ได้จอง':'ผลเช็กล่าสุดไม่ว่าง · เปลี่ยนวันหรือกล้อง';
    }
-   const bookButton=contextAction('สร้างการจอง','book-context',seedInput(cams,{start,end,days:result.days,total:result.total,returnTo:typed.returnTo??{verb:'quote',input:cams.map(c=>c.id).join(' + ')+' | '+(start?start+' | '+end:result.days)}}),src);
+   const bookButton=contextAction('สร้างการจอง','book-context',seedInput(cams,{start,end,days:result.days,total:result.total,...(basePromo?{basePromo}:{}),...(reviewPromo?{reviewPromo}:{}),returnTo:typed.returnTo??{verb:'quote',input:cams.map(c=>c.id).join(' + ')+' | '+(start?start+' | '+end:result.days)}}),src);
    const checkButton=filterAction(conflict?'เปลี่ยนวันหรือกล้อง':'เช็กวันว่าง',start?'available':'available-context',filter,src);
    return quoteCard({...result,startDate:start,endDate:end,verifiedAvailable,availabilityNote,
      actions:verifiedAvailable?[bookButton,checkButton]:conflict?[checkButton]:[checkButton,bookButton],

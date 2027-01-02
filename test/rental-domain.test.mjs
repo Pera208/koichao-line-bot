@@ -245,3 +245,21 @@ test('legacy cameras are excluded from resolveCamera and blocked in checkAvailab
   assert.equal(avail.available, false);
   assert.ok(avail.reasons.some(r => /Legacy/.test(r)));
 });
+
+test('quote applies sequential promotion stacking (basePromo then reviewPromo on-top)', () => {
+  const cam = { id: 'cam-1', name: 'Instax Mini 12', pricePerDay: 200 };
+  // 5 days * 200 = 1000; Congrats 20% -> 800; Review Post 20% on-top -> 640 (not 600!)
+  const q = quote({ cameras: [cam], startDate: '2027-02-01', endDate: '2027-02-05', basePromo: 'Congrats 20%', reviewPromo: 'Review Post 20%' });
+  assert.equal(q.subtotal, 1000);
+  assert.equal(q.total, 640);
+  assert.equal(q.discountAmount, 360);
+  assert.equal(q.basePromo, 'Congrats 20%');
+  assert.equal(q.reviewPromo, 'Review Post 20%');
+  assert.ok(q.promoNotes.some(n => n.includes('นักเรียน')));
+  // Outside Congrats window (April 2027) adds date-window note
+  const qLate = quote({ cameras: [cam], startDate: '2027-04-05', endDate: '2027-04-06', basePromo: 'Congrats 20%' });
+  assert.ok(qLate.promoNotes.some(n => n.includes('31 มี.ค. 2570')));
+  // Student 10% + Review Story 10% on 1000 -> 900 -> 810
+  const qStu = quote({ cameras: [cam], days: 5, basePromo: 'Student 10%', reviewPromo: 'Review Story 10%' });
+  assert.equal(qStu.total, 810);
+});
