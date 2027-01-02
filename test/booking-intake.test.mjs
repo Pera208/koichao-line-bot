@@ -192,3 +192,34 @@ test('Koichao customer booking form with แมส, house number 39/7, single re
  assert.equal(bare.fields.customer,'บั้ม');
  assert.equal(bare.fields.endDate,'2027-01-30');
 });
+
+test('customer form with minor model typo (Nikon Coolpix 2600), dot time (18.00), and student promo parses cleanly',async()=>{
+ const inv=[{id:'s2600',name:'Nikon Coolpix s2600'},{id:'s6',name:'Nikon Coolpix s6'}];
+ const form=`🔖 ฟอร์มรายละเอียดการเช่ากล้อง
+˖ ࣪ รบกวนลูกค้ากรอกข้อมูลให้ครบถ้วน และตรวจสอบข้อมูลให้ถูกต้องก่อนส่งนะคะ ( ˆ͈̑꒳ˆ͈̑ )੭♡
+
+ชื่อ : ธนพร
+เบอร์โทร : 0893519466
+กล้อง : Nikon Coolpix 2600
+วันที่เช่า : 1-5 ก.พ.
+รูปแบบการรับกล้อง : แมส
+วัน / เวลารับกล้อง : 31 ม.ค. 17:00
+ที่อยู่จัดส่ง / สถานที่นัดรับ : 575 ซ.ลาดพร้าว107 แยก23 แขวงคลองจั่น เขตบางกะปิ กรุงเทพ
+รูปแบบการคืนร้าน : แมส
+วัน / เวลาส่งคืน : 5 ก.พ. 18.00
+ใช้โปรโมชั่นนักเรียน ลด 10%`;
+ const r=await parseBookingIntake(form,{inventory:inv,now:new Date('2027-01-02T20:42:00+07:00'),model:async()=>({
+  customer:'ธนพร',customerContact:'0893519466',cameras:['Nikon Coolpix s2600'],
+  startDate:'2027-02-01',endDate:'2027-02-05',pickupMethod:'LM / Grab / Flash',returnMethod:'LM / Grab / Flash',
+  address:'575 ซ.ลาดพร้าว107 แยก23 แขวงคลองจั่น เขตบางกะปิ กรุงเทพ',
+  pickupScheduledAt:'2027-01-31T17:00:00+07:00',returnScheduledAt:'2027-02-05T18:00:00+07:00',
+  basePromo:'Student 10%'
+ })});
+ assert.deepEqual(r.fieldIssues,{});
+ assert.equal(r.fields.camera,'Nikon Coolpix s2600');
+ assert.equal(r.fields.startDate,'2027-02-01');
+ assert.equal(r.fields.endDate,'2027-02-05');
+ assert.equal(r.fields.pickupScheduledAt,'2027-01-31T17:00:00+07:00');
+ assert.equal(r.fields.returnScheduledAt,'2027-02-05T18:00:00+07:00');
+ assert.equal(r.fields.basePromo,'Student 10%');
+});

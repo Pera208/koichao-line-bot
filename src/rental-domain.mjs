@@ -68,7 +68,30 @@ export function resolveCamera(query, inventory, { includeLegacy = false } = {}) 
   const named = pool.filter(item => normalize(item?.name));
   const exact = named.filter(item => normalize(item.name) === needle);
   if (exact.length) return byCandidates(exact);
-  return byCandidates(named.filter(item => normalize(item.name).includes(needle)));
+  const sub = named.filter(item => normalize(item.name).includes(needle));
+  if (sub.length) return byCandidates(sub);
+  const compact = s => normalize(s).replace(/[\s\-_.()]/g, '');
+  const compactNeedle = compact(needle);
+  const byCompact = named.filter(item => compact(item.name).includes(compactNeedle));
+  if (byCompact.length) return byCandidates(byCompact);
+  const tokenize = s => typeof s === 'string'
+    ? s.trim().toLowerCase().replace(/\([^)]*\)/g, ' ').split(/[^a-z0-9ก-๙]+/i).filter(Boolean)
+    : [];
+  const tokens = tokenize(query);
+  if (tokens.length) {
+    const tokenMatches = named.filter(item => {
+      const itemTokens = tokenize(item.name);
+      return tokens.every(t =>
+        itemTokens.some(it =>
+          it === t
+          || (/^\d{2,}$/.test(t) && new RegExp('^[a-z]{1,2}' + t + '$', 'i').test(it))
+          || (/^[a-z]{1,2}\d{2,}$/i.test(t) && it === t.replace(/^[a-z]{1,2}/i, ''))
+        )
+      );
+    });
+    if (tokenMatches.length) return byCandidates(tokenMatches);
+  }
+  return byCandidates([]);
 }
 
 export function bookingRef(booking) {

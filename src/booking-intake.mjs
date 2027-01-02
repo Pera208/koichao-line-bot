@@ -75,6 +75,7 @@ function timesIn(s){
  const push=(h,m=0)=>{if(Number.isInteger(h)&&h>=0&&h<24&&Number.isInteger(m)&&m>=0&&m<60)out.push(String(h).padStart(2,'0')+':'+String(m).padStart(2,'0'));};
  for(const m of v.matchAll(/(?<!\d)(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?![a-z])/g)){const h=+m[1];if(h>=1&&h<=12)push(h%12+(m[3]==='pm'?12:0),+(m[2]??0));}
  for(const m of v.matchAll(/(?<![\d:])(?:([01]?\d|2[0-3]):([0-5]\d))(?!\d|:|\s*(?:am|pm))/g))push(+m[1],+m[2]);
+ for(const m of v.matchAll(/(?<![\d.:\/])([01]?\d|2[0-3])\.([0-5]\d)(?![\d.:\/]|\s*(?:บาท|thb|฿|%))/g))push(+m[1],+m[2]);
  for(const m of v.matchAll(/(?<!\d)([01]?\d|2[0-3])(?:\.([0-5]\d))?\s*(?:น\.|นาฬิกา)(?!\d)/g))push(+m[1],+(m[2]??0));
  const hp='(?:\\d{1,2}|สิบเอ็ด|สิบสอง|หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า|สิบ)';
  for(const m of v.matchAll(new RegExp('(บ่าย|ตี)\\s*('+hp+')(?:\\s*โมง)?(?:\\s*(ครึ่ง|\\d{1,2}\\s*นาที))?','giu'))){
@@ -341,7 +342,13 @@ function bareDayEvidenceMatches(text,isoDate){
    if(!match?.name||/[+\r\n|]/.test(match.name)){invalid=true;break;}
    // Match spelling without whitespace and normal punctuation. The canonical
    // inventory name may have a parenthesized qualifier absent in the message.
-   if(!compactText(input).includes(compactText(name))&&!compactText(input).includes(compactText(norm(match.name)))){invalid=true;break;}
+   const literalCam=literal('camera');
+   const literalMatch=literalCam?literalCam.split(/\s*\+\s*/).some(part=>resolveCamera(part,inventory).match?.id===match.id):false;
+   const inputTokens=fold(input).replace(/\([^)]*\)/g,' ').split(/[^a-z0-9ก-๙]+/i).filter(Boolean);
+   const matchTokens=fold(match.name).replace(/\([^)]*\)/g,' ').split(/[^a-z0-9ก-๙]+/i).filter(Boolean);
+   const inputCompact=compactText(input);
+   const tokenGrounded=matchTokens.length>0&&matchTokens.every(t=>inputTokens.some(it=>it===t||(/^[a-z]{1,2}\d{2,}$/i.test(t)&&it===t.replace(/^[a-z]{1,2}/i,''))||(/^\d{2,}$/.test(t)&&new RegExp('^[a-z]{1,2}'+t+'$','i').test(it))));
+   if(!inputCompact.includes(compactText(name))&&!inputCompact.includes(compactText(norm(match.name)))&&!literalMatch&&!tokenGrounded){invalid=true;break;}
    actual.push(match.name);
   }
   if(!invalid&&new Set(actual).size===actual.length)fields.camera=actual.join(' + ');
