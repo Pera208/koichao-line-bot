@@ -228,7 +228,9 @@ function contextualFooter(actions,{primary=true,max=6}={}) {
 }
 function horizontal(items,opts={}){return {type:'box',layout:'horizontal',spacing:'sm',contents:items.filter(Boolean),...opts};}
 const NAV_ICON_ROOT='https://raw.githubusercontent.com/Pera208/koichao-line-bot/c361b649cc08a2c14ff03504bdf6d345a91046a6/assets/icons/';
-function icon(name,size=20){return {type:'image',url:NAV_ICON_ROOT+name+'.png',size:size+'px',aspectRatio:'1:1',aspectMode:'fit',align:'center',gravity:'center',flex:0};}
+const DETAIL_ICON_ROOT='https://raw.githubusercontent.com/Pera208/koichao-line-bot/main/assets/icons/';
+const DETAIL_ICONS=new Set(['phone','map-pin']);
+function icon(name,size=20){return {type:'image',url:(DETAIL_ICONS.has(name)?DETAIL_ICON_ROOT:NAV_ICON_ROOT)+name+'.png',size:size+'px',aspectRatio:'1:1',aspectMode:'fit',align:'center',gravity:'center',flex:0};}
 function chevron(){return labelText('›',{size:'lg',color:MUTED,flex:0,gravity:'center'});}
 function tappable(items,act,opts={}){
  const action=actionArray(act)[0];return horizontal([...items,action?chevron():null],{...opts,...(action?{action}:{}),paddingTop:'4px',paddingBottom:'4px'});
@@ -245,6 +247,7 @@ function metric(label,value,tone,act,{surface=false}={}){
  return vertical([small(label),labelText(count(value),{size:'xxl',weight:'bold',color:PALETTE[tone]??DARK})],{flex:1,spacing:'xs',...(surface?{backgroundColor:tone==='gray'?SURFACES.gray:(SURFACES[tone]??SURFACES.gray),cornerRadius:'8px',paddingAll:'9px'}:{}),...(action?{action}: {})});
 }
 function badge(text,tone='gray'){return labelText(text,{size:'xs',color:PALETTE[tone]??MUTED,weight:'bold',align:'end',flex:0});}
+function statusPill(text,tone='gray'){return {type:'box',layout:'vertical',flex:0,backgroundColor:SURFACES[tone]??SURFACES.gray,cornerRadius:'6px',paddingTop:'2px',paddingBottom:'2px',paddingStart:'7px',paddingEnd:'7px',justifyContent:'center',alignItems:'center',contents:[labelText(text,{size:'xs',color:PALETTE[tone]??MUTED,weight:'bold',align:'center',flex:0,wrap:false})]};}
 function findAction(links,regexp){return actionArray(links).find(a=>regexp.test(a.label))??null;}
 function relabel(act,label){return act?{...act,label}:null;}
 function actionKey(a){return a?.type+':'+(a?.data??a?.text??a?.uri??a?.label);}
@@ -596,10 +599,10 @@ function handoverBlock(b){
    const displayDay=parts?.date??day;
    const showDue=kind==='return'&&dueDate&&dueDate!==displayDay;
    return vertical([
-     labelText(kind==='pickup'?'เริ่มเช่า / ส่งมอบ':'วันเช่าสุดท้าย',{size:'xs',color:MUTED,flex:0}),
+     horizontal([icon(kind==='pickup'?'arrow-up-right':'arrow-down-left',13),labelText(kind==='pickup'?'ส่งมอบ':'รับคืน',{size:'xs',color:MUTED,weight:'bold',flex:1})],{alignItems:'center',spacing:'xs'}),
      labelText(formatDate(displayDay),{weight:'bold',flex:0}),
      ...(showDue?[labelText('คืนภายใน '+formatDate(dueDate,{year:false}),{size:'xs',color:PALETTE.blue,weight:'bold',flex:0})]:[]),
-     labelText(time?time+' น.':'เวลาไม่ระบุ',{size:'sm',flex:0}),
+     horizontal([icon('clock',12),labelText(time?time+' น.':'เวลาไม่ระบุ',{size:'xs',color:DARK,flex:1})],{alignItems:'center',spacing:'xs'}),
      labelText(formatMethod(kind==='pickup'?b.pickupMethod:b.returnMethod,kind),{size:'xs',color:MUTED,flex:0})
    ],{flex:1,spacing:'xs'});
  });
@@ -618,10 +621,13 @@ export function bookingDetailCard({booking,inventory,bookingRef,actions=[],quick
   const contents=[
     notice?small(notice,PALETTE.blue):null,
     handoverBlock(b),
-    ...(contact?[String(contact).length>24?longField('ติดต่อ',contact):pair('ติดต่อ',safe(contact,150))]:[]),
-    ...(address?[longField('จุดรับ',address)]:[]),
-    ...(returnLocation?[longField('จุดคืน',returnLocation)]:[]),
-    ...(b.depositStatus||b.customerIdStatus?[small(detailLine(b.depositStatus?'มัดจำ: '+({Pending:'รอโอน','With-Customer':'อยู่ที่ร้าน (฿200)',Returned:'คืนแล้ว'}[b.depositStatus]??b.depositStatus):'',b.customerIdStatus?'บัตร ปชช.: '+({'Not Taken':'ยังไม่เก็บ',Taken:'ตรวจแล้ว',Deleted:'ลบแล้ว'}[b.customerIdStatus]??b.customerIdStatus):''))]:[]),
+    ...(contact?[horizontal([icon('phone',14),vertical([small('ติดต่อ'),labelText(safe(contact,150))],{flex:1,spacing:'none'})],{alignItems:'flex-start',spacing:'xs'})]:[]),
+    ...(address?[horizontal([icon('map-pin',14),vertical([small('จุดรับ'),labelText(address,{maxChars:400})],{flex:1,spacing:'none'})],{alignItems:'flex-start',spacing:'xs'})]:[]),
+    ...(returnLocation?[horizontal([icon('map-pin',14),vertical([small('จุดคืน'),labelText(returnLocation,{maxChars:400})],{flex:1,spacing:'none'})],{alignItems:'flex-start',spacing:'xs'})]:[]),
+    ...(b.depositStatus||b.customerIdStatus?[horizontal([
+      ...(b.depositStatus?[statusPill('มัดจำ: '+({Pending:'รอโอน','With-Customer':'฿200',Returned:'คืนแล้ว'}[b.depositStatus]??b.depositStatus),b.depositStatus==='Returned'?'green':b.depositStatus==='With-Customer'?'blue':'amber')]:[]),
+      ...(b.customerIdStatus?[statusPill('บัตร ปชช.: '+({'Not Taken':'ยังไม่เก็บ',Taken:'ตรวจแล้ว',Deleted:'ลบแล้ว'}[b.customerIdStatus]??b.customerIdStatus),b.customerIdStatus==='Taken'?'green':'gray')]:[])
+    ],{spacing:'xs'})]:[]),
     vertical([horizontal([labelText('การชำระเงิน',{weight:'bold',flex:1}),labelText(p.label,{color:statusTone(p.status),size:'xs',align:'end',flex:1})]),
      ...(formatPromoSummary(b.basePromo,b.reviewPromo)?[pair('โปรโมชัน',formatPromoSummary(b.basePromo,b.reviewPromo),{color:PALETTE.green})]:[]),
      pair('ยอดสุทธิ',formatMoney(agreed),{bold:true}),pair('ชำระแล้ว',formatMoney(paid)),divider(),
@@ -638,7 +644,7 @@ export function bookingDetailCard({booking,inventory,bookingRef,actions=[],quick
   const primary=custody??positives.shift();
   const footer=[primary?flexButton(primary,{primary:true}):null,...contextualFooter(positives,{primary:false,max:4}),...(secondary.length?[divider(),buttonRow(secondary.slice(0,2))]:[])].filter(Boolean);
   const title=cameraNames(b,namesById(inventory));
-  const header=[small(formatStatus(b.status),statusTone(b.status)),labelText(title,{size:'xl',weight:'bold'}),customer?small(customer):null];
+  const header=[horizontal([statusPill(formatStatus(b.status),statusColors[statusKey(b.status)]??'gray')],{alignItems:'center'}),labelText(title,{size:'xl',weight:'bold'}),customer?small(customer):null];
   return card(title,'รายละเอียดการจอง',contents,quick,footer,{customHeader:header});
 }
 

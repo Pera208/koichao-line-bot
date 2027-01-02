@@ -13,7 +13,7 @@ SCALE = 4
 STROKE = '#777777'
 NAMES = ['book','available','calendar','quote','pickup','return','edit','payment',
          'today','revenue','stock','help','menu','incomplete','chat','offline',
-         'calendar-plus','calendar-plus-light','calendar-search','camera','brand-camera','arrow-up-right','arrow-down-left','wallet','clock']
+         'calendar-plus','calendar-plus-light','calendar-search','camera','brand-camera','arrow-up-right','arrow-down-left','wallet','clock','phone','map-pin']
 
 
 def make(name):
@@ -57,6 +57,8 @@ def make(name):
     elif name=='incomplete':line((12,3),(22,20),(2,20),(12,3));line((12,9),(12,14));line((12,17),(12.1,17))
     elif name=='chat':line((5,20),(6,16),(4,13),(4,8),(7,4),(17,4),(20,8),(20,14),(17,18),(9,18),(5,20));line((8,9),(16,9));line((8,13),(13,13))
     elif name=='offline':line((9,3),(15,3));line((10,3),(10,10),(4,19),(5,21),(19,21),(20,19),(14,10),(14,3));line((8,15),(16,15));line((11,18),(11.1,18))
+    elif name=='phone':line((6,4),(9,4),(10.5,8.5),(8.2,10.2),(10.5,13.5),(13.8,15.8),(15.5,13.5),(20,15),(20,18),(18,20),(13,19.5),(7.5,15.5),(4.5,10),(4,6),(6,4))
+    elif name=='map-pin':circle(12,10,6);line((6.6,13),(12,21),(17.4,13));circle(12,10,2.2)
     else:raise ValueError(name)
     return image.resize((SIZE,SIZE),Image.Resampling.LANCZOS)
 

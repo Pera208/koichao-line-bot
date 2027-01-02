@@ -19,7 +19,7 @@ const check=(items)=>{
 };
 
 test('monochrome icon assets are square transparent PNGs and main menu uses pinned URLs',()=>{
-  assert.equal(assetFiles.length,25);
+  assert.equal(assetFiles.length,27);
   for(const file of assetFiles){
     const png=readFileSync(new URL(file,assetDirectory));
     assert.deepEqual(png.subarray(0,8),Buffer.from([137,80,78,71,13,10,26,10]));
